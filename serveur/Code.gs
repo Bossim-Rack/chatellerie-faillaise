@@ -25,7 +25,7 @@ const TABLES = {
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le'],
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le'],
-  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le'],
+  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
   Tresor: ['id', 'date', 'semaine', 'sens', 'categorie', 'montant', 'libelle', 'ref', 'par', 'le'],
@@ -716,7 +716,9 @@ function enregistrerCitoyen_(qui, a) {
   if (!nom) throw new Error('Donnez un nom.');
   if (tous.some(x => x !== ex && x.actif === '1' && normal_(x.nom) === normal_(nom))) throw new Error('« ' + nom + ' » est déjà inscrit.');
   const o = ex || { id: uid_('c') };
-  Object.assign(o, { nom, montant: String(a.montant == null ? '' : a.montant).trim() === '' ? '' : String(montant_(a.montant)), depuis: lundi_(dateValide_(a.depuis) || aujourdhui_()),
+  const depuis = lundi_(dateValide_(a.depuis) || aujourdhui_());
+  Object.assign(o, { nom, montant: String(a.montant == null ? '' : a.montant).trim() === '' ? '' : String(montant_(a.montant)), depuis,
+    statut: a.statut === 'noble' ? 'noble' : 'roturier', ethnie: texte_(a.ethnie, 40), fonction: texte_(a.fonction, 60), premiere: dateValide_(a.premiere) || depuis,
     actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Citoyens', o);
   journal_(qui.nom, ex ? 'Citoyen modifié' : 'Citoyen inscrit', nom);
@@ -861,19 +863,21 @@ function demo() {
     });
 
     // ---------- Citoyenneté ----------
-    // [nom, montant ('' = défaut), semaines payées (index dans S, 6+ = à l'avance), actif, note]
+    // [nom, montant ('' = défaut), semaines payées (index dans S, 6+ = à l'avance), actif, note, statut, ethnie, fonction, première citoyenneté]
     const cit = Number(reglages_().citoyennete) || 20;
     [
-      ['Sigrid', '', [0, 1, 2, 3, 4, 5], '1', ''],
-      ['Hakon le Meunier', '', [0, 1, 2], '1', 'Promet de payer à la moisson.'],
-      ['Freydis', '', [0, 1, 2, 3, 4, 5, 6, 7, 8], '1', 'A payé un mois d\'avance.'],
-      ['Bjorn le Pêcheur', '10', [0], '1', 'Montant réduit : veuf avec quatre enfants.'],
-      ['Thorgrim', '', [0, 1, 2, 3, 4], '1', ''],
-      ['Famille Olafsson', '45', [0, 1, 2, 3, 4, 5], '1', 'Citoyenneté familiale (3 adultes).'],
-      ['Ragnhild', '', [], '1', 'Arrivée récemment, n\'a encore rien payé.'],
-      ['Vigge', '', [0, 1], '', 'Parti — recherché pour contrebande.']
+      ['Sigrid', '', [0, 1, 2, 3, 4, 5], '1', '', 'roturier', 'Nordique', 'Tisserande', '2019-03-11'],
+      ['Hakon le Meunier', '', [0, 1, 2], '1', 'Promet de payer à la moisson.', 'roturier', 'Nordique', 'Meunier', '2015-06-02'],
+      ['Freydis', '', [0, 1, 2, 3, 4, 5, 6, 7, 8], '1', 'A payé un mois d\'avance.', 'noble', 'Nordique', 'Dame de compagnie', '2012-09-20'],
+      ['Bjorn le Pêcheur', '10', [0], '1', 'Montant réduit : veuf avec quatre enfants.', 'roturier', 'Nordique', 'Pêcheur', '2020-04-14'],
+      ['Thorgrim', '', [0, 1, 2, 3, 4], '1', '', 'roturier', 'Nordique', 'Forgeron', '2018-01-08'],
+      ['Ingvar Olafsson', '', [0, 1, 2, 3, 4, 5], '1', '', 'roturier', 'Nordique', 'Fermier', '2016-07-30'],
+      ['Ragnhild', '', [], '1', 'Arrivée récemment, n\'a encore rien payé.', 'roturier', 'Bréton', 'Herboriste', ''],
+      ['J\'zargo-ri', '', [0, 1, 2, 3, 4, 5], '1', 'Caravanier installé en ville.', 'roturier', 'Khajiit', 'Marchand', '2023-02-17'],
+      ['Valerius Aurelius', '30', [0, 1, 2, 3, 4, 5, 6], '1', '', 'noble', 'Impérial', 'Négociant', '2021-11-03'],
+      ['Vigge', '', [0, 1], '', 'Parti — recherché pour contrebande.', 'roturier', 'Nordique', 'Docker', '']
     ].forEach(c => {
-      const o = { id: id('c'), nom: c[0], montant: c[1], depuis: S[0], actif: c[3], note: c[4], modifie_par: PAR, modifie_le: LE };
+      const o = { id: id('c'), nom: c[0], montant: c[1], depuis: S[0], actif: c[3], note: c[4], statut: c[5], ethnie: c[6], fonction: c[7], premiere: c[8] || S[0], modifie_par: PAR, modifie_le: LE };
       citoyens.push(o);
       const m = c[1] !== '' ? Number(c[1]) : cit;
       c[2].forEach(i => payer('citoyennete', o.id, i < 6 ? S[i] : jour(S[5], 7 * (i - 5)), m, 'Citoyenneté ' + o.nom));

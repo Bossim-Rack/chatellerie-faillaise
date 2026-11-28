@@ -411,7 +411,8 @@
     const taux = num(S.d.reglages.taux_defaut);
     const es = (S.d.etablissements || []).filter(e => e.categorie === cat && (inactifs || e.actif === '1') && (!q || normal(e.nom + ' ' + e.type + ' ' + e.proprietaire + ' ' + e.adresse).indexOf(q) >= 0))
       .sort((a, b) => (b.actif === '1') - (a.actif === '1') || a.nom.localeCompare(b.nom, 'fr'));
-    let decl = 0, taxeEnc = 0, taxeDue = 0, loyEnc = 0, loyDu = 0;
+    let decl = 0, taxeEnc = 0, taxeDue = 0, loyEnc = 0;
+    const loyHebdo = es.filter(e => e.actif === '1').reduce((t, e) => t + num(e.loyer), 0);
     const lignes = es.map(e => {
       const st = etatEtab(e, sem), r = retardsEtab(e), actif = e.actif === '1' && sem >= debutDe(e.depuis);
       if (st.d) decl++;
@@ -430,9 +431,9 @@
         '<td class="act">' + acts + (ed ? '<button class="btn petit" data-act="etab" data-id="' + esc(e.id) + '" title="Fiche">✎</button>' : '') + '</td></tr>';
     });
     const nomP = cat === 'thanerie' ? 'Thaneries' : 'Entreprises', un = cat === 'thanerie' ? 'une thanerie' : 'une entreprise';
-    $('page').innerHTML = entete(nomP, 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune), Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
+    $('page').innerHTML = entete(nomP, 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
       selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>' + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
-      '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1').length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers encaissés</small></div><div class="chiffre' + (loyDu ? ' alerte' : '') + '"><b>' + esc(fmtS(loyDu)) + '</b><small>loyers à encaisser</small></div></div>' +
+      '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1').length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
       (es.length ? tableau([['Nom'], ['Taux', 'num'], ['Recettes', 'num'], ['Taxe', 'num'], ['État taxe'], ['Loyer', 'num'], ['Loyer (auto)'], ['Retards', 'num'], ['', 'act']], lignes) : vide('Aucun établissement pour l\'instant.'));
   }
   RENDUS.entreprises = () => rendreEtabs('entreprises', 'entreprise');
@@ -444,7 +445,7 @@
     fenetre({ titre: e ? e.nom : 'Nouvelle ' + nomC, html:
       '<div class="rang">' + entree('et-nom', 'Nom', e && e.nom, 'maxlength="80"') + entree('et-type', cat === 'thanerie' ? 'Domaine (ferme, mine…)' : 'Activité (forge, auberge…)', e && e.type, 'maxlength="40"') + '</div>' +
       '<div class="rang">' + entree('et-proprio', cat === 'thanerie' ? 'Thane / exploitant' : 'Propriétaire', e && e.proprietaire, 'maxlength="60"') + entree('et-adresse', 'Adresse', e && e.adresse, 'maxlength="120"') + '</div>' +
-      '<div class="rang">' + entree('et-taux', 'Taux de taxe (%)', e ? e.taux : '', 'type="number" min="0" max="100" step="0.5" placeholder="' + esc(S.d.reglages.taux_defaut) + ' (défaut)"') + entree('et-loyer', 'Loyer hebdomadaire', e ? e.loyer : 0, 'type="number" min="0" step="1"') +
+      '<div class="rang">' + entree('et-taux', 'Taux de taxe (%)', e ? e.taux : '', 'type="number" min="0" max="100" step="0.5" placeholder="' + esc(S.d.reglages.taux_defaut) + ' (défaut)"') + entree('et-loyer', 'Loyer hebdomadaire (prélevé automatiquement)', e ? e.loyer : 0, 'type="number" min="0" step="1"') +
         entree('et-depuis', 'Redevable depuis', e ? e.depuis : semCour(), 'type="date"') + '</div>' +
       zone('et-note', 'Note', e && e.note, 'maxlength="1000"') + caseC('et-actif', 'En activité (décochez si l\'établissement a fermé)', e ? e.actif === '1' : true),
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
@@ -463,8 +464,9 @@
   }
   async function encaisserEtab(id, sem, quoi) {
     const e = etab(id), st = etatEtab(e, sem);
-    const mt = quoi === 'taxe' ? st.d.taxe : e.loyer;
-    if (!confirm('Encaisser ' + (quoi === 'taxe' ? 'la taxe' : 'le loyer') + ' de « ' + e.nom + ' » : ' + fmtS(mt) + ' (' + fmtSem(sem) + ') ?')) return;
+    if (quoi !== 'taxe') return;   // les loyers sont prélevés automatiquement
+    const mt = st.d.taxe;
+    if (!confirm('Encaisser la taxe de « ' + e.nom + ' » : ' + fmtS(mt) + ' (' + fmtSem(sem) + ') ?')) return;
     try { maj(await api('encaisserEtablissement', { etablissement: id, semaine: sem, quoi })); toast('Encaissé : ' + fmtS(mt) + '.'); } catch (x) { toast(msg(x), true); }
   }
   function ouvrirRetardsEtab(id) {
@@ -536,7 +538,7 @@
   // ---------- Citoyenneté ----------
   RENDUS.citoyennete = () => {
     const ed = niv('citoyennete') >= 2, q = normal(S.f.cit || ''), inactifs = !!S.f.citIn, sc = semCour();
-    const cs = (S.d.citoyens || []).filter(c => (inactifs || c.actif === '1') && (!q || normal(c.nom + ' ' + c.note).indexOf(q) >= 0));
+    const cs = (S.d.citoyens || []).filter(c => (inactifs || c.actif === '1') && (!q || normal([c.nom, c.note, c.ethnie, c.fonction, statutCiv(c)].join(' ')).indexOf(q) >= 0));
     const tri = S.f.ctri || lireLocal('chat-ctri') || 'nom', et = {};
     cs.forEach(c => { et[c.id] = etatCit(c); });
     const parNom = (a, b) => a.nom.localeCompare(b.nom, 'fr');
@@ -547,15 +549,18 @@
       jusqu: (a, b) => (et[a.id].jusqu || '0').localeCompare(et[b.id].jusqu || '0') || parNom(a, b),
       jusquZ: (a, b) => (et[b.id].jusqu || '0').localeCompare(et[a.id].jusqu || '0') || parNom(a, b),
       montant: (a, b) => montantCit(b) - montantCit(a) || parNom(a, b),
-      depuis: (a, b) => String(b.depuis || '').localeCompare(String(a.depuis || '')) || parNom(a, b)
+      depuis: (a, b) => String(premiereDe(b) || '').localeCompare(String(premiereDe(a) || '')) || parNom(a, b),
+      anciens: (a, b) => String(premiereDe(a) || '').localeCompare(String(premiereDe(b) || '')) || parNom(a, b),
+      fonction: (a, b) => (a.fonction || '~').localeCompare(b.fonction || '~', 'fr') || parNom(a, b)
     };
     cs.sort(TRIS[tri] || parNom);
+    const fciv = S.f.cciv || '', feth = S.f.ceth || '', ethniesL = [...new Set((S.d.citoyens || []).map(c => c.ethnie).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'fr'));
     const fin = ajout(sc, 6), vue = S.f.cvue || lireLocal('chat-cvue') || 'fiches', fe = S.f.cetat || '';
     const classe = c => { const e = et[c.id]; return c.actif !== '1' ? 'parti' : e.retard.length ? 'retard' : !e.jusqu || e.jusqu < fin ? 'du' : e.jusqu < ajout(fin, 14) ? 'bientot' : 'ok'; };
     let enRetard = 0, du = 0, semaineEnc = 0;
     const nb = { ok: 0, bientot: 0, du: 0, retard: 0, parti: 0 };
     cs.forEach(c => { const e = et[c.id], m = montantCit(c); nb[classe(c)]++; if (e.retard.length) { enRetard++; du += e.retard.length * m; } const p = paiement('citoyennete', c.id, sc); if (p) semaineEnc += num(p.montant); });
-    const liste = cs.filter(c => !fe || classe(c) === fe || (fe === 'ok' && classe(c) === 'bientot'));
+    const liste = cs.filter(c => (!fe || classe(c) === fe || (fe === 'ok' && classe(c) === 'bientot')) && (!fciv || statutCiv(c) === fciv) && (!feth || c.ethnie === feth));
     const ETATS = { ok: ['✓', 'En règle'], bientot: ['⌛', 'Échéance proche'], du: ['!', 'À payer cette semaine'], retard: ['✗', 'En retard'], parti: ['–', 'Parti'] };
     const bande = c => {
       const e = et[c.id];
@@ -569,34 +574,47 @@
       const e = et[c.id], m = montantCit(c), k = classe(c);
       const ligneEtat = e.retard.length ? '<b>' + e.retard.length + ' semaine' + (e.retard.length > 1 ? 's' : '') + ' de retard</b> · ' + esc(fmtS(e.retard.length * m)) + ' dus'
         : e.jusqu ? 'Payé jusqu\'au <b>' + esc(fmtJ(e.jusqu)) + '</b>' : 'Rien de payé pour l\'instant';
-      return '<article class="fiche-cit fc-' + k + '"><div class="fc-tete"><span class="fc-sceau" title="' + ETATS[k][1] + '">' + ETATS[k][0] + '</span><div class="fc-nom"><h3>' + esc(c.nom) + '</h3><small>' + ETATS[k][1] + ' · depuis le ' + esc(fmtJ(e.debut)) + '</small></div>' +
+      return '<article class="fiche-cit fc-' + k + (statutCiv(c) === 'noble' ? ' noble-c' : '') + '"><div class="fc-tete"><span class="fc-sceau" title="' + ETATS[k][1] + '">' + ETATS[k][0] + '</span><div class="fc-nom"><h3>' + esc(c.nom) + '</h3><small>' + ETATS[k][1] + '</small></div>' +
         '<div class="fc-mt"><b>' + esc(fmtS(m)) + '</b><small>par semaine' + (c.montant === '' ? ' · défaut' : '') + '</small></div></div>' +
+        '<dl class="fc-id"><div><dt>Statut</dt><dd>' + badgeCiv(c) + '</dd></div><div><dt>Ethnie</dt><dd>' + esc(c.ethnie || '—') + '</dd></div><div><dt>Fonction</dt><dd>' + esc(c.fonction || '—') + '</dd></div><div><dt>Citoyen depuis</dt><dd>' + esc(fmtJ(premiereDe(c))) + '</dd></div></dl>' +
         bande(c) + '<div class="fc-axe"><span>il y a 7 sem.</span><span>cette semaine</span><span>+4</span></div>' +
         '<p class="fc-etat">' + ligneEtat + '</p>' + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
         (ed ? '<div class="fc-act">' + (c.actif === '1' ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '">✎ Fiche</button></div>' : '') + '</article>';
     };
     const ligne = c => {
       const e = et[c.id], m = montantCit(c), k = classe(c);
-      return '<tr class="' + (c.actif === '1' ? '' : 'inactif') + '"><td><span class="fc-sceau mini fc-' + k + '" title="' + ETATS[k][1] + '">' + ETATS[k][0] + '</span><b>' + esc(c.nom) + '</b>' + (c.note ? '<br><small>' + esc(c.note) + '</small>' : '') + '</td><td class="num">' + esc(fmtS(m)) + '</td><td>' + (e.jusqu ? esc(fmtJ(e.jusqu)) : '<small>—</small>') + '</td><td>' + bande(c) + '</td>' +
+      return '<tr class="' + (c.actif === '1' ? '' : 'inactif') + '"><td><span class="fc-sceau mini fc-' + k + '" title="' + ETATS[k][1] + '">' + ETATS[k][0] + '</span><b>' + esc(c.nom) + '</b>' + (c.note ? '<br><small>' + esc(c.note) + '</small>' : '') + '</td><td>' + badgeCiv(c) + '</td><td>' + esc(c.ethnie || '—') + '</td><td>' + esc(c.fonction || '—') + '</td><td>' + esc(fmtJ(premiereDe(c))) + '</td><td class="num">' + esc(fmtS(m)) + '</td><td>' + (e.jusqu ? esc(fmtJ(e.jusqu)) : '<small>—</small>') + '</td><td>' + bande(c) + '</td>' +
         '<td class="num">' + (e.retard.length ? '<span class="etat retard">' + e.retard.length + ' sem. (' + esc(fmtS(e.retard.length * m)) + ')</span>' : '<span class="etat ok">—</span>') + '</td>' +
         '<td class="act">' + (ed && c.actif === '1' ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + (ed ? '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '" title="Fiche">✎</button>' : '') + '</td></tr>';
     };
     const filtre = (v, t, n) => '<button class="puce' + (fe === v ? ' on' : '') + '" data-act="onglet" data-k="cetat" data-v="' + v + '">' + t + ' <b>' + n + '</b></button>';
     $('page').innerHTML = entete('Citoyenneté', 'Chaque citoyen paie ' + esc(fmtS(S.d.reglages.citoyennete)) + ' par semaine (ou un montant propre). Un paiement peut couvrir plusieurs semaines, passées ou à venir. La bande montre les 7 dernières semaines, la semaine en cours et les 4 prochaines.',
-      '<select class="mini" data-f="ctri" aria-label="Trier">' + [['nom', 'Nom (A → Z)'], ['nomZ', 'Nom (Z → A)'], ['retard', 'Plus gros retard d\'abord'], ['jusqu', 'Payé jusqu\'au : le plus tôt'], ['jusquZ', 'Payé jusqu\'au : le plus tard'], ['montant', 'Montant le plus élevé'], ['depuis', 'Inscrits récemment']].map(o => '<option value="' + o[0] + '"' + (tri === o[0] ? ' selected' : '') + '>Tri : ' + o[1] + '</option>').join('') + '</select>' +
+      '<select class="mini" data-f="ctri" aria-label="Trier">' + [['nom', 'Nom (A → Z)'], ['nomZ', 'Nom (Z → A)'], ['retard', 'Plus gros retard d\'abord'], ['jusqu', 'Payé jusqu\'au : le plus tôt'], ['jusquZ', 'Payé jusqu\'au : le plus tard'], ['montant', 'Montant le plus élevé'], ['depuis', 'Citoyens les plus récents'], ['anciens', 'Citoyens les plus anciens'], ['fonction', 'Fonction (A → Z)']].map(o => '<option value="' + o[0] + '"' + (tri === o[0] ? ' selected' : '') + '>Tri : ' + o[1] + '</option>').join('') + '</select>' +
       '<input class="recherche" data-f="cit" placeholder="Chercher un citoyen…" value="' + esc(S.f.cit || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="cit"' + (inactifs ? ' checked' : '') + '> Partis</label>' + (ed ? '<button class="btn or" data-act="citoyen">+ Inscrire un citoyen</button>' : '')) +
-      '<div class="chiffres"><div class="chiffre"><b>' + cs.filter(c => c.actif === '1').length + '</b><small>citoyens inscrits</small></div><div class="chiffre"><b>' + esc(fmtS(semaineEnc)) + '</b><small>encaissé pour la semaine en cours</small></div><div class="chiffre' + (enRetard ? ' alerte' : '') + '"><b>' + enRetard + '</b><small>citoyens en retard</small></div><div class="chiffre' + (du ? ' alerte' : '') + '"><b>' + esc(fmtS(du)) + '</b><small>total des retards</small></div></div>' +
+      '<div class="chiffres"><div class="chiffre"><b>' + cs.filter(c => c.actif === '1').length + '</b><small>citoyens inscrits · dont ' + cs.filter(c => c.actif === '1' && statutCiv(c) === 'noble').length + ' noble(s)</small></div><div class="chiffre"><b>' + esc(fmtS(semaineEnc)) + '</b><small>encaissé pour la semaine en cours</small></div><div class="chiffre' + (enRetard ? ' alerte' : '') + '"><b>' + enRetard + '</b><small>citoyens en retard</small></div><div class="chiffre' + (du ? ' alerte' : '') + '"><b>' + esc(fmtS(du)) + '</b><small>total des retards</small></div></div>' +
       '<div class="barre-cit"><div class="puces">' + filtre('', 'Tous', cs.length) + filtre('ok', 'En règle', nb.ok + nb.bientot) + filtre('bientot', 'Échéance proche', nb.bientot) + filtre('du', 'À payer', nb.du) + filtre('retard', 'En retard', nb.retard) + '</div>' +
-        '<div class="vues">' + [['fiches', '▦ Fiches'], ['registre', '☰ Registre']].map(o => '<button class="' + (vue === o[0] ? 'on' : '') + '" data-act="cvue" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div></div>' +
-      (!liste.length ? vide(cs.length ? 'Personne dans ce filtre.' : 'Aucun citoyen inscrit.') : vue === 'registre' ? tableau([['Citoyen'], ['Par semaine', 'num'], ['Payé jusqu\'au'], ['7 sem. · en cours · 4 à venir'], ['Retard', 'num'], ['', 'act']], liste.map(ligne)) : '<div class="fiches-cit">' + liste.map(fiche).join('') + '</div>');
+        '<div class="filtres-civ"><select class="mini" data-f="cciv" aria-label="Statut civil"><option value="">Nobles et roturiers</option><option value="noble"' + (fciv === 'noble' ? ' selected' : '') + '>Nobles (' + cs.filter(c => statutCiv(c) === 'noble').length + ')</option><option value="roturier"' + (fciv === 'roturier' ? ' selected' : '') + '>Roturiers (' + cs.filter(c => statutCiv(c) === 'roturier').length + ')</option></select>' +
+        '<select class="mini" data-f="ceth" aria-label="Ethnie"><option value="">Toutes les ethnies</option>' + ethniesL.map(x => '<option value="' + esc(x) + '"' + (feth === x ? ' selected' : '') + '>' + esc(x) + ' (' + cs.filter(c => c.ethnie === x).length + ')</option>').join('') + '</select>' +
+        '<div class="vues">' + [['fiches', '▦ Fiches'], ['registre', '☰ Registre']].map(o => '<button class="' + (vue === o[0] ? 'on' : '') + '" data-act="cvue" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div></div></div>' +
+      (!liste.length ? vide(cs.length ? 'Personne dans ce filtre.' : 'Aucun citoyen inscrit.') : vue === 'registre' ? tableau([['Citoyen'], ['Statut'], ['Ethnie'], ['Fonction'], ['Citoyen depuis'], ['Par semaine', 'num'], ['Payé jusqu\'au'], ['7 sem. · en cours · 4 à venir'], ['Retard', 'num'], ['', 'act']], liste.map(ligne)) : '<div class="fiches-cit">' + liste.map(fiche).join('') + '</div>');
   };
+  const ETHNIES = ['Nordique', 'Impérial', 'Bréton', 'Rougegarde', 'Haut-Elfe', 'Elfe des bois', 'Elfe noir', 'Orque', 'Khajiit', 'Argonien'];
+  const statutCiv = c => c.statut === 'noble' ? 'noble' : 'roturier';
+  const badgeCiv = c => statutCiv(c) === 'noble' ? '<span class="civ noble" title="Noble">⚜ Noble</span>' : '<span class="civ roturier" title="Roturier">Roturier</span>';
+  const premiereDe = c => c.premiere || c.depuis;
   function ouvrirCitoyen(id) {
     const c = id ? S.d.citoyens.find(x => x.id === id) : null;
-    fenetre({ titre: c ? c.nom : 'Inscrire un citoyen', html:
-      '<div class="rang">' + entree('ci-nom', 'Nom', c && c.nom, 'maxlength="60"') + entree('ci-montant', 'Montant hebdomadaire', c ? c.montant : '', 'type="number" min="0" step="1" placeholder="' + esc(S.d.reglages.citoyennete) + ' (défaut)"') + entree('ci-depuis', 'Citoyen depuis', c ? c.depuis : semCour(), 'type="date"') + '</div>' +
+    const ethnies = [...new Set(ETHNIES.concat((S.d.citoyens || []).map(x => x.ethnie).filter(Boolean)))];
+    const fonctions = [...new Set((S.d.citoyens || []).map(x => x.fonction).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'fr'));
+    fenetre({ titre: c ? c.nom : 'Inscrire un citoyen', large: true, html:
+      '<div class="rang">' + entree('ci-nom', 'Nom', c && c.nom, 'maxlength="60" placeholder="Une seule personne"') + choix('ci-statut', 'Statut civil', [['roturier', 'Roturier'], ['noble', 'Noble']], c ? statutCiv(c) : 'roturier') + '</div>' +
+      '<div class="rang">' + champ('', 'Ethnie', '<input id="ci-ethnie" list="ci-ethnies" maxlength="40" value="' + esc(c ? c.ethnie : '') + '" placeholder="Ex. : Nordique"><datalist id="ci-ethnies">' + ethnies.map(e => '<option value="' + esc(e) + '">').join('') + '</datalist>') +
+        champ('', 'Fonction (métier)', '<input id="ci-fonction" list="ci-fonctions" maxlength="60" value="' + esc(c ? c.fonction : '') + '" placeholder="Ex. : Forgeron"><datalist id="ci-fonctions">' + fonctions.map(e => '<option value="' + esc(e) + '">').join('') + '</datalist>') + '</div>' +
+      '<div class="rang">' + entree('ci-premiere', 'Date de première citoyenneté', c ? premiereDe(c) : S.d.aujourdhui, 'type="date"') + entree('ci-depuis', 'Paie la citoyenneté à partir du', c ? c.depuis : semCour(), 'type="date"') +
+        entree('ci-montant', 'Montant hebdomadaire', c ? c.montant : '', 'type="number" min="0" step="1" placeholder="' + esc(S.d.reglages.citoyennete) + ' (défaut)"') + '</div>' +
       zone('ci-note', 'Note', c && c.note, 'maxlength="1000"') + caseC('ci-actif', 'Citoyen actif (décochez s\'il a quitté la ville)', c ? c.actif === '1' : true),
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        maj(await api('enregistrerCitoyen', { id: c ? c.id : '', nom: val('ci-nom'), montant: val('ci-montant'), depuis: val('ci-depuis'), note: val('ci-note'), actif: val('ci-actif') }));
+        maj(await api('enregistrerCitoyen', { id: c ? c.id : '', nom: val('ci-nom'), statut: val('ci-statut'), ethnie: val('ci-ethnie'), fonction: val('ci-fonction'), premiere: val('ci-premiere'), montant: val('ci-montant'), depuis: val('ci-depuis'), note: val('ci-note'), actif: val('ci-actif') }));
         toast('Citoyen enregistré.'); } }] });
   }
   function encaisserCit(id) {
