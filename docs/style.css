@@ -746,3 +746,7 @@ button.fe-ent:hover span { text-decoration: underline; text-decoration-color: va
 button.fe-ent small { color: var(--doux); font-size: .78rem; margin-left: 4px; }
 .fe-ajout { align-self: flex-start; padding: 2px 0; font-size: .85rem; }
 .det-nom.fixe { padding: 7px 10px; border: 1px dashed var(--trait); border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ap-pers { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 5px 0; border-bottom: 1px solid var(--trait); }
+.ap-pers:last-child { border-bottom: 0; }
+.ap-pers small { width: 100%; color: var(--doux); font-size: .82rem; }

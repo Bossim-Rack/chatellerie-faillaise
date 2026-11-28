@@ -704,7 +704,7 @@ function enregistrerEtablissement_(qui, a) {
   return donnees_(qui);
 }
 /** Déclaration des recettes d'une semaine : calcule la taxe (modifiable tant qu'elle n'est pas encaissée). */
-/** Détail d'une déclaration de thanerie : [{ nom, montant }] = taxe prélevée par la thanerie à chaque entreprise du domaine. */
+/** Détail d'une déclaration de thanerie : [{ id, nom, montant }] = ce que chaque entreprise rattachée a versé à la thanerie (à titre informatif). */
 function detail_(v) {
   if (!Array.isArray(v)) return [];
   return v.slice(0, 60).map(x => ({ id: texte_(x && x.id, 20), nom: texte_(x && x.nom, 80), montant: montant_(x && x.montant || 0, 'Montant prélevé') })).filter(x => x.nom && x.montant > 0);
@@ -753,7 +753,7 @@ function retenirEntreprises_(e, det) {
 function declarer_(qui, a) {
   const e = lire_('Etablissements').find(x => x.id === String(a.etablissement));
   if (!e) throw new Error('Établissement introuvable.');
-  const det = detail_(a.detail), semaine = semaine_(a.semaine), recettes = det.length ? somme_(det) : montant_(a.recettes, 'Recettes');
+  const det = detail_(a.detail), semaine = semaine_(a.semaine), recettes = montant_(a.recettes, 'Recettes');   // le détail par entreprise est informatif
   retenirEntreprises_(e, det);
   if (lire_('Paiements').some(p => p.type === 'taxe' && p.cible === e.id && p.semaine === semaine)) throw new Error('La taxe de cette semaine est déjà encaissée : utilisez « Corriger la taxe ».');
   const taux = Number(e.taux !== '' ? e.taux : reglages_().taux_defaut) || 0;
@@ -774,7 +774,7 @@ function corrigerTaxe_(qui, a) {
   const p = lire_('Paiements').find(x => x.type === 'taxe' && x.cible === e.id && x.semaine === semaine);
   if (!p) throw new Error('Aucune taxe encaissée pour cette semaine.');
   const d = lire_('Declarations').find(x => x.etablissement === e.id && x.semaine === semaine);
-  const det = detail_(a.detail), recettes = det.length ? somme_(det) : montant_(a.recettes, 'Recettes');
+  const det = detail_(a.detail), recettes = montant_(a.recettes, 'Recettes');   // le détail par entreprise est informatif
   retenirEntreprises_(e, det);
   const taux = d ? Number(d.taux) || 0 : Number(e.taux !== '' ? e.taux : reglages_().taux_defaut) || 0;
   const taxe = Math.round(recettes * taux) / 100;

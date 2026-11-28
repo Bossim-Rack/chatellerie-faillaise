@@ -438,7 +438,7 @@
             '<span title="' + esc(sl.map(c => c.nom).join(', ')) + '">👥 ' + (sl.length ? sl.length + ' salarié' + (sl.length > 1 ? 's' : '') + ' : ' + esc(sl.slice(0, 3).map(c => c.nom).join(', ')) + (sl.length > 3 ? '…' : '') : 'aucun salarié') + '</span></div>';
         })() : '') +
         '<div class="fe-taxe"><small>Taxe de la semaine</small><b>' + (mt === null ? '—' : esc(fmtS(mt))) + '</b>' +
-          '<span class="fe-etat">' + etat + (st.d ? ' · ' + esc(fmtS(st.d.recettes)) + (estThanerie(e) ? ' prélevés' : ' de recettes') : '') + '</span>' +
+          '<span class="fe-etat">' + etat + (st.d ? ' · ' + esc(fmtS(st.d.recettes)) + (estThanerie(e) ? ' déclarés' : ' de recettes') : '') + '</span>' +
           (st.pt && st.d && num(st.pt.montant) !== num(st.d.taxe) ? '<span class="fe-etat">calculée : ' + esc(fmtS(st.d.taxe)) + '</span>' : '') + '</div>' +
         (estThanerie(e) ? (() => {
           const det = detailDe(st.d), ents = entsActives(e);
@@ -454,7 +454,7 @@
         '<span class="fe-voir">Historique →</span></article>';
     });
     const nomP = cat === 'thanerie' ? 'Thaneries' : 'Entreprises', un = cat === 'thanerie' ? 'une thanerie' : 'une entreprise';
-    $('page').innerHTML = entete(nomP, (cat === 'thanerie' ? 'Chaque thanerie a ses propres entreprises rattachées (cliquez sur un nom pour sa fiche). Chaque semaine, elle déclare la taxe prélevée à chacune ; le total forme ses recettes, sur lesquelles la Châtellerie prend sa taxe (' : 'Chaque semaine, les recettes déclarées donnent la taxe (') + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
+    $('page').innerHTML = entete(nomP, (cat === 'thanerie' ? 'Chaque thanerie a ses propres entreprises rattachées (cliquez sur un nom pour son aperçu) ; ce que chacune verse à la thanerie est noté à titre informatif. Chaque semaine, la thanerie déclare le montant total de ses revenus : la taxe de la Châtellerie est calculée sur ce montant (' : 'Chaque semaine, les recettes déclarées donnent la taxe (') + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
       selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>' + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1').length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
       (es.length ? '<div class="fiches-etab">' + cartes.join('') + '</div>' : vide('Aucun établissement pour l\'instant.'));
@@ -527,20 +527,20 @@
   const citoyen = id => (S.d.citoyens || []).find(c => c.id === id);
   const proprioDe = e => { const c = e && e.proprietaire_id && citoyen(e.proprietaire_id); return c ? c.nom : (e && e.proprietaire) || ''; };
   /** Saisie d'une déclaration de thanerie : une ligne par entreprise du domaine, avec la taxe que la thanerie lui a prélevée. */
-  function editeurDetail(e, d, idTotal) {
+  function editeurDetail(e, d) {
     const det = detailDe(d), ents = entsActives(e);
     const lignes = ents.map(r => ({ id: r.id, nom: r.nom, fixe: true, m: (ligneDe(det, r) || {}).montant }));
     det.forEach(x => { if (!lignes.some(l => (x.id && l.id === x.id) || normal(l.nom) === normal(x.nom))) lignes.push({ id: x.id || '', nom: x.nom, fixe: true, m: x.montant }); });
     const ligne = (l) => '<div class="det-l" data-id="' + esc(l.id || '') + '">' + (l.fixe ? '<span class="det-nom fixe" data-nom="' + esc(l.nom) + '">' + esc(l.nom) + '</span>' : '<input class="det-nom" maxlength="80" placeholder="Nom de la nouvelle entreprise" aria-label="Entreprise">') +
       '<input class="det-mt" type="number" min="0" step="1" value="' + esc(l.m == null ? '' : l.m) + '" placeholder="0" aria-label="Taxe prélevée"><button type="button" class="btn petit det-x" title="Retirer cette ligne" aria-label="Retirer">×</button></div>';
-    return '<div class="champ"><span>Taxes prélevées par la thanerie à ses entreprises rattachées</span><div class="det-t" id="det-t">' + (lignes.length ? lignes.map(ligne).join('') : ligne({ fixe: false })) + '</div>' +
+    return '<div class="champ"><span>Détail par entreprise rattachée — à titre informatif (n\'entre pas dans le calcul)</span><div class="det-t" id="det-t">' + (lignes.length ? lignes.map(ligne).join('') : ligne({ fixe: false })) + '</div>' +
       '<button type="button" class="btn petit" id="det-plus">+ Une nouvelle entreprise</button></div>' +
-      '<p class="det-total">Total prélevé (recettes de la thanerie) : <b id="det-somme">—</b></p><input type="hidden" id="' + idTotal + '" value="' + esc(d ? d.recettes : '') + '">' +
+      '<p class="det-total aide">Total versé par les entreprises (informatif) : <b id="det-somme">—</b></p>' +
       '<template id="det-modele">' + ligne({ fixe: false }) + '</template>';
   }
-  function brancherDetail(idTotal) {
+  function brancherDetail() {
     const t = $('det-t');
-    const maj2 = () => { const l = lireDetail(), som = Math.round(l.reduce((a, x) => a + x.montant, 0) * 100) / 100; $('det-somme').textContent = fmtS(som); const h = $(idTotal); h.value = l.length ? som : ''; h.dispatchEvent(new Event('input')); };
+    const maj2 = () => { const l = lireDetail(), som = Math.round(l.reduce((a, x) => a + x.montant, 0) * 100) / 100; $('det-somme').textContent = fmtS(som); };
     t.addEventListener('input', maj2);
     t.addEventListener('click', ev => { const x = ev.target.closest('.det-x'); if (x) { x.closest('.det-l').remove(); maj2(); } });
     $('det-plus').addEventListener('click', () => { t.insertAdjacentHTML('beforeend', $('det-modele').innerHTML); t.lastElementChild.querySelector('.det-nom').focus(); });
@@ -562,33 +562,54 @@
   }
   const salCoches = pref => $(pref + '-sal') ? [...$(pref + '-sal').querySelectorAll('input:checked')].map(i => i.value) : [];
   /** Fiche d'une entreprise rattachée à une thanerie : propriétaire, salariés et taxes que la thanerie lui a prélevées. */
+  /** Aperçu d'une entreprise rattachée (lecture) : propriétaire, salariés, taxes prélevées. « Modifier » ouvre la fiche. */
+  function apercuEntThan(thId, entId) {
+    const e = etab(thId), r = entsDe(e).find(x => x.id === entId), ed = niv('thaneries') >= 2;
+    if (!r) return;
+    const pr = r.proprietaire_id && citoyen(r.proprietaire_id), sl = (r.salaries || []).map(String).map(citoyen).filter(Boolean);
+    const hist = (S.d.declarations || []).filter(d => d.etablissement === thId).map(d => ({ s: d.semaine, x: ligneDe(detailDe(d), r) })).filter(h => h.x).sort((a, b) => b.s.localeCompare(a.s));
+    const tot = hist.reduce((t, h) => t + num(h.x.montant), 0), cette = hist.find(h => h.s === semCour());
+    const personne = c => '<div class="ap-pers"><b>' + esc(c.nom) + '</b>' + (c.statut === 'noble' ? ' <span class="civ noble">⚜ Noble</span>' : '') + '<small>' + esc([c.fonction, c.ethnie].filter(Boolean).join(' · ') || '—') + '</small></div>';
+    fenetre({ titre: r.nom, large: true, html:
+      '<p class="aide">' + esc(r.type || 'Activité non renseignée') + ' · rattachée à la thanerie « ' + esc(e.nom) + ' »' + (proprioDe(e) ? ' (thane : ' + esc(proprioDe(e)) + ')' : '') + (r.actif === '' ? ' · <b>retirée</b>' : '') + '</p>' +
+      '<div class="chiffres"><div class="chiffre"><b>' + (cette ? esc(fmtS(cette.x.montant)) : '—') + '</b><small>prélevé cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(tot)) + '</b><small>prélevé au total (' + hist.length + ' sem.)</small></div><div class="chiffre"><b>' + (sl.length + (pr ? 1 : 0)) + '</b><small>personne(s) : propriétaire et salariés</small></div></div>' +
+      '<div class="grille deux"><section class="carte"><h3>👑 Propriétaire</h3>' + (pr ? personne(pr) : '<p class="aide">Non renseigné.</p>') + '</section>' +
+      '<section class="carte"><h3>👥 Salariés (' + sl.length + ')</h3>' + (sl.length ? sl.map(personne).join('') : '<p class="aide">Aucun salarié.</p>') + '</section></div>' +
+      '<h3 style="margin-top:14px">Taxes prélevées par la thanerie</h3>' + (hist.length ? '<div class="grand-livre livre">' + tableau([['Semaine'], ['Prélevé', 'num'], ['Déclaré par']], hist.map(h => { const d = (S.d.declarations || []).find(x => x.etablissement === thId && x.semaine === h.s);
+        return '<tr><td>' + esc(fmtSem(h.s).replace(/^s/, 'S')) + '</td><td class="num recette">' + esc(fmtS(h.x.montant)) + '</td><td><small>' + esc(d ? d.par + ', ' + d.le : '') + '</small></td></tr>'; }),
+        '<tr><td>Total</td><td class="num">' + esc(fmtS(tot)) + '</td><td></td></tr>') + '</div>' : vide('Aucune taxe prélevée pour l\'instant.')),
+      boutons: (ed ? [{ t: '✎ Modifier', f: () => { ouvrirEntThan(thId, entId); return false; } }] : []).concat([{ t: 'Fermer', cls: 'or' }]) });
+  }
   function ouvrirEntThan(thId, entId) {
     const e = etab(thId), r = entId ? entsDe(e).find(x => x.id === entId) : null, ed = niv('thaneries') >= 2;
     const sal = r ? (r.salaries || []).map(String) : [];
     const hist = r ? (S.d.declarations || []).filter(d => d.etablissement === thId).map(d => ({ s: d.semaine, x: ligneDe(detailDe(d), r) })).filter(h => h.x).sort((a, b) => b.s.localeCompare(a.s)) : [];
     const tot = hist.reduce((t, h) => t + num(h.x.montant), 0);
-    fenetre({ titre: r ? r.nom + ' — ' + e.nom : 'Rattacher une entreprise à ' + e.nom, large: true, html:
+    fenetre({ titre: r ? 'Modifier — ' + r.nom : 'Rattacher une entreprise à ' + e.nom, large: true, html:
       '<p class="aide">Cette entreprise dépend de la thanerie « ' + esc(e.nom) + ' » : ses taxes sont prélevées par la thanerie, pas par la Châtellerie.</p>' +
       '<div class="rang">' + entree('rt-nom', 'Nom', r && r.nom, 'maxlength="80"' + (ed ? '' : ' disabled')) + entree('rt-type', 'Activité (moulin, taverne…)', r && r.type, 'maxlength="40"' + (ed ? '' : ' disabled')) + '</div>' +
       choixGens('rt', r ? r.proprietaire_id : '', sal, sal.concat(r && r.proprietaire_id ? [r.proprietaire_id] : [])) +
-      (r ? '<h3 style="margin-top:14px">Taxes prélevées par la thanerie</h3>' + (hist.length ? '<div class="grand-livre livre">' + tableau([['Semaine'], ['Prélevé', 'num'], ['Déclaré par']], hist.map(h => { const d = (S.d.declarations || []).find(x => x.etablissement === thId && x.semaine === h.s);
+      (r && false ? '<h3 style="margin-top:14px">Taxes prélevées par la thanerie</h3>' + (hist.length ? '<div class="grand-livre livre">' + tableau([['Semaine'], ['Prélevé', 'num'], ['Déclaré par']], hist.map(h => { const d = (S.d.declarations || []).find(x => x.etablissement === thId && x.semaine === h.s);
           return '<tr><td>' + esc(fmtSem(h.s).replace(/^s/, 'S')) + '</td><td class="num recette">' + esc(fmtS(h.x.montant)) + '</td><td><small>' + esc(d ? d.par + ', ' + d.le : '') + '</small></td></tr>'; }),
           '<tr><td>Total — ' + hist.length + ' semaine(s)</td><td class="num">' + esc(fmtS(tot)) + '</td><td></td></tr>') + '</div>' : vide('Aucune taxe prélevée pour l\'instant. Elles se saisissent dans la déclaration de la thanerie.')) : ''),
       ouvert: () => brancherGens('rt'),
       boutons: (!ed ? [{ t: 'Fermer', cls: 'or' }] : (r ? [{ t: 'Retirer de la thanerie', cls: 'danger gauche', confirmer: 'Retirer « ' + r.nom + ' » de la thanerie ? Son historique de taxes est conservé.', f: async () => { maj(await api('enregistrerEntThanerie', { etablissement: thId, ent: Object.assign({}, r, { actif: false }) })); toast('Entreprise retirée.'); } }] : [])
-        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-          maj(await api('enregistrerEntThanerie', { etablissement: thId, ent: { id: r ? r.id : '', nom: val('rt-nom'), type: val('rt-type'), proprietaire_id: val('rt-prop'), salaries: salCoches('rt') } }));
-          toast('Entreprise enregistrée.'); } }])) });
+        .concat([{ t: r ? '← Aperçu' : 'Annuler', f: r ? () => { apercuEntThan(thId, r.id); return false; } : undefined }, { t: 'Enregistrer', cls: 'or', f: async () => {
+          const d = await api('enregistrerEntThanerie', { etablissement: thId, ent: { id: r ? r.id : '', nom: val('rt-nom'), type: val('rt-type'), proprietaire_id: val('rt-prop'), salaries: salCoches('rt') } });
+          maj(d); toast('Entreprise enregistrée.');
+          const n = entsDe(etab(thId)).find(x => normal(x.nom) === normal(val('rt-nom')));
+          if (n) { apercuEntThan(thId, n.id); return false; } } }])) });
   }
   function ouvrirDeclaration(id, sem) {
     const e = etab(id), st = etatEtab(e, sem), taux = e.taux !== '' ? num(e.taux) : num(S.d.reglages.taux_defaut);
     const th = estThanerie(e);
     fenetre({ titre: 'Déclaration — ' + e.nom, large: th, html: '<p class="aide">' + esc(fmtSem(sem)) + ' · taux ' + taux + ' %</p>' +
-      (th ? editeurDetail(e, st.d, 'de-rec') : entree('de-rec', 'Recettes de la semaine (septimes)', st.d ? st.d.recettes : '', 'type="number" min="0" step="1"')) +
+      entree('de-rec', th ? 'Revenus totaux déclarés par la thanerie (septimes)' : 'Recettes de la semaine (septimes)', st.d ? st.d.recettes : '', 'type="number" min="0" step="1"') +
+      (th ? '<p class="aide" style="margin-top:-4px">La taxe de la Châtellerie est calculée sur ce montant.</p>' + editeurDetail(e, st.d) : '') +
       '<p>Taxe due à la Châtellerie : <b id="de-taxe">—</b></p>' + caseC('de-enc', 'Encaisser la taxe maintenant', true),
-      ouvert: () => { const c = () => { $('de-taxe').textContent = $('de-rec').value === '' ? '—' : fmtS(Math.round(num($('de-rec').value) * taux) / 100); }; $('de-rec').addEventListener('input', c); if (th) brancherDetail('de-rec'); c(); },
+      ouvert: () => { const c = () => { $('de-taxe').textContent = $('de-rec').value === '' ? '—' : fmtS(Math.round(num($('de-rec').value) * taux) / 100); }; $('de-rec').addEventListener('input', c); if (th) brancherDetail(); c(); },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        if (val('de-rec') === '') throw new Error(th ? 'Indiquez au moins une entreprise et la taxe prélevée.' : 'Indiquez les recettes.');
+        if (val('de-rec') === '') throw new Error(th ? 'Indiquez le montant total déclaré par la thanerie.' : 'Indiquez les recettes.');
         maj(await api('declarer', { etablissement: id, semaine: sem, recettes: val('de-rec'), detail: th ? lireDetail() : undefined, encaisser: val('de-enc') }));
         toast(val('de-enc') ? 'Déclaration enregistrée et taxe encaissée.' : 'Déclaration enregistrée.'); } }] });
   }
@@ -597,16 +618,16 @@
     const e = etab(id), st = etatEtab(e, sem), taux = st.d ? num(st.d.taux) : (e.taux !== '' ? num(e.taux) : num(S.d.reglages.taux_defaut));
     const calc = r => Math.round(num(r) * taux) / 100, th = estThanerie(e);
     fenetre({ titre: 'Corriger la taxe — ' + e.nom, large: th, html: '<p class="aide">' + esc(fmtSem(sem)) + ' · taux ' + taux + ' % · encaissée : <b>' + esc(fmtS(st.pt.montant)) + '</b> par ' + esc(st.pt.par) + ', ' + esc(st.pt.le) + '</p>' +
-      (th ? editeurDetail(e, st.d, 'ct-rec') + entree('ct-mt', 'Montant réellement payé à la Châtellerie', st.pt.montant, 'type="number" min="0" step="0.01"')
-        : '<div class="rang">' + entree('ct-rec', 'Recettes déclarées', st.d ? st.d.recettes : '', 'type="number" min="0" step="1"') + entree('ct-mt', 'Montant réellement payé', st.pt.montant, 'type="number" min="0" step="0.01"') + '</div>') +
+      '<div class="rang">' + entree('ct-rec', th ? 'Revenus totaux déclarés par la thanerie' : 'Recettes déclarées', st.d ? st.d.recettes : '', 'type="number" min="0" step="1"') + entree('ct-mt', 'Montant réellement payé', st.pt.montant, 'type="number" min="0" step="0.01"') + '</div>' +
       '<p>Taxe calculée sur les recettes : <b id="ct-calc">—</b> <button type="button" class="btn petit" id="ct-egal">Reprendre ce montant</button></p>' +
+      (th ? editeurDetail(e, st.d) : '') +
       entree('ct-motif', 'Motif de la correction (facultatif)', '', 'maxlength="150" placeholder="Ex. : erreur de saisie, paiement partiel…"') +
       '<p class="aide">Le trésor et le livre de comptes sont corrigés aussi ; l\'ancien montant est gardé dans le journal.</p>',
       ouvert: () => {
         let lie = !st.d || num(st.pt.montant) === num(st.d.taxe);   // le montant suit les recettes tant qu'on ne l'a pas changé à la main
         const c = () => { const v = calc($('ct-rec').value); $('ct-calc').textContent = $('ct-rec').value === '' ? '—' : fmtS(v); if (lie && $('ct-rec').value !== '') $('ct-mt').value = v; };
         $('ct-rec').addEventListener('input', c); $('ct-mt').addEventListener('input', () => { lie = false; });
-        $('ct-egal').addEventListener('click', () => { lie = true; c(); }); if (th) brancherDetail('ct-rec'); c();
+        $('ct-egal').addEventListener('click', () => { lie = true; c(); }); if (th) brancherDetail(); c();
       },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer la correction', cls: 'or', f: async () => {
         if (val('ct-rec') === '') throw new Error('Indiquez les recettes.');
@@ -1610,7 +1631,7 @@
       else if (a === 'encTaxe') encaisserEtab(id, b.dataset.s, 'taxe');
       else if (a === 'corrTaxe') ouvrirCorrTaxe(id, b.dataset.s);
       else if (a === 'histEtab') ouvrirHistEtab(id);
-      else if (a === 'entThan') ouvrirEntThan(id, b.dataset.e);
+      else if (a === 'entThan') { if (b.dataset.e) apercuEntThan(id, b.dataset.e); else ouvrirEntThan(id, ''); }
       else if (a === 'retardsEtab') ouvrirRetardsEtab(id);
       else if (a === 'maison') ouvrirMaison(id);
       else if (a === 'citoyen') ouvrirCitoyen(id);
