@@ -23,10 +23,10 @@ const TABLES = {
   Grades: ['id', 'nom', 'rang', 'salaire', 'garde', 'couleur', 'droits', 'systeme', 'modifie_par', 'modifie_le', 'echelons'],
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
-  Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le'],
+  Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises'],
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le'],
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
-  Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le'],
+  Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
   Tresor: ['id', 'date', 'semaine', 'sens', 'categorie', 'montant', 'libelle', 'ref', 'par', 'le'],
   Bareme: ['id', 'categorie', 'nom', 'amende', 'prison', 'description', 'actif', 'modifie_par', 'modifie_le'],
@@ -682,21 +682,41 @@ function enregistrerEtablissement_(qui, a) {
   const o = ex || { id: uid_('e'), categorie: cat };
   Object.assign(o, { nom, type: texte_(a.type, 40), proprietaire: texte_(a.proprietaire, 60), adresse: texte_(a.adresse, 120), taux, loyer: montant_(a.loyer || 0, 'Loyer'),
     depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
+  if (cat === 'thanerie' && Array.isArray(a.entreprises)) {
+    const vus = {}, l = [];
+    a.entreprises.forEach(n => { const t = texte_(n, 80), k = normal_(t); if (t && !vus[k] && l.length < 60) { vus[k] = 1; l.push(t); } });
+    o.entreprises = JSON.stringify(l);
+  }
   ecrire_('Etablissements', o);
   journal_(qui.nom, ex ? 'Établissement modifié' : 'Établissement ajouté', nom + (o.actif ? '' : ' (fermé)'));
   return donnees_(qui);
 }
 /** Déclaration des recettes d'une semaine : calcule la taxe (modifiable tant qu'elle n'est pas encaissée). */
+/** Détail d'une déclaration de thanerie : [{ nom, montant }] = taxe prélevée par la thanerie à chaque entreprise du domaine. */
+function detail_(v) {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, 60).map(x => ({ nom: texte_(x && x.nom, 80), montant: montant_(x && x.montant || 0, 'Montant prélevé') })).filter(x => x.nom && x.montant > 0);
+}
+const somme_ = l => Math.round(l.reduce((t, x) => t + x.montant, 0) * 100) / 100;
+/** Une entreprise nouvelle dans une déclaration rejoint la liste du domaine de la thanerie. */
+function retenirEntreprises_(e, det) {
+  if (e.categorie !== 'thanerie' || !det.length) return;
+  let l = []; try { l = JSON.parse(e.entreprises || '[]'); } catch (x) { l = []; }
+  const connus = l.map(normal_); let ajout = false;
+  det.forEach(x => { if (connus.indexOf(normal_(x.nom)) < 0 && l.length < 60) { l.push(x.nom); connus.push(normal_(x.nom)); ajout = true; } });
+  if (ajout) { e.entreprises = JSON.stringify(l); ecrire_('Etablissements', e); }
+}
 function declarer_(qui, a) {
   const e = lire_('Etablissements').find(x => x.id === String(a.etablissement));
   if (!e) throw new Error('Établissement introuvable.');
-  const semaine = semaine_(a.semaine), recettes = montant_(a.recettes, 'Recettes');
-  if (lire_('Paiements').some(p => p.type === 'taxe' && p.cible === e.id && p.semaine === semaine)) throw new Error('La taxe de cette semaine est déjà encaissée : annulez le paiement pour corriger.');
+  const det = detail_(a.detail), semaine = semaine_(a.semaine), recettes = det.length ? somme_(det) : montant_(a.recettes, 'Recettes');
+  retenirEntreprises_(e, det);
+  if (lire_('Paiements').some(p => p.type === 'taxe' && p.cible === e.id && p.semaine === semaine)) throw new Error('La taxe de cette semaine est déjà encaissée : utilisez « Corriger la taxe ».');
   const taux = Number(e.taux !== '' ? e.taux : reglages_().taux_defaut) || 0;
   const taxe = Math.round(recettes * taux) / 100;
   const ex = lire_('Declarations').find(d => d.etablissement === e.id && d.semaine === semaine);
   const o = ex || { id: uid_('d'), etablissement: e.id, semaine };
-  Object.assign(o, { recettes: String(recettes), taux: String(taux), taxe: String(taxe), par: qui.nom, le: maintenant_() });
+  Object.assign(o, { recettes: String(recettes), taux: String(taux), taxe: String(taxe), detail: det.length ? JSON.stringify(det) : '', par: qui.nom, le: maintenant_() });
   ecrire_('Declarations', o);
   journal_(qui.nom, 'Déclaration', e.nom + ' : ' + recettes + ' de recettes, taxe ' + taxe + ' (semaine du ' + semaine + ')');
   if (a.encaisser) payer_(qui, 'taxe', e.id, semaine, taxe, 'Taxe ' + e.nom + ' (' + taux + ' % de ' + recettes + ')');
@@ -710,14 +730,15 @@ function corrigerTaxe_(qui, a) {
   const p = lire_('Paiements').find(x => x.type === 'taxe' && x.cible === e.id && x.semaine === semaine);
   if (!p) throw new Error('Aucune taxe encaissée pour cette semaine.');
   const d = lire_('Declarations').find(x => x.etablissement === e.id && x.semaine === semaine);
-  const recettes = montant_(a.recettes, 'Recettes');
+  const det = detail_(a.detail), recettes = det.length ? somme_(det) : montant_(a.recettes, 'Recettes');
+  retenirEntreprises_(e, det);
   const taux = d ? Number(d.taux) || 0 : Number(e.taux !== '' ? e.taux : reglages_().taux_defaut) || 0;
   const taxe = Math.round(recettes * taux) / 100;
   const paye = a.montant === '' || a.montant == null ? taxe : montant_(a.montant, 'Montant payé');
   const motif = texte_(a.motif, 200);
   const avant = p.montant;
   const dd = d || { id: uid_('d'), etablissement: e.id, semaine };
-  Object.assign(dd, { recettes: String(recettes), taux: String(taux), taxe: String(taxe), par: qui.nom, le: maintenant_() });
+  Object.assign(dd, { recettes: String(recettes), taux: String(taux), taxe: String(taxe), detail: det.length ? JSON.stringify(det) : (Array.isArray(a.detail) ? '' : dd.detail || ''), par: qui.nom, le: maintenant_() });
   ecrire_('Declarations', dd);
   const lib = 'Taxe ' + e.nom + ' (' + taux + ' % de ' + recettes + ')' + (paye !== taxe ? ' — montant payé corrigé' : '');
   Object.assign(p, { montant: String(paye), note: texte_('Corrigé par ' + qui.nom + ' le ' + maintenant_() + ' (avant : ' + avant + ')' + (motif ? ' — ' + motif : ''), 200) });
@@ -877,11 +898,13 @@ function demo() {
       ['entreprise', 'Herboristerie Racine-Vive', 'Herboriste', 'Arcadia', 'Ruelle des Simples', '', 15, '1', [80, 150], [1, 4]],
       ['entreprise', 'Comptoir du Port', 'Négoce', 'Avulstein', 'Quai Est', '8', 60, '1', [600, 1100], [4]],
       ['entreprise', 'Écuries du Val', 'Écurie', 'Skulvar', 'Porte du Val', '', 20, '', [0, 0], []],
-      ['thanerie', 'Ferme de Bois-Clair', 'Ferme', 'Thane Ronald', 'Vallon de Bois-Clair', '5', 0, '1', [200, 300], []],
-      ['thanerie', 'Mine de Roche-Noire', 'Mine', 'Thane Ogmund', 'Roche-Noire', '15', 25, '1', [500, 800], [2, 3, 4]],
-      ['thanerie', 'Pêcheries de Faillaise', 'Pêcherie', 'Thane Orla', 'Anse des Mouettes', '', 10, '1', [150, 260], [4]]
+      ['thanerie', 'Ferme de Bois-Clair', 'Ferme', 'Thane Ronald', 'Vallon de Bois-Clair', '5', 0, '1', [200, 300], [], ['Moulin de Bois-Clair', 'Laiterie Hautepré', 'Grange aux Blés']],
+      ['thanerie', 'Mine de Roche-Noire', 'Mine', 'Thane Ogmund', 'Roche-Noire', '15', 25, '1', [500, 800], [2, 3, 4], ['Fonderie Noire', 'Taverne du Puits', 'Échoppe du Mineur', 'Charbonnerie Ogmund']],
+      ['thanerie', 'Pêcheries de Faillaise', 'Pêcherie', 'Thane Orla', 'Anse des Mouettes', '', 10, '1', [150, 260], [4], ['Fumoir de l\'Anse', 'Chantier des Barques']]
     ].forEach(e => {
-      const o = { id: id('e'), categorie: e[0], nom: e[1], type: e[2], proprietaire: e[3], adresse: e[4], taux: e[5], loyer: String(e[6]), depuis: S[0], actif: e[7], note: e[7] ? '' : 'Fermée depuis l\'incendie.', modifie_par: PAR, modifie_le: LE };
+      const o = { id: id('e'), categorie: e[0], nom: e[1], type: e[2], proprietaire: e[3], adresse: e[4], taux: e[5], loyer: String(e[6]), depuis: S[0], actif: e[7], note: e[7] ? '' : 'Fermée depuis l\'incendie.', entreprises: e[10] ? JSON.stringify(e[10]) : '', modifie_par: PAR, modifie_le: LE };
+      // une thanerie déclare ce qu'elle a prélevé à chacune de ses entreprises
+      const decoupe = r => { const n = e[10] || []; if (!n.length) return ''; const p = n.map(() => 1 + hasard() * 3), tp = p.reduce((a, b) => a + b, 0); let reste = r; return JSON.stringify(n.map((nom, j) => { const m = j === n.length - 1 ? reste : Math.round(r * p[j] / tp); reste -= m; return { nom, montant: m }; })); };
       etabs.push(o);
       if (!e[7]) return;
       const tx = Number(e[5] !== '' ? e[5] : taux);
@@ -893,7 +916,7 @@ function demo() {
         }
         if (cour && hasard() < 0.4) return;    // pas encore déclaré cette semaine
         const r = entre(e[8][0], e[8][1]), t = Math.round(r * tx) / 100;
-        decls.push({ id: id('d'), etablissement: o.id, semaine: s, recettes: String(r), taux: String(tx), taxe: String(t), par: PAR, le: LE });
+        decls.push({ id: id('d'), etablissement: o.id, semaine: s, recettes: String(r), taux: String(tx), taxe: String(t), detail: decoupe(r), par: PAR, le: LE });
         if (!(cour && hasard() < 0.5)) payer('taxe', o.id, s, t, 'Taxe ' + o.nom + ' (' + tx + ' % de ' + r + ')');
         if (e[6] > 0 && !(cour && hasard() < 0.5)) payer('loyer_etab', o.id, s, e[6], 'Loyer ' + o.nom);
       });
