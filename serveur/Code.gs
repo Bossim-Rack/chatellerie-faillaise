@@ -19,8 +19,8 @@ const NOM_JARL_DEPART = 'Jarl';               // nom du premier compte (modifiab
 const DUREE_SESSION = 6 * 3600;               // 6 h
 
 const TABLES = {
-  Comptes: ['id', 'nom', 'grade', 'statut', 'prime', 'hash', 'sel', 'actif', 'note', 'cree_le', 'modifie_par', 'modifie_le'],
-  Grades: ['id', 'nom', 'rang', 'salaire', 'garde', 'couleur', 'droits', 'systeme', 'modifie_par', 'modifie_le'],
+  Comptes: ['id', 'nom', 'grade', 'statut', 'prime', 'hash', 'sel', 'actif', 'note', 'cree_le', 'modifie_par', 'modifie_le', 'echelon'],
+  Grades: ['id', 'nom', 'rang', 'salaire', 'garde', 'couleur', 'droits', 'systeme', 'modifie_par', 'modifie_le', 'echelons'],
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le'],
@@ -76,7 +76,7 @@ function doGet() {
 
 /** Exécute une action. [page, niveau requis, fonction] ; page null = toute personne connectée. */
 const ACTIONS = {
-  donnees: [null, 0, (c) => { initBareme_(); return donnees_(c); }],
+  donnees: [null, 0, (c) => { initBareme_(); verrou_(loyersAuto_); return donnees_(c); }],
   monMotDePasse: [null, 0, (c, a) => monMotDePasse_(c, a)],
   enregistrerCompte: ['comptes', 2, (c, a) => enregistrerCompte_(c, a)],
   majMembre: ['garde', 2, (c, a) => majMembre_(c, a)],
@@ -88,11 +88,12 @@ const ACTIONS = {
   enregistrerMission: ['missions', 2, (c, a) => enregistrerMission_(c, a)],
   supprimerMission: ['missions', 2, (c, a) => supprimerMission_(c, a)],
   payerSalaires: ['salaires', 2, (c, a) => payerSalaires_(c, a)],
+  enregistrerGrille: ['salaires', 2, (c, a) => enregistrerGrille_(c, a)],
+  changerEchelon: ['salaires', 2, (c, a) => changerEchelon_(c, a)],
   enregistrerEtablissement: [(a) => categorie_(a && a.categorie), 2, (c, a) => enregistrerEtablissement_(c, a)],
   declarer: [(a) => pageEtab_(a), 2, (c, a) => declarer_(c, a)],
   encaisserEtablissement: [(a) => pageEtab_(a), 2, (c, a) => encaisserEtablissement_(c, a)],
   enregistrerMaison: ['maisons', 2, (c, a) => enregistrerMaison_(c, a)],
-  encaisserMaison: ['maisons', 2, (c, a) => encaisserMaison_(c, a)],
   enregistrerCitoyen: ['citoyennete', 2, (c, a) => enregistrerCitoyen_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
@@ -286,8 +287,19 @@ function grades_() {
     let d = {}; try { d = JSON.parse(g.droits || '{}'); } catch (e) { d = {}; }
     const prop = DROITS_NOUVEAUX[g.id] || {};
     const droits = {}; PAGES.forEach(p => { droits[p] = g.systeme === '1' ? 2 : Math.max(0, Math.min(2, Number(d[p] !== undefined ? d[p] : prop[p]) || 0)); });
-    return { id: g.id, nom: g.nom, rang: Number(g.rang) || 0, salaire: Number(g.salaire) || 0, garde: g.garde === '1', couleur: g.couleur || '#7f8c8d', droits, systeme: g.systeme === '1' };
+    return { id: g.id, nom: g.nom, rang: Number(g.rang) || 0, salaire: Number(g.salaire) || 0, garde: g.garde === '1', couleur: g.couleur || '#7f8c8d', droits, systeme: g.systeme === '1', echelons: echelons_(g) };
   }).sort((a, b) => b.rang - a.rang);
+}
+/** Grille salariale d'un grade : salaire de chaque échelon (I, II, III…). Sans grille : le salaire du grade. */
+function echelons_(g) {
+  let e = []; try { e = JSON.parse(g.echelons || '[]'); } catch (x) { e = []; }
+  e = (Array.isArray(e) ? e : []).map(Number).filter(n => n >= 0).slice(0, 10);
+  return e.length ? e : [Number(g.salaire) || 0];
+}
+/** Salaire de base d'un membre selon son grade et son échelon (le dernier échelon si le sien n'existe plus). */
+function salaireEchelon_(g, echelon) {
+  const e = g.echelons || [g.salaire || 0];
+  return e[Math.min(Math.max(1, Math.round(Number(echelon) || 1)), e.length) - 1] || 0;
 }
 function statuts_() { return lire_('Statuts').map(s => ({ id: s.id, nom: s.nom, paye: s.paye === '1', couleur: s.couleur || '#7f8c8d' })); }
 const estJarl_ = c => c.grade === 'jarl';
@@ -297,7 +309,7 @@ function niveau_(c, page) {
   return g ? (g.droits[page] || 0) : 0;
 }
 function comptePublic_(c) {
-  return { id: c.id, nom: c.nom, grade: c.grade, statut: c.statut, prime: Number(c.prime) || 0, actif: c.actif === '1', note: c.note, aMdp: !!c.hash, cree_le: c.cree_le };
+  return { id: c.id, nom: c.nom, grade: c.grade, statut: c.statut, prime: Number(c.prime) || 0, echelon: Math.max(1, Math.round(Number(c.echelon) || 1)), actif: c.actif === '1', note: c.note, aMdp: !!c.hash, cree_le: c.cree_le };
 }
 function hacher_(mdp, sel) {
   let h = sel + '|' + mdp;
@@ -435,6 +447,8 @@ function enregistrerGrade_(qui, a) {
   const droits = {}; PAGES.forEach(p => { droits[p] = Math.max(0, Math.min(2, Number(a.droits && a.droits[p]) || 0)); });
   const o = ex || { id: uid_('g') };
   Object.assign(o, { nom, rang: Math.max(0, Math.min(99, Math.round(Number(a.rang) || 0))), salaire: montant_(a.salaire || 0, 'Salaire'), garde: a.garde ? '1' : '', couleur: /^#[0-9a-f]{6}$/i.test(a.couleur) ? a.couleur : '#7f8c8d', modifie_par: qui.nom, modifie_le: maintenant_() });
+  // le salaire du grade est celui du 1er échelon de sa grille
+  if (o.echelons) { const e = echelons_(o); e[0] = Number(o.salaire); o.echelons = JSON.stringify(e); }
   if (o.systeme === '1') { o.rang = 100; o.droits = JSON.stringify(PAGES.reduce((x, p) => { x[p] = 2; return x; }, {})); }
   else o.droits = JSON.stringify(droits);
   ecrire_('Grades', o);
@@ -506,6 +520,34 @@ function supprimerMission_(qui, a) {
   return donnees_(qui);
 }
 
+// ---------- Loyers : prélevés automatiquement chaque semaine ----------
+/** Inscrit au trésor le loyer de chaque maison louée et de chaque établissement actif, pour chaque semaine
+ *  (semaine en cours comprise) depuis la mise en route des loyers automatiques. */
+function loyersAuto_() {
+  const r = reglages_(), fin = lundi_(aujourdhui_());
+  let depart = r.loyers_auto;
+  if (!depart) { depart = fin; ecrire_('Reglages', { id: 'loyers_auto', valeur: depart }); }
+  const deja = {};
+  lire_('Paiements').forEach(p => { if (p.type === 'loyer_maison' || p.type === 'loyer_etab') deja[p.type + '|' + p.cible + '|' + p.semaine] = true; });
+  const auto = { nom: 'Automatique' };
+  const suivante = s => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); };
+  let n = 0;
+  const prelever = (type, o, libelle) => {
+    const m = Number(o.loyer) || 0;
+    if (o.actif !== '1' || !(m > 0)) return;
+    let s = [depart, lundi_(dateValide_(o.depuis) || depart), lundi_(r.lancement)].sort().pop();
+    for (let k = 0; s <= fin && k < 520; k++, s = suivante(s)) {
+      const cle = type + '|' + o.id + '|' + s;
+      if (deja[cle]) continue;
+      payer_(auto, type, o.id, s, m, libelle, 'Prélevé automatiquement');
+      deja[cle] = true; n++;
+    }
+  };
+  lire_('Maisons').forEach(h => prelever('loyer_maison', h, 'Loyer ' + h.nom + (h.occupant ? ' (' + h.occupant + ')' : '')));
+  lire_('Etablissements').forEach(e => prelever('loyer_etab', e, 'Loyer ' + e.nom));
+  if (n) journal_('Automatique', 'Loyers', n + ' loyer(s) inscrit(s) au trésor');
+}
+
 // ---------- Paiements et trésor ----------
 function mouvement_(qui, sens, categorie, montant, libelle, semaine, ref) {
   return ecrire_('Tresor', { id: uid_('t'), date: aujourdhui_(), semaine: semaine || lundi_(aujourdhui_()), sens, categorie, montant: String(montant), libelle: texte_(libelle, 200), ref: ref || '', par: qui.nom, le: maintenant_() });
@@ -523,6 +565,14 @@ function annulerPaiement_(qui, a) {
   if (!p) throw new Error('Paiement introuvable.');
   const t = lire_('Tresor').find(x => x.id === p.mouvement);
   if (t) supprimer_('Tresor', [t._ligne]);
+  if (p.type === 'loyer_maison' || p.type === 'loyer_etab') {
+    // loyer automatique : on garde la trace (montant 0) pour qu'il ne soit pas prélevé de nouveau
+    const q = lire_('Paiements').find(x => x.id === p.id);
+    Object.assign(q, { montant: '0', mouvement: '', note: 'Annulé par ' + qui.nom, par: qui.nom, le: maintenant_() });
+    ecrire_('Paiements', q);
+    journal_(qui.nom, 'Loyer annulé', p.montant + ' (semaine du ' + p.semaine + ')');
+    return donnees_(qui);
+  }
   supprimer_('Paiements', [lire_('Paiements').find(x => x.id === p.id)._ligne]);
   if (p.type === 'salaire') lire_('Prets').filter(x => x.retenue_paiement === p.id).forEach(x => { x.retenue_paiement = ''; ecrire_('Prets', x); });   // la retenue redevient à prélever
   journal_(qui.nom, 'Paiement annulé', p.type + ' ' + p.montant + ' (semaine du ' + p.semaine + ')');
@@ -549,7 +599,7 @@ function payerSalaires_(qui, a) {
   lire_('Comptes').filter(c => c.actif === '1' && (!cibles || cibles.indexOf(c.id) >= 0)).forEach(c => {
     const g = gs.find(x => x.id === c.grade), s = sts.find(x => x.id === c.statut);
     if (!g || !g.garde || !s || !s.paye || deja[c.id]) return;
-    const m = Math.round((g.salaire + (Number(c.prime) || 0)) * 100) / 100;
+    const m = Math.round((salaireEchelon_(g, c.echelon) + (Number(c.prime) || 0)) * 100) / 100;
     if (!m) return;
     // retenues sur solde (équipement perdu ou abîmé) : prélevées tant qu'elles tiennent dans le solde
     let r = 0; const appliquees = [];
@@ -561,6 +611,34 @@ function payerSalaires_(qui, a) {
   });
   if (!n) throw new Error('Personne à payer pour cette semaine (déjà payés, en congé ou hors de la garde).');
   journal_(qui.nom, 'Salaires', n + ' membre(s), ' + total + ' septimes, semaine du ' + semaine);
+  return donnees_(qui);
+}
+/** Grille salariale : a.grilles = { idGrade: [salaire échelon I, II, …] } (1 à 10 échelons). */
+function enregistrerGrille_(qui, a) {
+  const grilles = (a && a.grilles) || {};
+  let n = 0;
+  lire_('Grades').forEach(g => {
+    const v = grilles[g.id];
+    if (!Array.isArray(v)) return;
+    if (g.id === 'jarl' && !estJarl_(qui)) return;   // seul le Jarl touche à la solde du Jarl
+    const e = v.slice(0, 10).map((x, i) => montant_(x, 'Salaire (échelon ' + (i + 1) + ')'));
+    if (!e.length) throw new Error('Il faut au moins un échelon pour « ' + g.nom + ' ».');
+    g.echelons = JSON.stringify(e); g.salaire = String(e[0]); g.modifie_par = qui.nom; g.modifie_le = maintenant_();
+    ecrire_('Grades', g); n++;
+  });
+  journal_(qui.nom, 'Grille salariale', n + ' grade(s) mis à jour');
+  return donnees_(qui);
+}
+/** Échelon d'un membre (1 à 10). */
+function changerEchelon_(qui, a) {
+  const c = lire_('Comptes').find(x => x.id === String(a.id));
+  if (!c) throw new Error('Membre introuvable.');
+  if (c.grade === 'jarl' && !estJarl_(qui)) throw new Error('Seul le Jarl peut modifier la solde du Jarl.');
+  const e = Math.round(Number(a.echelon));
+  if (!(e >= 1 && e <= 10)) throw new Error('Échelon invalide.');
+  c.echelon = String(e); c.modifie_par = qui.nom; c.modifie_le = maintenant_();
+  ecrire_('Comptes', c);
+  journal_(qui.nom, 'Échelon', c.nom + ' : échelon ' + e);
   return donnees_(qui);
 }
 
@@ -608,8 +686,7 @@ function encaisserEtablissement_(qui, a) {
     if (!d) throw new Error('Pas de déclaration de recettes pour cette semaine.');
     payer_(qui, 'taxe', e.id, semaine, Number(d.taxe), 'Taxe ' + e.nom + ' (' + d.taux + ' % de ' + d.recettes + ')', a.note);
   } else {
-    if (!(Number(e.loyer) > 0)) throw new Error('Cet établissement n\'a pas de loyer.');
-    payer_(qui, 'loyer_etab', e.id, semaine, Number(e.loyer), 'Loyer ' + e.nom, a.note);
+    throw new Error('Les loyers sont prélevés automatiquement chaque semaine.');
   }
   journal_(qui.nom, a.quoi === 'taxe' ? 'Taxe encaissée' : 'Loyer encaissé', e.nom + ' (semaine du ' + semaine + ')');
   return donnees_(qui);
@@ -627,15 +704,6 @@ function enregistrerMaison_(qui, a) {
     actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Maisons', o);
   journal_(qui.nom, ex ? 'Maison modifiée' : 'Maison ajoutée', nom);
-  return donnees_(qui);
-}
-function encaisserMaison_(qui, a) {
-  const h = lire_('Maisons').find(x => x.id === String(a.maison));
-  if (!h) throw new Error('Maison introuvable.');
-  const semaines = (Array.isArray(a.semaines) ? a.semaines : [a.semaine]).map(semaine_);
-  if (!(Number(h.loyer) > 0)) throw new Error('Cette maison n\'a pas de loyer.');
-  semaines.forEach(s => payer_(qui, 'loyer_maison', h.id, s, Number(h.loyer), 'Loyer ' + h.nom + (h.occupant ? ' (' + h.occupant + ')' : ''), a.note));
-  journal_(qui.nom, 'Loyer encaissé', h.nom + ' : ' + semaines.length + ' semaine(s)');
   return donnees_(qui);
 }
 

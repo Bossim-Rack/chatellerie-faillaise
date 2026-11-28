@@ -13,7 +13,7 @@
     ['-', 'La garde'], ['garde', '🛡️', 'Garde', 'garde'], ['missions', '⚔️', 'Missions', 'missions'], ['planning', '🗓️', 'Planning', 'planning'], ['armurerie', '🗡️', 'Armurerie', 'armurerie'], ['salaires', '💰', 'Salaires', 'salaires'],
     ['-', 'Justice'], ['justice', '⚖️', 'Justice', 'justice'], ['lois', '📖', 'Lois', 'lois'], ['prison', '🔒', 'Prison', 'prison'], ['recherches', '🎯', 'Avis de recherche', 'recherches'],
     ['-', 'Finances'], ['entreprises', '🏪', 'Entreprises', 'entreprises'], ['thaneries', '🌾', 'Thaneries', 'thaneries'], ['maisons', '🏠', 'Maisons', 'maisons'],
-    ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['tresor', '🪙', 'Trésor', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'],
+    ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'],
     ['-', 'Administration'], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
   ];
   const NOMS_DROITS = { garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', salaires: 'Salaires', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
@@ -42,7 +42,11 @@
   const badge = (nom, c) => '<span class="badge" style="--c:' + esc(c) + '">' + esc(nom) + '</span>';
   const badgeGrade = id => { const g = grade(id); return badge(g.nom, g.couleur); };
   const badgeStatut = id => { const s = statut(id); return badge(s.nom, s.couleur); };
-  const salaireDe = m => Math.round((grade(m.grade).salaire + num(m.prime)) * 100) / 100;
+  const ROMAINS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const echelonsDe = g => (g && g.echelons && g.echelons.length ? g.echelons : [num(g && g.salaire)]);
+  const echelonDe = m => Math.min(Math.max(1, num(m.echelon) || 1), echelonsDe(grade(m.grade)).length);
+  const baseDe = m => num(echelonsDe(grade(m.grade))[echelonDe(m) - 1]);
+  const salaireDe = m => Math.round((baseDe(m) + num(m.prime)) * 100) / 100;
   const paiement = (type, cible, sem) => (S.d.paiements || []).find(p => p.type === type && p.cible === cible && p.semaine === sem);
   const debutDe = depuis => { const l = S.d.reglages.lancement; return depuis && depuis > l ? lundi(depuis) : l; };
   const vide = t => '<div class="vide">' + esc(t) + '</div>';
@@ -214,9 +218,11 @@
   function retardsEtab(e) {
     if (e.actif !== '1') return { taxes: [], loyers: [] };
     const passees = semaines(debutDe(e.depuis), ajout(semCour(), -7));
-    return { taxes: passees.filter(s => !paiement('taxe', e.id, s)), loyers: num(e.loyer) > 0 ? passees.filter(s => !paiement('loyer_etab', e.id, s)) : [] };
+    return { taxes: passees.filter(s => !paiement('taxe', e.id, s)), loyers: [] };   // les loyers sont prélevés automatiquement
   }
-  function retardsMaison(h) { return h.actif !== '1' || !(num(h.loyer) > 0) ? [] : semaines(debutDe(h.depuis), ajout(semCour(), -7)).filter(s => !paiement('loyer_maison', h.id, s)); }
+  function retardsMaison() { return []; }   // loyers prélevés automatiquement chaque semaine
+  /** État du loyer d'une semaine (prélevé automatiquement par le serveur). */
+  const etatLoyer = p => !p ? '<span class="etat neutre">—</span>' : num(p.montant) > 0 ? '<span class="etat ok" title="Inscrit au trésor le ' + esc(p.le) + '">✓ Prélevé</span>' : '<span class="etat neutre" title="' + esc(p.note) + '">Annulé</span>';
   const montantCit = c => c.montant !== '' && c.montant != null ? num(c.montant) : num(S.d.reglages.citoyennete);
   function etatCit(c) {
     const debut = debutDe(c.depuis), payees = semaines(debut, ajout(semCour(), 7 * 104)).filter(s => paiement('citoyennete', c.id, s));
@@ -309,10 +315,14 @@
   function ouvrirMembre(id) {
     const m = membre(id); if (!m) return;
     fenetre({ titre: 'Modifier ' + m.nom, html:
-      choix('mb-grade', 'Grade', S.d.grades.filter(g => g.id !== 'jarl' || S.d.moi.jarl || m.grade === 'jarl').map(g => [g.id, g.nom + (g.garde ? ' — ' + fmtS(g.salaire) + '/sem.' : '')]), m.grade) +
+      choix('mb-grade', 'Grade', S.d.grades.filter(g => g.id !== 'jarl' || S.d.moi.jarl || m.grade === 'jarl').map(g => [g.id, g.nom + (g.garde ? ' — ' + (echelonsDe(g).length > 1 ? 'de ' + fmtS(Math.min(...echelonsDe(g))) + ' à ' + fmtS(Math.max(...echelonsDe(g))) : fmtS(g.salaire)) + '/sem.' : '')]), m.grade) +
       choix('mb-statut', 'Statut', S.d.statuts.map(s => [s.id, s.nom + (s.paye ? '' : ' (non payé)')]), m.statut) +
-      entree('mb-prime', 'Prime hebdomadaire (septimes)', m.prime || 0, 'type="number" min="0" step="1"'),
-      boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('majMembre', { id, grade: val('mb-grade'), statut: val('mb-statut'), prime: val('mb-prime') })); toast('Membre mis à jour.'); } }] });
+      entree('mb-prime', 'Prime hebdomadaire (septimes)', m.prime || 0, 'type="number" min="0" step="1"') +
+      (niv('salaires') >= 2 ? entree('mb-ech', 'Échelon (1 = I, 2 = II…) — voir la grille salariale', echelonDe(m), 'type="number" min="1" max="10" step="1"') : ''),
+      boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
+        let d = await api('majMembre', { id, grade: val('mb-grade'), statut: val('mb-statut'), prime: val('mb-prime') });
+        if ($('mb-ech') && Number(val('mb-ech')) !== echelonDe(m)) d = await api('changerEchelon', { id, echelon: val('mb-ech') });
+        maj(d); toast('Membre mis à jour.'); } }] });
   }
 
   // ---------- Missions ----------
@@ -355,18 +365,45 @@
 
   // ---------- Salaires ----------
   RENDUS.salaires = () => {
-    const sem = S.sem.salaires || semCour(), ed = niv('salaires') >= 2;
-    const ms = S.d.membres.filter(m => m.actif && grade(m.grade).garde).sort((a, b) => grade(b.grade).rang - grade(a.grade).rang || a.nom.localeCompare(b.nom, 'fr'));
+    const ed = niv('salaires') >= 2, ong = S.f.salOng || 'paie';
+    const onglets = '<div class="onglets-s">' + [['paie', '💰 Versements'], ['grille', '📐 Grille salariale']].map(o => '<button class="' + (ong === o[0] ? 'on' : '') + '" data-act="onglet" data-k="salOng" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
+    if (ong === 'grille') return rendreGrille(ed, onglets);
+    const sem = S.sem.salaires || semCour();
+    const ms = S.d.membres.filter(m => m.actif && grade(m.grade).garde).sort((a, b) => grade(b.grade).rang - grade(a.grade).rang || echelonDe(b) - echelonDe(a) || a.nom.localeCompare(b.nom, 'fr'));
     let du = 0, verse = 0;
     const lignes = ms.map(m => {
       const p = paiement('salaire', m.id, sem), s = statut(m.statut), ret = p ? 0 : retenueDe(m), mt = salaireDe(m) - ret;
+      const ech = echelonsDe(grade(m.grade)), peutEch = ed && (m.grade !== 'jarl' || S.d.moi.jarl);
       if (p) verse += num(p.montant); else if (s.paye && mt > 0) du += mt;
       const etat = p ? '<span class="etat ok">✓ Versé (' + esc(fmtS(p.montant)) + ')</span><br><small>par ' + esc(p.par) + ', ' + esc(p.le) + '</small>' : !s.paye ? '<span class="etat neutre">Non payé (' + esc(s.nom) + ')</span>' : mt > 0 ? '<span class="etat du">À verser</span>' : '<span class="etat neutre">Solde nul</span>';
-      return '<tr><td>' + esc(m.nom) + '</td><td>' + badgeGrade(m.grade) + '</td><td>' + badgeStatut(m.statut) + '</td><td class="num">' + esc(fmtS(mt)) + (ret ? '<br><small class="etat retard">− ' + esc(fmtS(ret)) + ' de retenue</small>' : '') + '</td><td>' + etat + '</td><td class="act">' + (ed && !p && s.paye && mt > 0 ? '<button class="btn petit" data-act="payer" data-id="' + esc(m.id) + '">Verser</button>' : '') + '</td></tr>';
+      const selEch = peutEch && ech.length > 1 ? '<select class="mini" data-act="echelon" data-id="' + esc(m.id) + '" aria-label="Échelon de ' + esc(m.nom) + '">' + ech.map((v, i) => '<option value="' + (i + 1) + '"' + (echelonDe(m) === i + 1 ? ' selected' : '') + '>' + ROMAINS[i] + ' — ' + esc(fmtS(v)) + '</option>').join('') + '</select>' : '<span class="echelon">' + ROMAINS[echelonDe(m) - 1] + '</span>';
+      return '<tr><td>' + esc(m.nom) + '</td><td>' + badgeGrade(m.grade) + '</td><td>' + selEch + '</td><td>' + badgeStatut(m.statut) + '</td>' +
+        '<td class="num">' + esc(fmtS(baseDe(m))) + (num(m.prime) ? '<br><small>+ ' + esc(fmtS(m.prime)) + ' de prime</small>' : '') + '</td>' +
+        '<td class="num"><b>' + esc(fmtS(mt)) + '</b>' + (ret ? '<br><small class="etat retard">− ' + esc(fmtS(ret)) + ' de retenue</small>' : '') + '</td><td>' + etat + '</td><td class="act">' + (ed && !p && s.paye && mt > 0 ? '<button class="btn petit" data-act="payer" data-id="' + esc(m.id) + '">Verser</button>' : '') + (p && niv('tresor') >= 2 ? '<button class="btn petit" data-act="annulerP" data-id="' + esc(p.id) + '" title="Annuler ce versement">↺</button>' : '') + '</td></tr>';
     });
-    $('page').innerHTML = entete('Salaires', 'Solde du grade + prime, versé chaque semaine aux membres dont le statut est payé. Chaque versement est inscrit au trésor.', selSemaine('salaires') + (ed && du > 0 ? '<button class="btn or" data-act="payerTous">Verser tous les soldes (' + esc(fmtS(du)) + ')</button>' : '')) +
-      (ms.length ? tableau([['Nom'], ['Grade'], ['Statut'], ['Solde', 'num'], ['État'], ['', 'act']], lignes, '<tr><td colspan="3">Versé : ' + esc(fmtS(verse)) + '</td><td class="num">Reste : ' + esc(fmtS(du)) + '</td><td colspan="2"></td></tr>') : vide('Aucun membre de la garde.'));
+    $('page').innerHTML = entete('Salaires', 'Solde = salaire de l\'échelon du grade (voir la grille salariale) + prime, versé chaque semaine aux membres dont le statut est payé. Chaque versement est inscrit au trésor.', selSemaine('salaires') + (ed && du > 0 ? '<button class="btn or" data-act="payerTous">Verser tous les soldes (' + esc(fmtS(du)) + ')</button>' : '')) + onglets +
+      (ms.length ? tableau([['Nom'], ['Grade'], ['Échelon'], ['Statut'], ['Base', 'num'], ['Solde', 'num'], ['État'], ['', 'act']], lignes, '<tr><td colspan="5">Versé : ' + esc(fmtS(verse)) + '</td><td class="num">Reste : ' + esc(fmtS(du)) + '</td><td colspan="2"></td></tr>') : vide('Aucun membre de la garde.'));
   };
+  /** Grille salariale : une ligne par grade de la garde, une colonne par échelon. */
+  function rendreGrille(ed, onglets) {
+    const gs = S.d.grades.filter(g => g.garde || echelonsDe(g).length > 1);
+    if (!S.grille) S.grille = {};
+    gs.forEach(g => { if (!S.grille[g.id]) S.grille[g.id] = echelonsDe(g).slice(); });
+    const n = Math.max(1, ...gs.map(g => S.grille[g.id].length));
+    const nbA = (g, i) => S.d.membres.filter(m => m.actif && m.grade === g.id && echelonDe(m) === i + 1).length;
+    const modif = gs.some(g => JSON.stringify(S.grille[g.id]) !== JSON.stringify(echelonsDe(g)));
+    const peut = g => ed && (g.id !== 'jarl' || S.d.moi.jarl);
+    const lignes = gs.map(g => '<tr><td>' + badgeGrade(g.id) + '</td>' + Array.from({ length: n }, (_, i) => {
+      const v = S.grille[g.id][i];
+      if (v === undefined) return '<td class="num"><small>—</small></td>';
+      return '<td class="num cel-g">' + (peut(g) ? '<input type="number" min="0" step="1" class="mini-n" data-grille="' + esc(g.id) + '" data-i="' + i + '" value="' + esc(v) + '" aria-label="' + esc(g.nom) + ' échelon ' + ROMAINS[i] + '">' : esc(fmtS(v))) +
+        (nbA(g, i) ? '<small class="nb-g">' + nbA(g, i) + ' membre' + (nbA(g, i) > 1 ? 's' : '') + '</small>' : '') + '</td>';
+    }).join('') + '<td class="act">' + (peut(g) ? '<button class="btn petit" data-act="grEch" data-id="' + esc(g.id) + '" data-d="1" title="Ajouter un échelon"' + (S.grille[g.id].length >= 10 ? ' disabled' : '') + '>＋</button><button class="btn petit" data-act="grEch" data-id="' + esc(g.id) + '" data-d="-1" title="Retirer le dernier échelon"' + (S.grille[g.id].length <= 1 ? ' disabled' : '') + '>－</button>' : '') + '</td></tr>');
+    $('page').innerHTML = entete('Salaires', 'La grille fixe le salaire hebdomadaire de chaque grade selon l\'échelon (I, II, III…). L\'échelon de chaque membre se choisit dans l\'onglet « Versements ». Les membres dont l\'échelon est retiré passent au dernier échelon restant.',
+      ed ? '<button class="btn" data-act="grAnnuler"' + (modif ? '' : ' disabled') + '>Annuler les changements</button><button class="btn or" data-act="grEnreg"' + (modif ? '' : ' disabled') + '>Enregistrer la grille</button>' : '') + onglets +
+      (gs.length ? '<div class="grille-sal">' + tableau([['Grade']].concat(Array.from({ length: n }, (_, i) => ['Échelon ' + ROMAINS[i], 'num'])).concat([['', 'act']]), lignes) + '</div>' : vide('Aucun grade de la garde. Cochez « garde » dans Grades et droits.')) +
+      (modif ? '<p class="aide modif-g">Modifications non enregistrées.</p>' : '');
+  }
 
   // ---------- Entreprises et thaneries ----------
   function rendreEtabs(page, cat) {
@@ -379,14 +416,13 @@
       const st = etatEtab(e, sem), r = retardsEtab(e), actif = e.actif === '1' && sem >= debutDe(e.depuis);
       if (st.d) decl++;
       if (st.pt) taxeEnc += num(st.pt.montant); else if (st.d) taxeDue += num(st.d.taxe);
-      if (st.pl) loyEnc += num(st.pl.montant); else if (actif && st.loyer > 0) loyDu += st.loyer;
+      if (st.pl) loyEnc += num(st.pl.montant);
       const tx = e.taux !== '' ? num(e.taux) : taux;
       const etatT = !actif ? '<span class="etat neutre">—</span>' : st.pt ? '<span class="etat ok">✓ Encaissée</span>' : st.d ? '<span class="etat du">À encaisser</span>' : '<span class="etat ' + (sem < semCour() ? 'retard' : 'neutre') + '">Non déclarée</span>';
-      const etatL = !actif || !(st.loyer > 0) ? '<span class="etat neutre">—</span>' : st.pl ? '<span class="etat ok">✓ Payé</span>' : '<span class="etat ' + (sem < semCour() ? 'retard' : 'du') + '">À payer</span>';
+      const etatL = !(st.loyer > 0) && !st.pl ? '<span class="etat neutre">—</span>' : etatLoyer(st.pl);
       const nR = r.taxes.length + r.loyers.length;
       const acts = !ed || !actif ? '' : (!st.pt ? '<button class="btn petit" data-act="declarer" data-id="' + esc(e.id) + '" data-s="' + sem + '">' + (st.d ? 'Corriger' : 'Déclarer') + '</button>' : '') +
-        (st.d && !st.pt ? '<button class="btn petit or" data-act="encTaxe" data-id="' + esc(e.id) + '" data-s="' + sem + '">Encaisser taxe</button>' : '') +
-        (st.loyer > 0 && !st.pl ? '<button class="btn petit" data-act="encLoyer" data-id="' + esc(e.id) + '" data-s="' + sem + '">Encaisser loyer</button>' : '');
+        (st.d && !st.pt ? '<button class="btn petit or" data-act="encTaxe" data-id="' + esc(e.id) + '" data-s="' + sem + '">Encaisser taxe</button>' : '');
       return '<tr class="' + (e.actif === '1' ? '' : 'inactif') + '"><td><span class="enseigne">' + esc(e.nom) + '</span><br><small>' + esc([e.type, e.proprietaire].filter(Boolean).join(' · ') || '—') + '</small></td><td class="num">' + tx + ' %' + (e.taux === '' ? '<br><small>défaut</small>' : '') + '</td>' +
         '<td class="num">' + (st.d ? esc(fmtS(st.d.recettes)) : '<small>—</small>') + '</td><td class="num">' + (st.d ? esc(fmtS(st.d.taxe)) : '<small>—</small>') + '</td><td>' + etatT + '</td>' +
         '<td class="num">' + (st.loyer > 0 ? esc(fmtS(st.loyer)) : '<small>—</small>') + '</td><td>' + etatL + '</td>' +
@@ -394,10 +430,10 @@
         '<td class="act">' + acts + (ed ? '<button class="btn petit" data-act="etab" data-id="' + esc(e.id) + '" title="Fiche">✎</button>' : '') + '</td></tr>';
     });
     const nomP = cat === 'thanerie' ? 'Thaneries' : 'Entreprises', un = cat === 'thanerie' ? 'une thanerie' : 'une entreprise';
-    $('page').innerHTML = entete(nomP, 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune), plus le loyer s\'il y en a un. On peut encaisser une semaine passée : change de semaine avec ◀ ou clique sur « en retard ».',
+    $('page').innerHTML = entete(nomP, 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune), Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
       selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>' + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1').length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers encaissés</small></div><div class="chiffre' + (loyDu ? ' alerte' : '') + '"><b>' + esc(fmtS(loyDu)) + '</b><small>loyers à encaisser</small></div></div>' +
-      (es.length ? tableau([['Nom'], ['Taux', 'num'], ['Recettes', 'num'], ['Taxe', 'num'], ['État taxe'], ['Loyer', 'num'], ['État loyer'], ['Retards', 'num'], ['', 'act']], lignes) : vide('Aucun établissement pour l\'instant.'));
+      (es.length ? tableau([['Nom'], ['Taux', 'num'], ['Recettes', 'num'], ['Taxe', 'num'], ['État taxe'], ['Loyer', 'num'], ['Loyer (auto)'], ['Retards', 'num'], ['', 'act']], lignes) : vide('Aucun établissement pour l\'instant.'));
   }
   RENDUS.entreprises = () => rendreEtabs('entreprises', 'entreprise');
   RENDUS.thaneries = () => rendreEtabs('thaneries', 'thanerie');
@@ -433,11 +469,11 @@
   }
   function ouvrirRetardsEtab(id) {
     const e = etab(id), r = retardsEtab(e), ed = niv(e.categorie === 'thanerie' ? 'thaneries' : 'entreprises') >= 2;
-    const toutes = [...new Set(r.taxes.concat(r.loyers))].sort().reverse();
-    fenetre({ titre: 'Retards — ' + e.nom, large: true, html: toutes.length ? tableau([['Semaine'], ['Taxe'], ['Loyer'], ['', 'act']], toutes.map(s => {
+    const toutes = r.taxes.slice().sort().reverse();
+    fenetre({ titre: 'Retards — ' + e.nom, large: true, html: toutes.length ? tableau([['Semaine'], ['Taxe'], ['Loyer (auto)'], ['', 'act']], toutes.map(s => {
       const st = etatEtab(e, s);
-      return '<tr><td>' + esc(fmtSem(s)) + '</td><td>' + (st.pt ? '<span class="etat ok">✓</span>' : st.d ? '<span class="etat du">Déclarée : ' + esc(fmtS(st.d.taxe)) + '</span>' : '<span class="etat retard">Non déclarée</span>') + '</td><td>' + (!(st.loyer > 0) ? '—' : st.pl ? '<span class="etat ok">✓</span>' : '<span class="etat retard">' + esc(fmtS(st.loyer)) + '</span>') + '</td><td class="act">' +
-        (ed && !st.pt ? '<button class="btn petit" data-act="declarer" data-id="' + esc(e.id) + '" data-s="' + s + '">' + (st.d ? 'Corriger' : 'Déclarer') + '</button>' : '') + (ed && st.d && !st.pt ? '<button class="btn petit or" data-act="encTaxe" data-id="' + esc(e.id) + '" data-s="' + s + '">Taxe</button>' : '') + (ed && st.loyer > 0 && !st.pl ? '<button class="btn petit" data-act="encLoyer" data-id="' + esc(e.id) + '" data-s="' + s + '">Loyer</button>' : '') + '</td></tr>';
+      return '<tr><td>' + esc(fmtSem(s)) + '</td><td>' + (st.pt ? '<span class="etat ok">✓</span>' : st.d ? '<span class="etat du">Déclarée : ' + esc(fmtS(st.d.taxe)) + '</span>' : '<span class="etat retard">Non déclarée</span>') + '</td><td>' + etatLoyer(st.pl) + '</td><td class="act">' +
+        (ed && !st.pt ? '<button class="btn petit" data-act="declarer" data-id="' + esc(e.id) + '" data-s="' + s + '">' + (st.d ? 'Corriger' : 'Déclarer') + '</button>' : '') + (ed && st.d && !st.pt ? '<button class="btn petit or" data-act="encTaxe" data-id="' + esc(e.id) + '" data-s="' + s + '">Taxe</button>' : '') + '' + '</td></tr>';
     })) : vide('Aucun retard.'), boutons: [{ t: 'Fermer' }] });
     $('mg-corps').onclick = ev => { const b = ev.target.closest('[data-act]'); if (b) { fermer(); actions(b); } };
   }
@@ -446,25 +482,27 @@
   RENDUS.maisons = () => {
     const sem = S.sem.maisons || semCour(), ed = niv('maisons') >= 2, q = normal(S.f.maisons || ''), inactifs = !!S.f.maisonsIn;
     const hs = (S.d.maisons || []).filter(h => (inactifs || h.actif === '1') && (!q || normal(h.nom + ' ' + h.adresse + ' ' + h.occupant).indexOf(q) >= 0)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-    let enc = 0, du = 0;
+    const percu = id => (S.d.paiements || []).filter(p => p.type === 'loyer_maison' && p.cible === id).reduce((t, p) => t + num(p.montant), 0);
+    let enc = 0;
+    const louees = (S.d.maisons || []).filter(h => h.actif === '1' && num(h.loyer) > 0), hebdo = louees.reduce((t, h) => t + num(h.loyer), 0);
     const lignes = hs.map(h => {
-      const p = paiement('loyer_maison', h.id, sem), r = retardsMaison(h), actif = h.actif === '1' && sem >= debutDe(h.depuis) && num(h.loyer) > 0;
-      if (p) enc += num(p.montant); else if (actif) du += num(h.loyer);
+      const p = paiement('loyer_maison', h.id, sem);
+      if (p) enc += num(p.montant);
       return '<tr class="' + (h.actif === '1' ? '' : 'inactif') + '"><td><span class="enseigne">' + esc(h.nom) + '</span><br><small>' + esc(h.adresse || '—') + '</small></td><td>' + esc(h.occupant || '—') + '</td><td class="num">' + esc(fmtS(h.loyer)) + '</td>' +
-        '<td>' + (!actif ? '<span class="etat neutre">—</span>' : p ? '<span class="etat ok">✓ Payé</span>' : '<span class="etat ' + (sem < semCour() ? 'retard' : 'du') + '">À payer</span>') + '</td>' +
-        '<td class="num">' + (r.length ? '<span class="etat retard">' + r.length + ' sem. (' + esc(fmtS(r.length * num(h.loyer))) + ')</span>' : '<span class="etat ok">à jour</span>') + '</td>' +
-        '<td class="act">' + (ed && h.actif === '1' && num(h.loyer) > 0 ? '<button class="btn petit or" data-act="encMaison" data-id="' + esc(h.id) + '">Encaisser</button>' : '') + (ed ? '<button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '" title="Fiche">✎</button>' : '') + '</td></tr>';
+        '<td>' + (!(num(h.loyer) > 0) && !p ? '<span class="etat neutre">—</span>' : etatLoyer(p)) + '</td>' +
+        '<td class="num">' + esc(fmtS(percu(h.id))) + '</td>' +
+        '<td class="act">' + (ed ? '<button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '" title="Fiche">✎</button>' : '') + '</td></tr>';
     });
-    $('page').innerHTML = entete('Maisons', 'Les logements des citoyens et leur loyer hebdomadaire. « Encaisser » permet de choisir la ou les semaines réglées, passées comprises.',
+    $('page').innerHTML = entete('Maisons', 'Les logements des citoyens et leur loyer hebdomadaire. Chaque semaine, le loyer de chaque maison louée est prélevé automatiquement et inscrit au trésor : il n\'y a rien à valider. Pour arrêter un loyer, décochez « Louée » dans la fiche.',
       selSemaine('maisons') + '<input class="recherche" data-f="maisons" placeholder="Chercher…" value="' + esc(S.f.maisons || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="maisons"' + (inactifs ? ' checked' : '') + '> Vides / retirées</label>' + (ed ? '<button class="btn or" data-act="maison">+ Ajouter une maison</button>' : '')) +
-      '<div class="chiffres"><div class="chiffre"><b>' + esc(fmtS(enc)) + '</b><small>loyers encaissés cette semaine</small></div><div class="chiffre' + (du ? ' alerte' : '') + '"><b>' + esc(fmtS(du)) + '</b><small>loyers à encaisser cette semaine</small></div></div>' +
-      (hs.length ? tableau([['Maison'], ['Occupant'], ['Loyer', 'num'], ['Cette semaine'], ['Retard', 'num'], ['', 'act']], lignes) : vide('Aucune maison enregistrée.'));
+      '<div class="chiffres"><div class="chiffre"><b>' + louees.length + '</b><small>maisons louées</small></div><div class="chiffre"><b>' + esc(fmtS(hebdo)) + '</b><small>loyers attendus chaque semaine</small></div><div class="chiffre"><b>' + esc(fmtS(enc)) + '</b><small>prélevés pour cette semaine</small></div></div>' +
+      (hs.length ? tableau([['Maison'], ['Occupant'], ['Loyer / sem.', 'num'], ['Cette semaine'], ['Total perçu', 'num'], ['', 'act']], lignes) : vide('Aucune maison enregistrée.'));
   };
   function ouvrirMaison(id) {
     const h = id ? S.d.maisons.find(x => x.id === id) : null;
     fenetre({ titre: h ? h.nom : 'Nouvelle maison', html:
       '<div class="rang">' + entree('ho-nom', 'Nom', h && h.nom, 'maxlength="80" placeholder="Ex. : Maison du Pont"') + entree('ho-adresse', 'Adresse', h && h.adresse, 'maxlength="120"') + '</div>' +
-      '<div class="rang">' + entree('ho-occ', 'Occupant', h && h.occupant, 'maxlength="60"') + entree('ho-loyer', 'Loyer hebdomadaire', h ? h.loyer : 0, 'type="number" min="0" step="1"') + entree('ho-depuis', 'Loyer dû depuis', h ? h.depuis : semCour(), 'type="date"') + '</div>' +
+      '<div class="rang">' + entree('ho-occ', 'Occupant', h && h.occupant, 'maxlength="60"') + entree('ho-loyer', 'Loyer hebdomadaire', h ? h.loyer : 0, 'type="number" min="0" step="1"') + entree('ho-depuis', 'Loyer prélevé à partir du', h ? h.depuis : semCour(), 'type="date"') + '</div>' +
       zone('ho-note', 'Note', h && h.note, 'maxlength="1000"') + caseC('ho-actif', 'Louée (décochez si la maison est vide ou retirée)', h ? h.actif === '1' : true),
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         maj(await api('enregistrerMaison', { id: h ? h.id : '', nom: val('ho-nom'), adresse: val('ho-adresse'), occupant: val('ho-occ'), loyer: val('ho-loyer'), depuis: val('ho-depuis'), note: val('ho-note'), actif: val('ho-actif') }));
@@ -494,12 +532,6 @@
     tot();
   }
   const semainesCochees = () => [...$('cs-liste').querySelectorAll('input:checked:not(:disabled)')].map(i => i.value);
-  function encaisserMaison(id) {
-    const h = S.d.maisons.find(x => x.id === id);
-    fenetre({ titre: 'Loyer — ' + h.nom + (h.occupant ? ' (' + h.occupant + ')' : ''), html: choixSemaines('loyer_maison', h.id, debutDe(h.depuis), num(h.loyer), 8) + entree('cs-note', 'Note (facultatif)', '', 'maxlength="200"'),
-      ouvert: () => brancherSemaines(num(h.loyer)),
-      boutons: [{ t: 'Annuler' }, { t: 'Encaisser', cls: 'or', f: async () => { const s = semainesCochees(); if (!s.length) throw new Error('Cochez au moins une semaine.'); maj(await api('encaisserMaison', { maison: id, semaines: s, note: val('cs-note') })); toast('Loyer encaissé : ' + s.length + ' semaine(s).'); } }] });
-  }
 
   // ---------- Citoyenneté ----------
   RENDUS.citoyennete = () => {
@@ -518,21 +550,45 @@
       depuis: (a, b) => String(b.depuis || '').localeCompare(String(a.depuis || '')) || parNom(a, b)
     };
     cs.sort(TRIS[tri] || parNom);
+    const fin = ajout(sc, 6), vue = S.f.cvue || lireLocal('chat-cvue') || 'fiches', fe = S.f.cetat || '';
+    const classe = c => { const e = et[c.id]; return c.actif !== '1' ? 'parti' : e.retard.length ? 'retard' : !e.jusqu || e.jusqu < fin ? 'du' : e.jusqu < ajout(fin, 14) ? 'bientot' : 'ok'; };
     let enRetard = 0, du = 0, semaineEnc = 0;
-    const lignes = cs.map(c => {
-      const e = etatCit(c), m = montantCit(c);
-      if (e.retard.length) { enRetard++; du += e.retard.length * m; }
-      const p = paiement('citoyennete', c.id, sc); if (p) semaineEnc += num(p.montant);
-      const jusqu = e.jusqu ? (e.jusqu >= ajout(sc, 6) ? '<span class="etat ok">jusqu\'au ' + esc(fmtJ(e.jusqu)) + '</span>' : '<span class="etat ' + (e.retard.length ? 'retard' : 'du') + '">jusqu\'au ' + esc(fmtJ(e.jusqu)) + '</span>') : '<span class="etat ' + (e.retard.length ? 'retard' : 'du') + '">rien de payé</span>';
-      return '<tr class="' + (c.actif === '1' ? '' : 'inactif') + '"><td><b>' + esc(c.nom) + '</b>' + (c.note ? '<br><small>' + esc(c.note) + '</small>' : '') + '</td><td class="num">' + esc(fmtS(m)) + (c.montant === '' ? '<br><small>défaut</small>' : '') + '</td><td>' + jusqu + '</td>' +
-        '<td class="num">' + (e.retard.length ? '<span class="sceau-mini mal" title="En retard">✗</span><span class="etat retard">' + e.retard.length + ' sem. (' + esc(fmtS(e.retard.length * m)) + ')</span>' : '<span class="sceau-mini ok" title="En règle">✓</span><span class="etat ok">en règle</span>') + '</td>' +
+    const nb = { ok: 0, bientot: 0, du: 0, retard: 0, parti: 0 };
+    cs.forEach(c => { const e = et[c.id], m = montantCit(c); nb[classe(c)]++; if (e.retard.length) { enRetard++; du += e.retard.length * m; } const p = paiement('citoyennete', c.id, sc); if (p) semaineEnc += num(p.montant); });
+    const liste = cs.filter(c => !fe || classe(c) === fe || (fe === 'ok' && classe(c) === 'bientot'));
+    const ETATS = { ok: ['✓', 'En règle'], bientot: ['⌛', 'Échéance proche'], du: ['!', 'À payer cette semaine'], retard: ['✗', 'En retard'], parti: ['–', 'Parti'] };
+    const bande = c => {
+      const e = et[c.id];
+      return '<div class="fc-bande">' + Array.from({ length: 12 }, (_, i) => {
+        const s = ajout(sc, 7 * (i - 7)), p = paiement('citoyennete', c.id, s);
+        const k = s < e.debut ? 'hors' : p ? 'paye' : s < sc ? 'manque' : s === sc ? 'cour' : 'avenir';
+        return '<i class="' + k + (s === sc ? ' ici' : '') + '" title="' + esc(fmtSem(s)) + ' : ' + ({ hors: 'pas encore citoyen', paye: 'payée', manque: 'non payée', cour: 'à payer', avenir: 'à venir' }[k]) + '"></i>';
+      }).join('') + '</div>';
+    };
+    const fiche = c => {
+      const e = et[c.id], m = montantCit(c), k = classe(c);
+      const ligneEtat = e.retard.length ? '<b>' + e.retard.length + ' semaine' + (e.retard.length > 1 ? 's' : '') + ' de retard</b> · ' + esc(fmtS(e.retard.length * m)) + ' dus'
+        : e.jusqu ? 'Payé jusqu\'au <b>' + esc(fmtJ(e.jusqu)) + '</b>' : 'Rien de payé pour l\'instant';
+      return '<article class="fiche-cit fc-' + k + '"><div class="fc-tete"><span class="fc-sceau" title="' + ETATS[k][1] + '">' + ETATS[k][0] + '</span><div class="fc-nom"><h3>' + esc(c.nom) + '</h3><small>' + ETATS[k][1] + ' · depuis le ' + esc(fmtJ(e.debut)) + '</small></div>' +
+        '<div class="fc-mt"><b>' + esc(fmtS(m)) + '</b><small>par semaine' + (c.montant === '' ? ' · défaut' : '') + '</small></div></div>' +
+        bande(c) + '<div class="fc-axe"><span>il y a 7 sem.</span><span>cette semaine</span><span>+4</span></div>' +
+        '<p class="fc-etat">' + ligneEtat + '</p>' + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
+        (ed ? '<div class="fc-act">' + (c.actif === '1' ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '">✎ Fiche</button></div>' : '') + '</article>';
+    };
+    const ligne = c => {
+      const e = et[c.id], m = montantCit(c), k = classe(c);
+      return '<tr class="' + (c.actif === '1' ? '' : 'inactif') + '"><td><span class="fc-sceau mini fc-' + k + '" title="' + ETATS[k][1] + '">' + ETATS[k][0] + '</span><b>' + esc(c.nom) + '</b>' + (c.note ? '<br><small>' + esc(c.note) + '</small>' : '') + '</td><td class="num">' + esc(fmtS(m)) + '</td><td>' + (e.jusqu ? esc(fmtJ(e.jusqu)) : '<small>—</small>') + '</td><td>' + bande(c) + '</td>' +
+        '<td class="num">' + (e.retard.length ? '<span class="etat retard">' + e.retard.length + ' sem. (' + esc(fmtS(e.retard.length * m)) + ')</span>' : '<span class="etat ok">—</span>') + '</td>' +
         '<td class="act">' + (ed && c.actif === '1' ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + (ed ? '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '" title="Fiche">✎</button>' : '') + '</td></tr>';
-    });
-    $('page').innerHTML = entete('Citoyenneté', 'Chaque citoyen paie ' + esc(fmtS(S.d.reglages.citoyennete)) + ' par semaine (ou un montant propre). Un paiement peut couvrir plusieurs semaines, passées ou à venir : la colonne « Payé » indique jusqu\'à quand il est en règle.',
+    };
+    const filtre = (v, t, n) => '<button class="puce' + (fe === v ? ' on' : '') + '" data-act="onglet" data-k="cetat" data-v="' + v + '">' + t + ' <b>' + n + '</b></button>';
+    $('page').innerHTML = entete('Citoyenneté', 'Chaque citoyen paie ' + esc(fmtS(S.d.reglages.citoyennete)) + ' par semaine (ou un montant propre). Un paiement peut couvrir plusieurs semaines, passées ou à venir. La bande montre les 7 dernières semaines, la semaine en cours et les 4 prochaines.',
       '<select class="mini" data-f="ctri" aria-label="Trier">' + [['nom', 'Nom (A → Z)'], ['nomZ', 'Nom (Z → A)'], ['retard', 'Plus gros retard d\'abord'], ['jusqu', 'Payé jusqu\'au : le plus tôt'], ['jusquZ', 'Payé jusqu\'au : le plus tard'], ['montant', 'Montant le plus élevé'], ['depuis', 'Inscrits récemment']].map(o => '<option value="' + o[0] + '"' + (tri === o[0] ? ' selected' : '') + '>Tri : ' + o[1] + '</option>').join('') + '</select>' +
       '<input class="recherche" data-f="cit" placeholder="Chercher un citoyen…" value="' + esc(S.f.cit || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="cit"' + (inactifs ? ' checked' : '') + '> Partis</label>' + (ed ? '<button class="btn or" data-act="citoyen">+ Inscrire un citoyen</button>' : '')) +
-      '<div class="chiffres"><div class="chiffre"><b>' + cs.filter(c => c.actif === '1').length + '</b><small>citoyens inscrits</small></div><div class="chiffre"><b>' + esc(fmtS(semaineEnc)) + '</b><small>encaissé pour la semaine en cours</small></div><div class="chiffre' + (enRetard ? ' alerte' : '') + '"><b>' + enRetard + '</b><small>citoyens en retard</small></div><div class="chiffre' + (du ? ' alerte' : '') + '"><b>' + esc(fmtS(du)) + '</b><small>de retard au total</small></div></div>' +
-      (cs.length ? tableau([['Citoyen'], ['Par semaine', 'num'], ['Payé'], ['Retard', 'num'], ['', 'act']], lignes) : vide('Aucun citoyen inscrit.'));
+      '<div class="chiffres"><div class="chiffre"><b>' + cs.filter(c => c.actif === '1').length + '</b><small>citoyens inscrits</small></div><div class="chiffre"><b>' + esc(fmtS(semaineEnc)) + '</b><small>encaissé pour la semaine en cours</small></div><div class="chiffre' + (enRetard ? ' alerte' : '') + '"><b>' + enRetard + '</b><small>citoyens en retard</small></div><div class="chiffre' + (du ? ' alerte' : '') + '"><b>' + esc(fmtS(du)) + '</b><small>total des retards</small></div></div>' +
+      '<div class="barre-cit"><div class="puces">' + filtre('', 'Tous', cs.length) + filtre('ok', 'En règle', nb.ok + nb.bientot) + filtre('bientot', 'Échéance proche', nb.bientot) + filtre('du', 'À payer', nb.du) + filtre('retard', 'En retard', nb.retard) + '</div>' +
+        '<div class="vues">' + [['fiches', '▦ Fiches'], ['registre', '☰ Registre']].map(o => '<button class="' + (vue === o[0] ? 'on' : '') + '" data-act="cvue" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div></div>' +
+      (!liste.length ? vide(cs.length ? 'Personne dans ce filtre.' : 'Aucun citoyen inscrit.') : vue === 'registre' ? tableau([['Citoyen'], ['Par semaine', 'num'], ['Payé jusqu\'au'], ['7 sem. · en cours · 4 à venir'], ['Retard', 'num'], ['', 'act']], liste.map(ligne)) : '<div class="fiches-cit">' + liste.map(fiche).join('') + '</div>');
   };
   function ouvrirCitoyen(id) {
     const c = id ? S.d.citoyens.find(x => x.id === id) : null;
@@ -566,10 +622,70 @@
       '<div class="entete" style="margin-bottom:10px"><h3 style="margin:0">Mouvements</h3><div class="droite"><select class="mini" data-f="tsens"><option value="">Entrées et sorties</option><option value="entree"' + (fs === 'entree' ? ' selected' : '') + '>Entrées</option><option value="sortie"' + (fs === 'sortie' ? ' selected' : '') + '>Sorties</option></select><label class="case" style="margin:0"><input type="checkbox" data-act="ttout"' + (S.f.ttout ? ' checked' : '') + '> Toutes les semaines</label><input class="recherche" data-f="tresor" placeholder="Chercher…" value="' + esc(S.f.tresor || '') + '"></div></div>' +
       (liste.length ? '<div class="grand-livre">' + tableau([['Date'], ['Catégorie'], ['Libellé'], ['Recettes', 'num'], ['Dépenses', 'num'], ['Par'], ['', 'act']], liste.slice(0, 400).map(x => '<tr><td>' + esc(fmtJ(x.date)) + '<br><small>' + esc(fmtCourt(x.semaine)) + '</small></td><td>' + esc(x.categorie) + '</td><td>' + esc(x.libelle) + '</td><td class="num recette">' + (x.sens === 'sortie' ? '' : esc(fmtS(x.montant))) + '</td><td class="num depense">' + (x.sens === 'sortie' ? esc(fmtS(x.montant)) : '') + '</td><td><small>' + esc(x.par) + '</small></td><td class="act">' + (ed && x.ref ? '<button class="btn petit danger" data-act="annulerP" data-id="' + esc(x.ref) + '" title="Annuler ce paiement">Annuler</button>' : '') + '</td></tr>')) + '</div>' : vide('Aucun mouvement.'));
   };
+  // ---------- Livre de comptes ----------
+  const cleEcr = t => (t.date || '') + ' ' + cleLe(t.le) + ' ' + t.id;
+  /** Toutes les écritures du trésor, de la plus ancienne à la plus récente, avec le solde après chacune. */
+  function ecritures() {
+    let solde = 0;
+    return (S.d.tresor || []).slice().sort((a, b) => cleEcr(a).localeCompare(cleEcr(b))).map(t => { solde = Math.round((solde + (t.sens === 'sortie' ? -1 : 1) * num(t.montant)) * 100) / 100; return Object.assign({}, t, { solde }); });
+  }
+  function periodeLivre() {
+    const per = S.f.lper || '4', sc = semCour();
+    if (per === 'perso') return { du: S.f.ldu || ajout(sc, -28), au: S.f.lau || S.d.aujourdhui };
+    if (per === 'tout') return { du: '0000-00-00', au: '9999-12-31' };
+    if (per === 'sem') { const s = S.sem.livre || sc; return { du: s, au: ajout(s, 6) }; }
+    return { du: ajout(sc, -7 * (Number(per) - 1)), au: '9999-12-31' };
+  }
+  function lignesLivre() {
+    const tout = ecritures(), P = periodeLivre(), q = normal(S.f.livre || ''), fc = S.f.lcat || '', fs = S.f.lsens || '';
+    const avant = tout.filter(t => t.date < P.du), ouverture = avant.length ? avant[avant.length - 1].solde : 0;
+    const dans = tout.filter(t => t.date >= P.du && t.date <= P.au);
+    const l = dans.filter(t => (!fc || t.categorie === fc) && (!fs || t.sens === fs) && (!q || normal(t.libelle + ' ' + t.categorie + ' ' + t.par).indexOf(q) >= 0));
+    return { P, ouverture, cloture: dans.length ? dans[dans.length - 1].solde : ouverture, l, filtre: !!(q || fc || fs) };
+  }
+  RENDUS.livre = () => {
+    const L = lignesLivre(), per = S.f.lper || '4';
+    const cats = [...new Set((S.d.tresor || []).map(t => t.categorie).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+    const somme = (l, sens) => l.filter(t => (t.sens === 'sortie') === (sens === 'sortie')).reduce((a, t) => a + num(t.montant), 0);
+    const rec = somme(L.l, 'entree'), dep = somme(L.l, 'sortie');
+    const parSem = {}; L.l.forEach(t => { (parSem[t.date ? lundi(t.date) : t.semaine] = parSem[t.date ? lundi(t.date) : t.semaine] || []).push(t); });
+    let semPrec = '', n = 0;
+    const lignes = [];
+    if (!L.filtre && per !== 'tout') lignes.push('<tr class="report"><td></td><td>' + esc(fmtJ(L.P.du)) + '</td><td colspan="4"><i>Solde reporté</i></td><td class="num solde">' + esc(fmtS(L.ouverture)) + '</td></tr>');
+    L.l.forEach(t => {
+      const sw = t.date ? lundi(t.date) : t.semaine;
+      if (sw !== semPrec) {
+        semPrec = sw;
+        const r = somme(parSem[sw], 'entree'), d = somme(parSem[sw], 'sortie');
+        lignes.push('<tr class="sem-livre"><td colspan="4">' + esc(fmtSem(sw).replace(/^s/, 'S')) + '</td><td class="num">' + (r ? esc(fmtS(r)) : '') + '</td><td class="num">' + (d ? esc(fmtS(d)) : '') + '</td><td class="num"><small>' + (r - d >= 0 ? '+ ' : '') + esc(fmtS(r - d)) + '</small></td></tr>');
+      }
+      n++;
+      lignes.push('<tr><td class="num"><small>' + n + '</small></td><td>' + esc(fmtJ(t.date)) + '</td><td>' + esc(t.libelle) + (t.par ? '<br><small>par ' + esc(t.par) + (t.semaine && t.semaine !== sw ? ' · pour la semaine du ' + esc(fmtCourt(t.semaine)) : '') + '</small>' : '') + '</td><td><span class="cat-l">' + esc(t.categorie) + '</span></td>' +
+        '<td class="num recette">' + (t.sens === 'sortie' ? '' : esc(fmtS(t.montant))) + '</td><td class="num depense">' + (t.sens === 'sortie' ? esc(fmtS(t.montant)) : '') + '</td><td class="num solde' + (t.solde < 0 ? ' neg' : '') + '">' + esc(fmtS(t.solde)) + '</td></tr>');
+    });
+    $('page').innerHTML = entete('Livre de comptes', 'Le registre de toutes les écritures du trésor, ligne par ligne : recettes, dépenses et solde après chaque opération. Loyers, taxes, citoyenneté, amendes et soldes y sont inscrits automatiquement.',
+      '<button class="btn" data-act="imprimer">🖨 Imprimer</button><button class="btn" data-act="exportLivre">⬇ Exporter (CSV)</button>' + (niv('tresor') >= 2 ? '<button class="btn" data-act="mouv" data-s="entree">+ Recette</button><button class="btn or" data-act="mouv" data-s="sortie">+ Dépense</button>' : '')) +
+      '<div class="filtres-livre"><select class="mini" data-f="lper" aria-label="Période">' + [['sem', 'Une semaine'], ['4', '4 dernières semaines'], ['12', '12 dernières semaines'], ['26', '6 derniers mois'], ['52', '12 derniers mois'], ['tout', 'Depuis le début'], ['perso', 'Dates au choix…']].map(o => '<option value="' + o[0] + '"' + (per === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
+        (per === 'sem' ? selSemaine('livre') : '') + (per === 'perso' ? '<label class="mini-d">du <input type="date" data-f="ldu" value="' + esc(L.P.du) + '"></label><label class="mini-d">au <input type="date" data-f="lau" value="' + esc(L.P.au) + '"></label>' : '') +
+        '<select class="mini" data-f="lsens" aria-label="Sens"><option value="">Recettes et dépenses</option><option value="entree"' + (S.f.lsens === 'entree' ? ' selected' : '') + '>Recettes</option><option value="sortie"' + (S.f.lsens === 'sortie' ? ' selected' : '') + '>Dépenses</option></select>' +
+        '<select class="mini" data-f="lcat" aria-label="Catégorie"><option value="">Toutes les catégories</option>' + cats.map(c => '<option' + (S.f.lcat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
+        '<input class="recherche" data-f="livre" placeholder="Chercher un libellé…" value="' + esc(S.f.livre || '') + '"></div>' +
+      '<div class="chiffres"><div class="chiffre"><b>' + esc(fmtS(L.ouverture)) + '</b><small>solde au début de la période</small></div><div class="chiffre"><b>' + esc(fmtS(rec)) + '</b><small>recettes' + (L.filtre ? ' (filtrées)' : '') + '</small></div><div class="chiffre"><b>' + esc(fmtS(dep)) + '</b><small>dépenses' + (L.filtre ? ' (filtrées)' : '') + '</small></div><div class="chiffre' + (L.cloture < 0 ? ' alerte' : '') + '"><b>' + esc(fmtS(L.cloture)) + '</b><small>solde en fin de période</small></div></div>' +
+      (L.l.length ? '<div class="grand-livre livre">' + tableau([['N°', 'num'], ['Date'], ['Libellé'], ['Catégorie'], ['Recette', 'num'], ['Dépense', 'num'], ['Solde', 'num']], lignes,
+        '<tr><td colspan="4">Totaux — ' + L.l.length + ' écriture' + (L.l.length > 1 ? 's' : '') + '</td><td class="num">' + esc(fmtS(rec)) + '</td><td class="num">' + esc(fmtS(dep)) + '</td><td class="num">' + (rec - dep >= 0 ? '+ ' : '') + esc(fmtS(rec - dep)) + '</td></tr>') + '</div>' +
+        (L.filtre ? '<p class="aide">Le solde de chaque ligne est celui du trésor après l\'opération, toutes catégories confondues.</p>' : '') : vide('Aucune écriture sur cette période.'));
+  };
+  function exporterLivre() {
+    const L = lignesLivre();
+    telecharger('livre-de-comptes-faillaise-' + S.d.aujourdhui + '.csv', [['N°', 'Date', 'Semaine du', 'Libellé', 'Catégorie', 'Recette', 'Dépense', 'Solde', 'Enregistré par']]
+      .concat(L.P.du === '0000-00-00' ? [] : [['', fmtJ(L.P.du), '', 'Solde reporté', '', '', '', L.ouverture, '']])
+      .concat(L.l.map((t, i) => [i + 1, fmtJ(t.date), fmtJ(t.semaine), t.libelle, t.categorie, t.sens === 'sortie' ? '' : num(t.montant), t.sens === 'sortie' ? num(t.montant) : '', t.solde, t.par])));
+    toast(L.l.length + ' écriture(s) exportée(s).');
+  }
   function ouvrirMouvement(sens) {
     fenetre({ titre: sens === 'sortie' ? 'Nouvelle dépense' : 'Nouvelle recette', html:
       '<div class="rang">' + entree('mv-montant', 'Montant', '', 'type="number" min="0" step="1"') + champ('', 'Catégorie', '<input id="mv-cat" list="mv-cats" maxlength="40" placeholder="' + (sens === 'sortie' ? 'Dépenses' : 'Recettes diverses') + '"><datalist id="mv-cats">' + [...new Set((S.d.tresor || []).filter(x => x.sens === sens).map(x => x.categorie))].map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
-      entree('mv-lib', 'Libellé', '', 'maxlength="200" placeholder="' + (sens === 'sortie' ? 'Ex. : achat d\'armures' : 'Ex. : amende') + '"') + entree('mv-sem', 'Semaine concernée', S.sem.tresor || semCour(), 'type="date"'),
+      entree('mv-lib', 'Libellé', '', 'maxlength="200" placeholder="' + (sens === 'sortie' ? 'Ex. : achat d\'armures' : 'Ex. : amende') + '"') + entree('mv-sem', 'Semaine concernée', S.sem.tresor || S.sem.livre || semCour(), 'type="date"'),
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('ajouterMouvement', { sens, montant: val('mv-montant'), categorie: val('mv-cat'), libelle: val('mv-lib'), semaine: val('mv-sem') })); toast('Mouvement enregistré.'); } }] });
   }
 
@@ -1233,15 +1349,19 @@
       else if (a === 'mission') ouvrirMission(id);
       else if (a === 'payer') { const m = membre(id); if (confirm('Verser ' + fmtS(salaireDe(m) - retenueDe(m)) + (retenueDe(m) ? ' (retenue de ' + fmtS(retenueDe(m)) + ' déduite)' : '') + ' à ' + m.nom + ' (' + fmtSem(S.sem.salaires || semCour()) + ') ?')) { maj(await api('payerSalaires', { semaine: S.sem.salaires || semCour(), membres: [id] })); toast('Solde versé à ' + m.nom + '.'); } }
       else if (a === 'payerTous') { if (confirm('Verser tous les soldes de la ' + fmtSem(S.sem.salaires || semCour()) + ' ?')) { maj(await api('payerSalaires', { semaine: S.sem.salaires || semCour() })); toast('Soldes versés.'); } }
+      else if (a === 'grEch') { const l = S.grille[id]; if (Number(b.dataset.d) > 0) l.push(l.length ? l[l.length - 1] : 0); else l.pop(); dessiner(); }
+      else if (a === 'grAnnuler') { S.grille = null; dessiner(); }
+      else if (a === 'grEnreg') { const d = await api('enregistrerGrille', { grilles: S.grille }); S.grille = null; maj(d); toast('Grille salariale enregistrée.'); }
+      else if (a === 'exportLivre') exporterLivre();
+      else if (a === 'imprimer') window.print();
       else if (a === 'etab') ouvrirEtab(id, b.dataset.cat);
       else if (a === 'declarer') ouvrirDeclaration(id, b.dataset.s);
       else if (a === 'encTaxe') encaisserEtab(id, b.dataset.s, 'taxe');
-      else if (a === 'encLoyer') encaisserEtab(id, b.dataset.s, 'loyer');
       else if (a === 'retardsEtab') ouvrirRetardsEtab(id);
       else if (a === 'maison') ouvrirMaison(id);
-      else if (a === 'encMaison') encaisserMaison(id);
       else if (a === 'citoyen') ouvrirCitoyen(id);
       else if (a === 'encCit') encaisserCit(id);
+      else if (a === 'cvue') { S.f.cvue = b.dataset.v; ecrireLocal('chat-cvue', b.dataset.v); dessiner(); }
       else if (a === 'mouv') ouvrirMouvement(b.dataset.s);
       else if (a === 'annulerP') { if (confirm('Annuler ce paiement ? Il sera retiré du trésor et la semaine redeviendra due.')) { maj(await api('annulerPaiement', { id })); toast('Paiement annulé.'); } }
       else if (a === 'compte') ouvrirCompte(id);
@@ -1278,7 +1398,7 @@
     if (!b || b.type === 'checkbox' || !b.closest('#page, #moi')) return;
     actions(b);
   });
-  $('page').addEventListener('input', ev => { const f = ev.target.dataset.f; if (f && ev.target.tagName === 'INPUT') { S.f[f] = ev.target.value; const pos = ev.target.selectionStart; dessiner(); const n = $('page').querySelector('[data-f="' + f + '"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } });
+  $('page').addEventListener('input', ev => { const f = ev.target.dataset.f; if (f && ev.target.tagName === 'INPUT' && ev.target.type !== 'date') { S.f[f] = ev.target.value; const pos = ev.target.selectionStart; dessiner(); const n = $('page').querySelector('[data-f="' + f + '"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } });
   $('page').addEventListener('change', ev => {
     const t = ev.target;
     if (t.dataset.f && t.tagName === 'SELECT') { S.f[t.dataset.f] = t.value; if (t.dataset.f === 'ctri') ecrireLocal('chat-ctri', t.value); dessiner(); }
@@ -1286,6 +1406,9 @@
     else if (t.dataset.act === 'ttout') { S.f.ttout = t.checked; dessiner(); }
     else if (t.dataset.act === 'inactifs') { S.f[t.dataset.p + 'In'] = t.checked; dessiner(); }
     else if (t.dataset.act === 'tog') { S.f[t.dataset.k] = t.checked; dessiner(); }
+    else if (t.dataset.act === 'echelon') { api('changerEchelon', { id: t.dataset.id, echelon: t.value }).then(d => { maj(d); toast('Échelon modifié.'); }).catch(e => { toast(msg(e), true); dessiner(); }); }
+    else if (t.dataset.grille) { const v = Number(t.value); S.grille[t.dataset.grille][Number(t.dataset.i)] = v >= 0 ? Math.round(v * 100) / 100 : 0; dessiner(); }
+    else if (t.dataset.f && t.type === 'date') { S.f[t.dataset.f] = t.value; dessiner(); }
   });
 
   // ---------- Démarrage ----------

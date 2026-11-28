@@ -558,3 +558,93 @@ body[data-page="journal"] .ligne-j span { font-family: 'Caveat', cursive; font-s
   .recherche { min-width: 0; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .nav { transition: none; } }
+
+/* =====================================================================
+   Salaires : onglets, grille salariale, échelons
+   ===================================================================== */
+.onglets-s { display: inline-flex; gap: 2px; padding: 3px; margin: 0 0 14px; background: var(--panneau); border: 1px solid var(--trait); border-radius: 999px; }
+.onglets-s button { background: none; border: 0; border-radius: 999px; padding: 6px 16px; cursor: pointer; color: var(--doux); font: 500 .9rem 'Cinzel', Georgia, serif; }
+.onglets-s button:hover { color: var(--texte); }
+.onglets-s button.on { background: color-mix(in srgb, var(--accent, var(--or)) 18%, transparent); color: var(--accent, var(--or)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, var(--or)) 45%, transparent); }
+.echelon { display: inline-grid; place-items: center; min-width: 30px; padding: 1px 7px; border: 1px solid var(--trait); border-radius: 6px; font: 600 .8rem 'Cinzel', Georgia, serif; color: var(--doux); }
+.grille-sal td.cel-g { vertical-align: top; }
+.grille-sal .mini-n { width: 96px; padding: 5px 8px; text-align: right; background: var(--fond); color: var(--texte); border: 1px solid var(--trait); border-radius: 6px; font: inherit; font-variant-numeric: tabular-nums; }
+.grille-sal .mini-n:focus { outline: 2px solid var(--accent, var(--or)); outline-offset: 1px; }
+.grille-sal .nb-g { display: block; margin-top: 3px; color: var(--doux); font-size: .78rem; }
+.grille-sal th.num { white-space: nowrap; }
+.modif-g { color: var(--accent, var(--or)); font-style: italic; }
+
+/* =====================================================================
+   Citoyenneté : fiches de citoyen
+   ===================================================================== */
+.barre-cit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; }
+.barre-cit .puces { margin: 0; }
+.puce b { font-weight: 600; color: var(--doux); margin-left: 3px; font-size: .82rem; }
+.puce.on b { color: inherit; }
+.vues { display: inline-flex; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; }
+.vues button { background: var(--panneau); border: 0; padding: 5px 12px; color: var(--doux); cursor: pointer; font: inherit; font-size: .9rem; }
+.vues button + button { border-left: 1px solid var(--trait); }
+.vues button.on { color: var(--accent, var(--or)); background: color-mix(in srgb, var(--accent, var(--or)) 12%, var(--panneau)); }
+.fiches-cit { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.fiche-cit {
+  --etat: #2f6b34; position: relative; padding: 14px 16px 12px; border-radius: 6px; color: var(--encre);
+  background-color: var(--papier);
+  background-image: radial-gradient(ellipse at 50% 30%, rgba(255, 248, 228, .55), transparent 70%), radial-gradient(ellipse at 100% 100%, rgba(115, 72, 24, .25), transparent 50%), var(--grain);
+  box-shadow: inset 0 0 26px rgba(105, 64, 20, .32), 0 5px 14px rgba(0, 0, 0, .4);
+  border-left: 5px solid var(--etat);
+}
+.fiche-cit.fc-bientot { --etat: #9a5a12; }
+.fiche-cit.fc-du { --etat: #b07a16; }
+.fiche-cit.fc-retard { --etat: #a3271d; }
+.fiche-cit.fc-parti { --etat: #7b6a55; opacity: .7; }
+.fc-tete { display: flex; align-items: center; gap: 10px; }
+.fc-sceau { flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: #fff4e6; font: 700 1rem 'Cinzel', Georgia, serif;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--etat, #2f6b34) 60%, #fff), var(--etat, #2f6b34) 60%, color-mix(in srgb, var(--etat, #2f6b34) 70%, #000));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--etat, #2f6b34) 35%, transparent), 0 2px 4px rgba(0,0,0,.35); }
+.fc-sceau.mini { width: 20px; height: 20px; font-size: .7rem; margin-right: 7px; vertical-align: -4px; }
+.fc-sceau.mini.fc-ok { --etat: #2f6b34; } .fc-sceau.mini.fc-bientot { --etat: #9a5a12; } .fc-sceau.mini.fc-du { --etat: #b07a16; } .fc-sceau.mini.fc-retard { --etat: #a3271d; } .fc-sceau.mini.fc-parti { --etat: #7b6a55; }
+.fc-nom { flex: 1; min-width: 0; }
+.fc-nom h3 { margin: 0; color: var(--encre); font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-nom small { color: var(--encre-douce); font-size: .82rem; }
+.fc-mt { text-align: right; line-height: 1.15; }
+.fc-mt b { display: block; font-variant-numeric: tabular-nums; }
+.fc-mt small { color: var(--encre-douce); font-size: .75rem; }
+.fc-bande { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin: 12px 0 2px; }
+.fc-bande i { height: 12px; border-radius: 3px; background: rgba(90, 55, 20, .14); }
+.fc-bande i.paye { background: #3d8a45; }
+.fc-bande i.manque { background: #b8352a; }
+.fc-bande i.cour { background: transparent; box-shadow: inset 0 0 0 2px #b07a16; }
+.fc-bande i.avenir { background: rgba(90, 55, 20, .1); box-shadow: inset 0 0 0 1px rgba(90, 55, 20, .25); }
+.fc-bande i.hors { background: repeating-linear-gradient(135deg, rgba(90, 55, 20, .12) 0 2px, transparent 2px 5px); }
+.fc-bande i.ici { outline: 2px solid var(--encre); outline-offset: 1px; }
+td .fc-bande { margin: 0; min-width: 160px; }
+.fc-axe { display: flex; justify-content: space-between; font-size: .7rem; color: var(--encre-douce); }
+.fc-axe span:nth-child(2) { position: relative; left: 10%; }
+.fc-etat { margin: 8px 0 0; font-size: .95rem; }
+.fc-retard .fc-etat b { color: #a3271d; }
+.fc-note { margin: 4px 0 0; font-size: .85rem; font-style: italic; color: var(--encre-douce); }
+.fc-act { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+.fiche-cit .btn:not(.or) { background: rgba(90, 55, 20, .1); border-color: rgba(90, 55, 20, .4); color: var(--encre); }
+
+/* =====================================================================
+   Livre de comptes
+   ===================================================================== */
+body[data-page="livre"] { --accent: #d9b56a; --ico: "📒"; }
+.filtres-livre { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
+.filtres-livre .semaine { margin: 0; }
+.mini-d { display: inline-flex; align-items: center; gap: 6px; color: var(--doux); font-size: .9rem; }
+.mini-d input { padding: 4px 6px; background: var(--panneau); color: var(--texte); border: 1px solid var(--trait); border-radius: 6px; font: inherit; }
+.livre table { font-variant-numeric: tabular-nums; }
+.livre tr.sem-livre td { background: rgba(90, 55, 20, .14); font: 600 .82rem 'Cinzel', Georgia, serif; color: var(--encre-douce) !important; letter-spacing: .02em; padding-top: 7px; padding-bottom: 7px; }
+.livre tr.report td { font-style: italic; background: rgba(90, 55, 20, .06); }
+.livre td.solde { font-weight: 600; border-left: 1px solid rgba(90, 55, 20, .35); }
+.livre td.solde.neg { color: #a3271d !important; }
+.livre .cat-l { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: .8rem; background: rgba(90, 55, 20, .12); border: 1px solid rgba(90, 55, 20, .3); white-space: nowrap; }
+.livre td:nth-child(2) { white-space: nowrap; }
+@media print {
+  body { background: #fff !important; color: #000; }
+  .nav, #moi, #menu-mobile, .entete .droite, .filtres-livre, .onglets-s, .barre-cit, .fc-act, .toast, header { display: none !important; }
+  .grand-livre .tableau-b, .fiche-cit { box-shadow: none !important; background: #fff !important; }
+  .chiffre { border: 1px solid #999 !important; background: #fff !important; }
+  .chiffre b, .chiffre small { color: #000 !important; text-shadow: none !important; }
+}
