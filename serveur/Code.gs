@@ -23,7 +23,7 @@ const TABLES = {
   Grades: ['id', 'nom', 'rang', 'salaire', 'garde', 'couleur', 'droits', 'systeme', 'modifie_par', 'modifie_le', 'echelons'],
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
-  Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises'],
+  Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries'],
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le'],
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
@@ -91,6 +91,7 @@ const ACTIONS = {
   enregistrerGrille: ['salaires', 2, (c, a) => enregistrerGrille_(c, a)],
   changerEchelon: ['salaires', 2, (c, a) => changerEchelon_(c, a)],
   enregistrerEtablissement: [(a) => categorie_(a && a.categorie), 2, (c, a) => enregistrerEtablissement_(c, a)],
+  enregistrerEntThanerie: [(a) => pageEtab_(a), 2, (c, a) => enregistrerEntThanerie_(c, a)],
   declarer: [(a) => pageEtab_(a), 2, (c, a) => declarer_(c, a)],
   encaisserEtablissement: [(a) => pageEtab_(a), 2, (c, a) => encaisserEtablissement_(c, a)],
   corrigerTaxe: [(a) => pageEtab_(a), 2, (c, a) => corrigerTaxe_(c, a)],
@@ -395,10 +396,12 @@ function donnees_(c) {
   else d.missions = lire_('Missions').filter(m => (m.membres || '').split(',').indexOf(c.id) >= 0).map(m => Object.assign(sans_(m), { membres: m.membres.split(',') }));
   // la page Bilan a besoin de tout ce qui rapporte ou coûte
   const bil = voit('bilan');
+  if (voit('entreprises') || voit('thaneries') || bil) lire_('Etablissements').forEach(e => { if (e.categorie === 'thanerie' && e.entreprises) { const r = entsThanerie_(e); if (r.change) { e.entreprises = JSON.stringify(r.l); ecrire_('Etablissements', e); } } });
   if (voit('entreprises') || voit('thaneries') || bil) d.etablissements = lire_('Etablissements').filter(e => bil || voit(e.categorie === 'thanerie' ? 'thaneries' : 'entreprises')).map(sans_);
   if (voit('entreprises') || voit('thaneries') || bil) d.declarations = lire_('Declarations').map(sans_);
   if (voit('maisons') || bil) d.maisons = lire_('Maisons').map(sans_);
   if (voit('citoyennete') || bil) d.citoyens = lire_('Citoyens').map(sans_);
+  else if (voit('entreprises') || voit('thaneries')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
   const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil };
   d.paiements = lire_('Paiements').filter(p => typesVus[p.type] || (p.type === 'salaire' && p.cible === c.id)).map(sans_);
   if (voit('tresor') || voit('bilan')) d.tresor = lire_('Tresor').map(sans_);
@@ -682,10 +685,19 @@ function enregistrerEtablissement_(qui, a) {
   const o = ex || { id: uid_('e'), categorie: cat };
   Object.assign(o, { nom, type: texte_(a.type, 40), proprietaire: texte_(a.proprietaire, 60), adresse: texte_(a.adresse, 120), taux, loyer: montant_(a.loyer || 0, 'Loyer'),
     depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
-  if (cat === 'thanerie' && Array.isArray(a.entreprises)) {
-    const vus = {}, l = [];
-    a.entreprises.forEach(n => { const t = texte_(n, 80), k = normal_(t); if (t && !vus[k] && l.length < 60) { vus[k] = 1; l.push(t); } });
-    o.entreprises = JSON.stringify(l);
+  // propriétaire et salariés : des citoyens inscrits
+  if (a.proprietaire_id !== undefined || Array.isArray(a.salaries)) {
+    const cits = lire_('Citoyens');
+    if (a.proprietaire_id !== undefined) {
+      const pr = String(a.proprietaire_id || '') && cits.find(x => x.id === String(a.proprietaire_id));
+      if (a.proprietaire_id && !pr) throw new Error('Propriétaire introuvable parmi les citoyens.');
+      o.proprietaire_id = pr ? pr.id : '';
+      if (pr) o.proprietaire = pr.nom;
+    }
+    if (Array.isArray(a.salaries)) {
+      const ids = [...new Set(a.salaries.map(String))].filter(id => id !== o.proprietaire_id && cits.some(x => x.id === id)).slice(0, 100);
+      o.salaries = JSON.stringify(ids);
+    }
   }
   ecrire_('Etablissements', o);
   journal_(qui.nom, ex ? 'Établissement modifié' : 'Établissement ajouté', nom + (o.actif ? '' : ' (fermé)'));
@@ -695,15 +707,47 @@ function enregistrerEtablissement_(qui, a) {
 /** Détail d'une déclaration de thanerie : [{ nom, montant }] = taxe prélevée par la thanerie à chaque entreprise du domaine. */
 function detail_(v) {
   if (!Array.isArray(v)) return [];
-  return v.slice(0, 60).map(x => ({ nom: texte_(x && x.nom, 80), montant: montant_(x && x.montant || 0, 'Montant prélevé') })).filter(x => x.nom && x.montant > 0);
+  return v.slice(0, 60).map(x => ({ id: texte_(x && x.id, 20), nom: texte_(x && x.nom, 80), montant: montant_(x && x.montant || 0, 'Montant prélevé') })).filter(x => x.nom && x.montant > 0);
+}
+/** Entreprises rattachées à une thanerie (elles dépendent de la thanerie, pas de la Châtellerie) :
+ *  [{ id, nom, type, proprietaire_id, salaries: [id citoyen], actif }]. Les anciennes listes de noms sont converties. */
+function entsThanerie_(e) {
+  let l = []; try { l = JSON.parse(e.entreprises || '[]'); } catch (x) { l = []; }
+  let change = false;
+  l = (Array.isArray(l) ? l : []).map(x => { if (typeof x === 'string') { change = true; return { id: uid_('r'), nom: x, type: '', proprietaire_id: '', salaries: [], actif: '1' }; } return x; }).filter(x => x && x.nom);
+  return { l, change };
+}
+/** Ajoute ou modifie une entreprise rattachée à une thanerie. a = { etablissement, ent: { id, nom, type, proprietaire_id, salaries, actif } }. */
+function enregistrerEntThanerie_(qui, a) {
+  const e = lire_('Etablissements').find(x => x.id === String(a.etablissement));
+  if (!e || e.categorie !== 'thanerie') throw new Error('Thanerie introuvable.');
+  const { l } = entsThanerie_(e), v = a.ent || {};
+  const nom = texte_(v.nom, 80);
+  if (!nom) throw new Error('Donnez un nom à l\'entreprise.');
+  let o = v.id ? l.find(x => x.id === String(v.id)) : null;
+  if (v.id && !o) throw new Error('Entreprise introuvable.');
+  if (l.some(x => x !== o && normal_(x.nom) === normal_(nom))) throw new Error('« ' + nom + ' » est déjà rattachée à cette thanerie.');
+  if (!o) { if (l.length >= 60) throw new Error('Trop d\'entreprises rattachées.'); o = { id: uid_('r') }; l.push(o); }
+  const cits = lire_('Citoyens');
+  const pr = v.proprietaire_id ? cits.find(x => x.id === String(v.proprietaire_id)) : null;
+  if (v.proprietaire_id && !pr) throw new Error('Propriétaire introuvable parmi les citoyens.');
+  const sal = [...new Set((Array.isArray(v.salaries) ? v.salaries : []).map(String))].filter(id => id !== (pr ? pr.id : '') && cits.some(x => x.id === id)).slice(0, 100);
+  Object.assign(o, { nom, type: texte_(v.type, 40), proprietaire_id: pr ? pr.id : '', salaries: sal, actif: v.actif === false ? '' : '1' });
+  e.entreprises = JSON.stringify(l); e.modifie_par = qui.nom; e.modifie_le = maintenant_();
+  ecrire_('Etablissements', e);
+  journal_(qui.nom, 'Entreprise rattachée', nom + ' → ' + e.nom + (o.actif ? '' : ' (retirée)'));
+  return donnees_(qui);
 }
 const somme_ = l => Math.round(l.reduce((t, x) => t + x.montant, 0) * 100) / 100;
 /** Une entreprise nouvelle dans une déclaration rejoint la liste du domaine de la thanerie. */
 function retenirEntreprises_(e, det) {
   if (e.categorie !== 'thanerie' || !det.length) return;
-  let l = []; try { l = JSON.parse(e.entreprises || '[]'); } catch (x) { l = []; }
-  const connus = l.map(normal_); let ajout = false;
-  det.forEach(x => { if (connus.indexOf(normal_(x.nom)) < 0 && l.length < 60) { l.push(x.nom); connus.push(normal_(x.nom)); ajout = true; } });
+  const { l, change } = entsThanerie_(e); let ajout = change;
+  det.forEach(x => {
+    let o = (x.id && l.find(y => y.id === x.id)) || l.find(y => normal_(y.nom) === normal_(x.nom));
+    if (!o && l.length < 60) { o = { id: uid_('r'), nom: x.nom, type: '', proprietaire_id: '', salaries: [], actif: '1' }; l.push(o); ajout = true; }
+    if (o) { x.id = o.id; x.nom = o.nom; }
+  });
   if (ajout) { e.entreprises = JSON.stringify(l); ecrire_('Etablissements', e); }
 }
 function declarer_(qui, a) {
@@ -902,9 +946,11 @@ function demo() {
       ['thanerie', 'Mine de Roche-Noire', 'Mine', 'Thane Ogmund', 'Roche-Noire', '15', 25, '1', [500, 800], [2, 3, 4], ['Fonderie Noire', 'Taverne du Puits', 'Échoppe du Mineur', 'Charbonnerie Ogmund']],
       ['thanerie', 'Pêcheries de Faillaise', 'Pêcherie', 'Thane Orla', 'Anse des Mouettes', '', 10, '1', [150, 260], [4], ['Fumoir de l\'Anse', 'Chantier des Barques']]
     ].forEach(e => {
-      const o = { id: id('e'), categorie: e[0], nom: e[1], type: e[2], proprietaire: e[3], adresse: e[4], taux: e[5], loyer: String(e[6]), depuis: S[0], actif: e[7], note: e[7] ? '' : 'Fermée depuis l\'incendie.', entreprises: e[10] ? JSON.stringify(e[10]) : '', modifie_par: PAR, modifie_le: LE };
+      const o = { id: id('e'), categorie: e[0], nom: e[1], type: e[2], proprietaire: e[3], adresse: e[4], taux: e[5], loyer: String(e[6]), depuis: S[0], actif: e[7], note: e[7] ? '' : 'Fermée depuis l\'incendie.', entreprises: '', modifie_par: PAR, modifie_le: LE };
+      const ents = (e[10] || []).map(nom => ({ id: id('r'), nom, type: '', proprietaire_id: '', salaries: [], actif: '1' }));
+      if (ents.length) o.entreprises = JSON.stringify(ents);
       // une thanerie déclare ce qu'elle a prélevé à chacune de ses entreprises
-      const decoupe = r => { const n = e[10] || []; if (!n.length) return ''; const p = n.map(() => 1 + hasard() * 3), tp = p.reduce((a, b) => a + b, 0); let reste = r; return JSON.stringify(n.map((nom, j) => { const m = j === n.length - 1 ? reste : Math.round(r * p[j] / tp); reste -= m; return { nom, montant: m }; })); };
+      const decoupe = r => { const n = ents; if (!n.length) return ''; const p = n.map(() => 1 + hasard() * 3), tp = p.reduce((a, b) => a + b, 0); let reste = r; return JSON.stringify(n.map((x, j) => { const m = j === n.length - 1 ? reste : Math.round(r * p[j] / tp); reste -= m; return { id: x.id, nom: x.nom, montant: m }; })); };
       etabs.push(o);
       if (!e[7]) return;
       const tx = Number(e[5] !== '' ? e[5] : taux);

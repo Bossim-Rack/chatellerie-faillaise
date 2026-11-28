@@ -732,3 +732,17 @@ body[data-page="tresor"] .chiffre:first-child { padding-right: 48px; }
 .grand-livre tr.det-h span { display: inline-block; margin: 0 14px 2px 0; color: var(--encre-douce); }
 .grand-livre tr.det-h b { color: var(--encre); }
 .grand-livre tr.det-h td { white-space: normal; max-width: 1px; }
+
+/* Entreprises : propriétaire et salariés */
+.fe-gens { display: flex; flex-direction: column; gap: 1px; font-size: .9rem; }
+.fe-gens span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-gens i { color: var(--doux); }
+.fc-travail { margin: 6px 0 0; font-size: .88rem; color: var(--encre-douce); }
+
+/* Thaneries : entreprises rattachées cliquables */
+button.fe-ent { background: none; border: 0; border-radius: 5px; padding: 2px 4px; margin: 0 -4px; font: inherit; color: var(--texte); text-align: left; cursor: pointer; align-items: baseline; }
+button.fe-ent:hover { background: rgba(255, 255, 255, .05); }
+button.fe-ent:hover span { text-decoration: underline; text-decoration-color: var(--c); }
+button.fe-ent small { color: var(--doux); font-size: .78rem; margin-left: 4px; }
+.fe-ajout { align-self: flex-start; padding: 2px 0; font-size: .85rem; }
+.det-nom.fixe { padding: 7px 10px; border: 1px dashed var(--trait); border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

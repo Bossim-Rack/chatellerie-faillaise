@@ -409,7 +409,7 @@
   function rendreEtabs(page, cat) {
     const sem = S.sem[page] || semCour(), ed = niv(page) >= 2, q = normal(S.f[page] || ''), inactifs = !!S.f[page + 'In'];
     const taux = num(S.d.reglages.taux_defaut);
-    const es = (S.d.etablissements || []).filter(e => e.categorie === cat && (inactifs || e.actif === '1') && (!q || normal(e.nom + ' ' + e.type + ' ' + e.proprietaire + ' ' + e.adresse + ' ' + entreprisesDe(e).join(' ')).indexOf(q) >= 0))
+    const es = (S.d.etablissements || []).filter(e => e.categorie === cat && (inactifs || e.actif === '1') && (!q || normal(e.nom + ' ' + e.type + ' ' + proprioDe(e) + ' ' + e.adresse + ' ' + entsDe(e).map(r => r.nom).join(' ') + ' ' + salariesDe(e).map(citoyen).filter(Boolean).map(c => c.nom).join(' ')).indexOf(q) >= 0))
       .sort((a, b) => (b.actif === '1') - (a.actif === '1') || a.nom.localeCompare(b.nom, 'fr'));
     let decl = 0, taxeEnc = 0, taxeDue = 0, loyEnc = 0;
     const loyHebdo = es.filter(e => e.actif === '1').reduce((t, e) => t + num(e.loyer), 0);
@@ -431,13 +431,22 @@
       return '<article class="fiche-etab fe-' + k + (e.actif === '1' ? '' : ' inactif') + '" data-act="histEtab" data-id="' + id + '" tabindex="0" title="Voir l\'historique des taxes">' +
         '<div class="fe-tete"><span class="enseigne">' + esc(e.nom) + '</span>' + (ed ? '<button class="btn petit fe-fiche" data-act="etab" data-id="' + id + '" title="Modifier la fiche" aria-label="Modifier la fiche">✎</button>' : '') + '</div>' +
         '<div class="fe-lieu">📍 ' + esc(e.adresse || 'Lieu non renseigné') + '</div>' +
-        '<div class="fe-meta">' + esc([e.type, e.proprietaire].filter(Boolean).join(' · ') || '—') + '</div>' +
+        '<div class="fe-meta">' + esc(e.type || '') + (estThanerie(e) ? (e.type ? ' · ' : '') + '⚜ ' + (proprioDe(e) ? esc(proprioDe(e)) : '<i>thane non renseigné</i>') : '') + '</div>' +
+        (!estThanerie(e) ? (() => {
+          const sl = salariesDe(e).map(citoyen).filter(Boolean);
+          return '<div class="fe-gens"><span title="Propriétaire">👑 ' + (proprioDe(e) ? esc(proprioDe(e)) : '<i>propriétaire non renseigné</i>') + '</span>' +
+            '<span title="' + esc(sl.map(c => c.nom).join(', ')) + '">👥 ' + (sl.length ? sl.length + ' salarié' + (sl.length > 1 ? 's' : '') + ' : ' + esc(sl.slice(0, 3).map(c => c.nom).join(', ')) + (sl.length > 3 ? '…' : '') : 'aucun salarié') + '</span></div>';
+        })() : '') +
         '<div class="fe-taxe"><small>Taxe de la semaine</small><b>' + (mt === null ? '—' : esc(fmtS(mt))) + '</b>' +
           '<span class="fe-etat">' + etat + (st.d ? ' · ' + esc(fmtS(st.d.recettes)) + (estThanerie(e) ? ' prélevés' : ' de recettes') : '') + '</span>' +
           (st.pt && st.d && num(st.pt.montant) !== num(st.d.taxe) ? '<span class="fe-etat">calculée : ' + esc(fmtS(st.d.taxe)) + '</span>' : '') + '</div>' +
         (estThanerie(e) ? (() => {
-          const det = detailDe(st.d), noms = entreprisesDe(e); det.forEach(x => { if (noms.indexOf(x.nom) < 0) noms.push(x.nom); });
-          return '<div class="fe-ents"><small>Entreprises du domaine' + (noms.length ? ' (' + noms.length + ')' : '') + '</small>' + (noms.length ? noms.map(n => { const x = det.find(y => y.nom === n); return '<div class="fe-ent"><span>' + esc(n) + '</span><b>' + (x ? esc(fmtS(x.montant)) : st.d ? '—' : '') + '</b></div>'; }).join('') : '<div class="fe-ent vide">Aucune entreprise enregistrée (✎ pour en ajouter)</div>') + '</div>';
+          const det = detailDe(st.d), ents = entsActives(e);
+          return '<div class="fe-ents"><small>Entreprises rattachées' + (ents.length ? ' (' + ents.length + ')' : '') + '</small>' +
+            (ents.length ? ents.map(r => { const x = ligneDe(det, r), pr = r.proprietaire_id && citoyen(r.proprietaire_id);
+              return '<button class="fe-ent" data-act="entThan" data-id="' + id + '" data-e="' + esc(r.id) + '" title="Fiche de l\'entreprise"><span>' + esc(r.nom) + (pr ? ' <small>👑 ' + esc(pr.nom) + '</small>' : '') + '</span><b>' + (x ? esc(fmtS(x.montant)) : st.d ? '—' : '') + '</b></button>'; }).join('')
+              : '<div class="fe-ent vide">Aucune entreprise rattachée</div>') +
+            (ed ? '<button class="btn lien fe-ajout" data-act="entThan" data-id="' + id + '" data-e="">+ Rattacher une entreprise</button>' : '') + '</div>';
         })() : '') +
         '<div class="fe-infos"><span>Taux ' + tx + ' %' + (e.taux === '' ? ' (défaut)' : '') + '</span>' + (num(e.loyer) > 0 ? '<span>Loyer ' + esc(fmtS(e.loyer)) + ' · ' + (st.pl ? (num(st.pl.montant) > 0 ? 'prélevé ✓' : 'annulé') : 'auto') + '</span>' : '') + '</div>' +
         (nR ? '<button class="btn lien fe-retard" data-act="retardsEtab" data-id="' + id + '">⚠ ' + nR + ' semaine' + (nR > 1 ? 's' : '') + ' en retard</button>' : '') +
@@ -445,7 +454,7 @@
         '<span class="fe-voir">Historique →</span></article>';
     });
     const nomP = cat === 'thanerie' ? 'Thaneries' : 'Entreprises', un = cat === 'thanerie' ? 'une thanerie' : 'une entreprise';
-    $('page').innerHTML = entete(nomP, (cat === 'thanerie' ? 'Chaque semaine, la thanerie déclare la taxe qu\'elle a prélevée à chacune des entreprises de son domaine ; le total forme ses recettes. ' : '') + 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
+    $('page').innerHTML = entete(nomP, (cat === 'thanerie' ? 'Chaque thanerie a ses propres entreprises rattachées (cliquez sur un nom pour sa fiche). Chaque semaine, elle déclare la taxe prélevée à chacune ; le total forme ses recettes, sur lesquelles la Châtellerie prend sa taxe (' : 'Chaque semaine, les recettes déclarées donnent la taxe (') + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
       selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>' + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1').length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
       (es.length ? '<div class="fiches-etab">' + cartes.join('') + '</div>' : vide('Aucun établissement pour l\'instant.'));
@@ -455,16 +464,28 @@
   const etab = id => (S.d.etablissements || []).find(e => e.id === id);
   function ouvrirEtab(id, cat) {
     const e = id ? etab(id) : null; cat = e ? e.categorie : cat;
-    const nomC = cat === 'thanerie' ? 'thanerie' : 'entreprise';
-    fenetre({ titre: e ? e.nom : 'Nouvelle ' + nomC, html:
+    const nomC = cat === 'thanerie' ? 'thanerie' : 'entreprise', ent = cat === 'entreprise';
+    const cits = (S.d.citoyens || []).filter(c => c.actif === '1' || (e && (c.id === e.proprietaire_id || salariesDe(e).indexOf(c.id) >= 0))).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    const sal = salariesDe(e);
+    fenetre({ titre: e ? e.nom : 'Nouvelle ' + nomC, large: ent, html:
       '<div class="rang">' + entree('et-nom', 'Nom', e && e.nom, 'maxlength="80"') + entree('et-type', cat === 'thanerie' ? 'Domaine (ferme, mine…)' : 'Activité (forge, auberge…)', e && e.type, 'maxlength="40"') + '</div>' +
-      '<div class="rang">' + entree('et-proprio', cat === 'thanerie' ? 'Thane / exploitant' : 'Propriétaire', e && e.proprietaire, 'maxlength="60"') + entree('et-adresse', 'Adresse', e && e.adresse, 'maxlength="120"') + '</div>' +
+      '<div class="rang">' + (ent ? champ('', 'Propriétaire (citoyen)', '<select id="et-prop-id"><option value="">— choisir un citoyen —</option>' + cits.map(c => '<option value="' + esc(c.id) + '"' + (e && e.proprietaire_id === c.id ? ' selected' : '') + '>' + esc(c.nom) + (c.fonction ? ' — ' + esc(c.fonction) : '') + '</option>').join('') + '</select>' +
+          (e && e.proprietaire && !e.proprietaire_id ? '<small class="aide">Actuellement : « ' + esc(e.proprietaire) + ' » (pas encore relié à un citoyen)</small>' : ''))
+        : champ('', 'Thane (citoyen)', '<select id="et-prop-id"><option value="">— choisir un citoyen —</option>' + cits.map(c => '<option value="' + esc(c.id) + '"' + (e && e.proprietaire_id === c.id ? ' selected' : '') + '>' + esc(c.nom) + (c.statut === 'noble' ? ' ⚜' : '') + (c.fonction ? ' — ' + esc(c.fonction) : '') + '</option>').join('') + '</select>' +
+          (e && e.proprietaire && !e.proprietaire_id ? '<small class="aide">Actuellement : « ' + esc(e.proprietaire) + ' » (pas encore relié à un citoyen)</small>' : ''))) + entree('et-adresse', 'Adresse', e && e.adresse, 'maxlength="120"') + '</div>' +
       '<div class="rang">' + entree('et-taux', 'Taux de taxe (%)', e ? e.taux : '', 'type="number" min="0" max="100" step="0.5" placeholder="' + esc(S.d.reglages.taux_defaut) + ' (défaut)"') + entree('et-loyer', 'Loyer hebdomadaire (prélevé automatiquement)', e ? e.loyer : 0, 'type="number" min="0" step="1"') +
         entree('et-depuis', 'Redevable depuis', e ? e.depuis : semCour(), 'type="date"') + '</div>' +
-      (cat === 'thanerie' ? zone('et-ents', 'Entreprises du domaine (une par ligne)', entreprisesDe(e).join('\n'), 'rows="4" placeholder="Ex. :\nMoulin de Bois-Clair\nLaiterie Hautepré"') : '') +
+      (ent ? champ('', 'Salariés (citoyens)', '<input class="recherche" id="et-sal-q" placeholder="Filtrer les citoyens…" style="width:100%;margin-bottom:6px"><div class="coches" id="et-sal">' + (cits.length ? cits.map(c => '<label class="' + (sal.indexOf(c.id) >= 0 ? 'on' : '') + '" data-n="' + esc(normal(c.nom + ' ' + (c.fonction || ''))) + '"><input type="checkbox" value="' + esc(c.id) + '"' + (sal.indexOf(c.id) >= 0 ? ' checked' : '') + '> ' + esc(c.nom) + (c.fonction ? ' <small style="color:var(--doux)">' + esc(c.fonction) + '</small>' : '') + '</label>').join('') : '<small class="aide">Aucun citoyen inscrit : inscrivez-les d\'abord dans Citoyenneté.</small>') + '</div><small class="aide" id="et-sal-nb"></small>') : '') +
       zone('et-note', 'Note', e && e.note, 'maxlength="1000"') + caseC('et-actif', 'En activité (décochez si l\'établissement a fermé)', e ? e.actif === '1' : true),
+      ouvert: () => {
+        if (!ent || !$('et-sal')) return;
+        const nb = () => { $('et-sal-nb').textContent = $('et-sal').querySelectorAll('input:checked').length + ' salarié(s) coché(s)'; };
+        $('et-sal').addEventListener('change', ev => { ev.target.closest('label').classList.toggle('on', ev.target.checked); nb(); });
+        $('et-sal-q').addEventListener('input', () => { const q = normal($('et-sal-q').value); $('et-sal').querySelectorAll('label').forEach(l => { l.hidden = !!q && l.dataset.n.indexOf(q) < 0; }); });
+        nb();
+      },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        maj(await api('enregistrerEtablissement', { id: e ? e.id : '', categorie: cat, entreprises: cat === 'thanerie' ? val('et-ents').split('\n').map(x => x.trim()).filter(Boolean) : undefined, nom: val('et-nom'), type: val('et-type'), proprietaire: val('et-proprio'), adresse: val('et-adresse'), taux: val('et-taux'), loyer: val('et-loyer'), depuis: val('et-depuis'), note: val('et-note'), actif: val('et-actif') }));
+        maj(await api('enregistrerEtablissement', { id: e ? e.id : '', categorie: cat, nom: val('et-nom'), type: val('et-type'), proprietaire: e ? e.proprietaire : '', proprietaire_id: val('et-prop-id'), salaries: ent && $('et-sal') ? [...$('et-sal').querySelectorAll('input:checked')].map(i => i.value) : undefined, adresse: val('et-adresse'), taux: val('et-taux'), loyer: val('et-loyer'), depuis: val('et-depuis'), note: val('et-note'), actif: val('et-actif') }));
         toast('Enregistré.'); } }] });
   }
   /** Historique de toutes les taxes d'un établissement, semaine par semaine. */
@@ -486,7 +507,8 @@
         (detailDe(st.d).length ? '<tr class="det-h"><td></td><td colspan="6">' + detailDe(st.d).map(x => '<span>' + esc(x.nom) + ' : <b>' + esc(fmtS(x.montant)) + '</b></span>').join('') + '</td></tr>' : '');
     });
     const parEnt = {}; ws.forEach(s => detailDe(etatEtab(e, s).d).forEach(x => { parEnt[x.nom] = (parEnt[x.nom] || 0) + num(x.montant); }));
-    fenetre({ titre: 'Historique des taxes — ' + e.nom, large: true, html: '<p class="aide">' + esc([e.adresse, e.type, e.proprietaire].filter(Boolean).join(' · ')) + ' · ' + nDecl + ' déclaration(s) · ' + esc(fmtS(tPaye)) + ' encaissés au total</p>' +
+    const slH = salariesDe(e).map(citoyen).filter(Boolean);
+    fenetre({ titre: 'Historique des taxes — ' + e.nom, large: true, html: (!estThanerie(e) ? '<p>👑 Propriétaire : <b>' + esc(proprioDe(e) || '—') + '</b> · 👥 Salariés : ' + (slH.length ? esc(slH.map(c => c.nom + (c.fonction ? ' (' + c.fonction + ')' : '')).join(', ')) : 'aucun') + '</p>' : '') + '<p class="aide">' + esc([e.adresse, e.type, estThanerie(e) ? 'Thane : ' + (proprioDe(e) || '—') : ''].filter(Boolean).join(' · ')) + ' · ' + nDecl + ' déclaration(s) · ' + esc(fmtS(tPaye)) + ' encaissés au total</p>' +
       (ws.length ? '<div class="grand-livre livre">' + tableau([['Semaine'], ['Recettes', 'num'], ['Taux', 'num'], ['Taxe', 'num'], ['Payé', 'num'], ['État'], ['', 'act']], lignes,
         '<tr><td>Total</td><td class="num">' + esc(fmtS(tRec)) + '</td><td></td><td class="num">' + esc(fmtS(tTaxe)) + '</td><td class="num">' + esc(fmtS(tPaye)) + '</td><td colspan="2"></td></tr>') + '</div>' : vide('Aucune taxe pour l\'instant.')) +
       (Object.keys(parEnt).length ? '<h3 style="margin-top:16px">Prélevé par entreprise du domaine (toutes semaines)</h3>' + Object.keys(parEnt).sort((a, b) => parEnt[b] - parEnt[a]).map(n => '<div class="ligne-p"><span>' + esc(n) + '</span><b>' + esc(fmtS(parEnt[n])) + '</b></div>').join('') : ''),
@@ -494,19 +516,27 @@
     $('mg-corps').onclick = ev => { const b = ev.target.closest('[data-act]'); if (b) { fermer(); actions(b); } };
   }
   const jsonL = v => { try { const x = JSON.parse(v || '[]'); return Array.isArray(x) ? x : []; } catch (er) { return []; } };
-  const entreprisesDe = e => jsonL(e && e.entreprises).map(String);
+  /** Entreprises rattachées à une thanerie : [{ id, nom, type, proprietaire_id, salaries, actif }]. */
+  const entsDe = e => jsonL(e && e.entreprises).map((x, i) => typeof x === 'string' ? { id: 'n' + i, nom: x, salaries: [], actif: '1' } : x).filter(x => x && x.nom);
+  const entsActives = e => entsDe(e).filter(x => x.actif !== '');
   const detailDe = d => jsonL(d && d.detail).filter(x => x && x.nom);
+  /** Ligne du détail d'une déclaration qui concerne une entreprise rattachée (par identifiant, sinon par nom). */
+  const ligneDe = (det, r) => det.find(x => x.id && x.id === r.id) || det.find(x => !x.id && normal(x.nom) === normal(r.nom));
   const estThanerie = e => e && e.categorie === 'thanerie';
+  const salariesDe = e => jsonL(e && e.salaries).map(String);
+  const citoyen = id => (S.d.citoyens || []).find(c => c.id === id);
+  const proprioDe = e => { const c = e && e.proprietaire_id && citoyen(e.proprietaire_id); return c ? c.nom : (e && e.proprietaire) || ''; };
   /** Saisie d'une déclaration de thanerie : une ligne par entreprise du domaine, avec la taxe que la thanerie lui a prélevée. */
   function editeurDetail(e, d, idTotal) {
-    const det = detailDe(d), noms = entreprisesDe(e);
-    det.forEach(x => { if (noms.indexOf(x.nom) < 0) noms.push(x.nom); });
-    const mt = n => { const x = det.find(y => y.nom === n); return x ? x.montant : ''; };
-    const ligne = (n, m) => '<div class="det-l"><input class="det-nom" maxlength="80" value="' + esc(n) + '" placeholder="Nom de l\'entreprise" aria-label="Entreprise"><input class="det-mt" type="number" min="0" step="1" value="' + esc(m) + '" placeholder="0" aria-label="Taxe prélevée"><button type="button" class="btn petit det-x" title="Retirer cette ligne" aria-label="Retirer">×</button></div>';
-    return '<div class="champ"><span>Taxes prélevées par la thanerie à ses entreprises</span><div class="det-t" id="det-t">' + (noms.length ? noms.map(n => ligne(n, mt(n))).join('') : ligne('', '')) + '</div>' +
-      '<button type="button" class="btn petit" id="det-plus">+ Une autre entreprise</button></div>' +
+    const det = detailDe(d), ents = entsActives(e);
+    const lignes = ents.map(r => ({ id: r.id, nom: r.nom, fixe: true, m: (ligneDe(det, r) || {}).montant }));
+    det.forEach(x => { if (!lignes.some(l => (x.id && l.id === x.id) || normal(l.nom) === normal(x.nom))) lignes.push({ id: x.id || '', nom: x.nom, fixe: true, m: x.montant }); });
+    const ligne = (l) => '<div class="det-l" data-id="' + esc(l.id || '') + '">' + (l.fixe ? '<span class="det-nom fixe" data-nom="' + esc(l.nom) + '">' + esc(l.nom) + '</span>' : '<input class="det-nom" maxlength="80" placeholder="Nom de la nouvelle entreprise" aria-label="Entreprise">') +
+      '<input class="det-mt" type="number" min="0" step="1" value="' + esc(l.m == null ? '' : l.m) + '" placeholder="0" aria-label="Taxe prélevée"><button type="button" class="btn petit det-x" title="Retirer cette ligne" aria-label="Retirer">×</button></div>';
+    return '<div class="champ"><span>Taxes prélevées par la thanerie à ses entreprises rattachées</span><div class="det-t" id="det-t">' + (lignes.length ? lignes.map(ligne).join('') : ligne({ fixe: false })) + '</div>' +
+      '<button type="button" class="btn petit" id="det-plus">+ Une nouvelle entreprise</button></div>' +
       '<p class="det-total">Total prélevé (recettes de la thanerie) : <b id="det-somme">—</b></p><input type="hidden" id="' + idTotal + '" value="' + esc(d ? d.recettes : '') + '">' +
-      '<template id="det-modele">' + ligne('', '') + '</template>';
+      '<template id="det-modele">' + ligne({ fixe: false }) + '</template>';
   }
   function brancherDetail(idTotal) {
     const t = $('det-t');
@@ -516,7 +546,40 @@
     $('det-plus').addEventListener('click', () => { t.insertAdjacentHTML('beforeend', $('det-modele').innerHTML); t.lastElementChild.querySelector('.det-nom').focus(); });
     maj2();
   }
-  const lireDetail = () => [...$('det-t').querySelectorAll('.det-l')].map(l => ({ nom: l.querySelector('.det-nom').value.trim(), montant: num(l.querySelector('.det-mt').value) })).filter(x => x.nom && x.montant > 0);
+  const lireDetail = () => [...$('det-t').querySelectorAll('.det-l')].map(l => { const n = l.querySelector('.det-nom'); return { id: l.dataset.id && l.dataset.id[0] !== 'n' ? l.dataset.id : '', nom: (n.dataset.nom || n.value || '').trim(), montant: num(l.querySelector('.det-mt').value) }; }).filter(x => x.nom && x.montant > 0);
+  /** Choix d'un propriétaire et de salariés parmi les citoyens. */
+  function choixGens(pref, proprio, sal, garder) {
+    const cits = (S.d.citoyens || []).filter(c => c.actif === '1' || garder.indexOf(c.id) >= 0).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    return champ('', 'Propriétaire (citoyen)', '<select id="' + pref + '-prop"><option value="">— choisir un citoyen —</option>' + cits.map(c => '<option value="' + esc(c.id) + '"' + (proprio === c.id ? ' selected' : '') + '>' + esc(c.nom) + (c.fonction ? ' — ' + esc(c.fonction) : '') + '</option>').join('') + '</select>') +
+      champ('', 'Salariés (citoyens)', '<input class="recherche" id="' + pref + '-q" placeholder="Filtrer les citoyens…" style="width:100%;margin-bottom:6px"><div class="coches" id="' + pref + '-sal">' + (cits.length ? cits.map(c => '<label class="' + (sal.indexOf(c.id) >= 0 ? 'on' : '') + '" data-n="' + esc(normal(c.nom + ' ' + (c.fonction || ''))) + '"><input type="checkbox" value="' + esc(c.id) + '"' + (sal.indexOf(c.id) >= 0 ? ' checked' : '') + '> ' + esc(c.nom) + (c.fonction ? ' <small style="color:var(--doux)">' + esc(c.fonction) + '</small>' : '') + '</label>').join('') : '<small class="aide">Aucun citoyen inscrit : inscrivez-les d\'abord dans Citoyenneté.</small>') + '</div><small class="aide" id="' + pref + '-nb"></small>');
+  }
+  function brancherGens(pref) {
+    const z = $(pref + '-sal'); if (!z) return;
+    const nb = () => { $(pref + '-nb').textContent = z.querySelectorAll('input:checked').length + ' salarié(s) coché(s)'; };
+    z.addEventListener('change', ev => { ev.target.closest('label').classList.toggle('on', ev.target.checked); nb(); });
+    $(pref + '-q').addEventListener('input', () => { const q = normal($(pref + '-q').value); z.querySelectorAll('label').forEach(l => { l.hidden = !!q && l.dataset.n.indexOf(q) < 0; }); });
+    nb();
+  }
+  const salCoches = pref => $(pref + '-sal') ? [...$(pref + '-sal').querySelectorAll('input:checked')].map(i => i.value) : [];
+  /** Fiche d'une entreprise rattachée à une thanerie : propriétaire, salariés et taxes que la thanerie lui a prélevées. */
+  function ouvrirEntThan(thId, entId) {
+    const e = etab(thId), r = entId ? entsDe(e).find(x => x.id === entId) : null, ed = niv('thaneries') >= 2;
+    const sal = r ? (r.salaries || []).map(String) : [];
+    const hist = r ? (S.d.declarations || []).filter(d => d.etablissement === thId).map(d => ({ s: d.semaine, x: ligneDe(detailDe(d), r) })).filter(h => h.x).sort((a, b) => b.s.localeCompare(a.s)) : [];
+    const tot = hist.reduce((t, h) => t + num(h.x.montant), 0);
+    fenetre({ titre: r ? r.nom + ' — ' + e.nom : 'Rattacher une entreprise à ' + e.nom, large: true, html:
+      '<p class="aide">Cette entreprise dépend de la thanerie « ' + esc(e.nom) + ' » : ses taxes sont prélevées par la thanerie, pas par la Châtellerie.</p>' +
+      '<div class="rang">' + entree('rt-nom', 'Nom', r && r.nom, 'maxlength="80"' + (ed ? '' : ' disabled')) + entree('rt-type', 'Activité (moulin, taverne…)', r && r.type, 'maxlength="40"' + (ed ? '' : ' disabled')) + '</div>' +
+      choixGens('rt', r ? r.proprietaire_id : '', sal, sal.concat(r && r.proprietaire_id ? [r.proprietaire_id] : [])) +
+      (r ? '<h3 style="margin-top:14px">Taxes prélevées par la thanerie</h3>' + (hist.length ? '<div class="grand-livre livre">' + tableau([['Semaine'], ['Prélevé', 'num'], ['Déclaré par']], hist.map(h => { const d = (S.d.declarations || []).find(x => x.etablissement === thId && x.semaine === h.s);
+          return '<tr><td>' + esc(fmtSem(h.s).replace(/^s/, 'S')) + '</td><td class="num recette">' + esc(fmtS(h.x.montant)) + '</td><td><small>' + esc(d ? d.par + ', ' + d.le : '') + '</small></td></tr>'; }),
+          '<tr><td>Total — ' + hist.length + ' semaine(s)</td><td class="num">' + esc(fmtS(tot)) + '</td><td></td></tr>') + '</div>' : vide('Aucune taxe prélevée pour l\'instant. Elles se saisissent dans la déclaration de la thanerie.')) : ''),
+      ouvert: () => brancherGens('rt'),
+      boutons: (!ed ? [{ t: 'Fermer', cls: 'or' }] : (r ? [{ t: 'Retirer de la thanerie', cls: 'danger gauche', confirmer: 'Retirer « ' + r.nom + ' » de la thanerie ? Son historique de taxes est conservé.', f: async () => { maj(await api('enregistrerEntThanerie', { etablissement: thId, ent: Object.assign({}, r, { actif: false }) })); toast('Entreprise retirée.'); } }] : [])
+        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
+          maj(await api('enregistrerEntThanerie', { etablissement: thId, ent: { id: r ? r.id : '', nom: val('rt-nom'), type: val('rt-type'), proprietaire_id: val('rt-prop'), salaries: salCoches('rt') } }));
+          toast('Entreprise enregistrée.'); } }])) });
+  }
   function ouvrirDeclaration(id, sem) {
     const e = etab(id), st = etatEtab(e, sem), taux = e.taux !== '' ? num(e.taux) : num(S.d.reglages.taux_defaut);
     const th = estThanerie(e);
@@ -666,6 +729,7 @@
         '<div class="fc-mt"><b>' + esc(fmtS(m)) + '</b><small>par semaine' + (c.montant === '' ? ' · défaut' : '') + '</small></div></div>' +
         '<dl class="fc-id"><div><dt>Statut</dt><dd>' + badgeCiv(c) + '</dd></div><div><dt>Ethnie</dt><dd>' + esc(c.ethnie || '—') + '</dd></div><div><dt>Fonction</dt><dd>' + esc(c.fonction || '—') + '</dd></div><div><dt>Citoyen depuis</dt><dd>' + esc(fmtJ(premiereDe(c))) + '</dd></div></dl>' +
         bande(c) + '<div class="fc-axe"><span>il y a 7 sem.</span><span>cette semaine</span><span>+4</span></div>' +
+        (() => { const t = travailDe(c); return t ? '<p class="fc-travail">' + t + '</p>' : ''; })() +
         '<p class="fc-etat">' + ligneEtat + '</p>' + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
         (ed ? '<div class="fc-act">' + (c.actif === '1' ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '">✎ Fiche</button></div>' : '') + '</article>';
     };
@@ -690,6 +754,17 @@
   const statutCiv = c => c.statut === 'noble' ? 'noble' : 'roturier';
   const badgeCiv = c => statutCiv(c) === 'noble' ? '<span class="civ noble" title="Noble">⚜ Noble</span>' : '<span class="civ roturier" title="Roturier">Roturier</span>';
   const premiereDe = c => c.premiere || c.depuis;
+  /** Entreprises dont le citoyen est propriétaire ou salarié. */
+  function travailDe(c) {
+    const es = (S.d.etablissements || []).filter(e => e.categorie === 'entreprise' && e.actif === '1');
+    const p = es.filter(e => e.proprietaire_id === c.id).map(e => '👑 ' + esc(e.nom)), s = es.filter(e => salariesDe(e).indexOf(c.id) >= 0).map(e => '👥 ' + esc(e.nom));
+    const t = [];
+    (S.d.etablissements || []).filter(e => e.categorie === 'thanerie' && e.actif === '1').forEach(e => {
+      if (e.proprietaire_id === c.id) t.push('⚜ Thane de ' + esc(e.nom));
+      entsActives(e).forEach(r => { if (r.proprietaire_id === c.id) t.push('👑 ' + esc(r.nom) + ' <small>(' + esc(e.nom) + ')</small>'); else if ((r.salaries || []).indexOf(c.id) >= 0) t.push('👥 ' + esc(r.nom) + ' <small>(' + esc(e.nom) + ')</small>'); });
+    });
+    return p.concat(s, t).join(' · ');
+  }
   function ouvrirCitoyen(id) {
     const c = id ? S.d.citoyens.find(x => x.id === id) : null;
     const ethnies = [...new Set(ETHNIES.concat((S.d.citoyens || []).map(x => x.ethnie).filter(Boolean)))];
@@ -1535,6 +1610,7 @@
       else if (a === 'encTaxe') encaisserEtab(id, b.dataset.s, 'taxe');
       else if (a === 'corrTaxe') ouvrirCorrTaxe(id, b.dataset.s);
       else if (a === 'histEtab') ouvrirHistEtab(id);
+      else if (a === 'entThan') ouvrirEntThan(id, b.dataset.e);
       else if (a === 'retardsEtab') ouvrirRetardsEtab(id);
       else if (a === 'maison') ouvrirMaison(id);
       else if (a === 'citoyen') ouvrirCitoyen(id);
