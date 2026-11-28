@@ -95,3 +95,12 @@ Tu peux ajouter un message : `npm run site:publier -- "Nouvelle page"`.
 - **Annuler un paiement** : dans « Trésor », bouton « Annuler » sur le mouvement ; la semaine redevient due.
 - **Les données** sont dans le Google Sheets du compte qui a publié le serveur ; tu peux le consulter, mais modifie-les plutôt depuis l'appli.
 - Seul un **Jarl** peut nommer ou modifier un Jarl, et il en reste toujours au moins un actif.
+
+## Loyers automatiques (déclencheur du lundi)
+
+Les loyers des maisons louées et des établissements actifs sont inscrits au trésor chaque semaine, sans validation.
+Ils sont ajoutés à chaque ouverture de l'appli et, une fois le déclencheur installé, chaque lundi vers 6 h.
+
+Installation (une seule fois, après `npm run serveur:publier`) : `npx clasp open`, choisis la fonction
+**`installerDeclencheurLoyers`**, clique **Exécuter** et accepte la nouvelle autorisation
+(« exécuter quand vous n'êtes pas là »). Le relancer ne crée pas de doublon.

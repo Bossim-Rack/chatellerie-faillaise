@@ -659,3 +659,29 @@ body[data-page="livre"] { --accent: #d9b56a; --ico: "📒"; }
 .civ.noble { background: linear-gradient(#f3dc8a, #c99a2e); border: 1px solid #8a6516; color: #3a2606; font-weight: 600; }
 .fiche-cit.noble-c { box-shadow: inset 0 0 26px rgba(105, 64, 20, .32), inset 0 0 0 1px rgba(201, 154, 46, .7), 0 5px 14px rgba(0, 0, 0, .4); }
 .filtres-civ { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* =====================================================================
+   Trésor : coffre ajustable et grandes cartes par catégorie
+   ===================================================================== */
+body[data-page="tresor"] .chiffre:first-child { padding-right: 48px; }
+.btn-ajust { position: absolute; right: 10px; bottom: 10px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; cursor: pointer;
+  background: rgba(0, 0, 0, .3); border: 1px solid #8a6a2a; color: var(--accent, var(--or)); font-size: .95rem; }
+.btn-ajust:hover { background: color-mix(in srgb, var(--accent, var(--or)) 22%, transparent); }
+.btn-ajust:focus-visible { outline: 2px solid var(--accent, var(--or)); outline-offset: 2px; }
+.cartes-t { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.carte-t { --c: #6fb07a; position: relative; display: grid; grid-template-columns: auto 1fr; grid-template-areas: "ico titre" "mt mt" "pied pied" "voir voir"; gap: 4px 10px; align-items: center; align-content: start;
+  text-align: left; padding: 16px 18px 14px; min-height: 150px; cursor: pointer; font: inherit; color: var(--texte);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 10%, var(--panneau2)), var(--panneau)); border: 1px solid var(--trait); border-left: 4px solid var(--c); border-radius: var(--rayon);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .3); transition: transform .12s, box-shadow .12s, border-color .12s; }
+.carte-t.sens-sortie { --c: #d9705f; }
+.carte-t:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0, 0, 0, .45); border-color: color-mix(in srgb, var(--c) 55%, var(--trait)); }
+.carte-t:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+.carte-t.vide { opacity: .62; }
+.ct-ico { grid-area: ico; font-size: 1.5rem; }
+.ct-titre { grid-area: titre; font: 600 1rem 'Cinzel', Georgia, serif; color: var(--accent, var(--or)); }
+.ct-mt { grid-area: mt; font-size: 1.75rem; font-weight: 600; color: var(--c); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.ct-pied { grid-area: pied; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--doux); font-size: .85rem; }
+.ct-voir { grid-area: voir; justify-self: end; font-size: .82rem; color: var(--doux); margin-top: 4px; }
+.carte-t:hover .ct-voir { color: var(--c); }
+.detail-q { margin-top: 12px; }
+.detail-q summary { cursor: pointer; color: var(--doux); }

@@ -93,10 +93,12 @@ const ACTIONS = {
   enregistrerEtablissement: [(a) => categorie_(a && a.categorie), 2, (c, a) => enregistrerEtablissement_(c, a)],
   declarer: [(a) => pageEtab_(a), 2, (c, a) => declarer_(c, a)],
   encaisserEtablissement: [(a) => pageEtab_(a), 2, (c, a) => encaisserEtablissement_(c, a)],
+  corrigerTaxe: [(a) => pageEtab_(a), 2, (c, a) => corrigerTaxe_(c, a)],
   enregistrerMaison: ['maisons', 2, (c, a) => enregistrerMaison_(c, a)],
   enregistrerCitoyen: ['citoyennete', 2, (c, a) => enregistrerCitoyen_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
+  ajusterSolde: ['tresor', 2, (c, a) => ajusterSolde_(c, a)],
   annulerPaiement: ['tresor', 2, (c, a) => annulerPaiement_(c, a)],
   journal: ['journal', 1, () => journalListe_()],
   // Justice
@@ -548,6 +550,16 @@ function loyersAuto_() {
   if (n) journal_('Automatique', 'Loyers', n + ' loyer(s) inscrit(s) au trésor');
 }
 
+/** Déclencheur automatique : chaque lundi vers 6 h, inscrit les loyers de la semaine, même si personne n'ouvre l'appli. */
+function loyersHebdomadaires() { MEMO_ = {}; verrou_(loyersAuto_); }
+/** À lancer UNE SEULE FOIS depuis l'éditeur Apps Script (choisir cette fonction puis ▶ Exécuter) : installe le déclencheur du lundi. */
+function installerDeclencheurLoyers() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'loyersHebdomadaires').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('loyersHebdomadaires').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(6).inTimezone('Europe/Paris').create();
+  loyersHebdomadaires();
+  Logger.log('✓ Déclencheur installé : les loyers seront inscrits chaque lundi vers 6 h.');
+}
+
 // ---------- Paiements et trésor ----------
 function mouvement_(qui, sens, categorie, montant, libelle, semaine, ref) {
   return ecrire_('Tresor', { id: uid_('t'), date: aujourdhui_(), semaine: semaine || lundi_(aujourdhui_()), sens, categorie, montant: String(montant), libelle: texte_(libelle, 200), ref: ref || '', par: qui.nom, le: maintenant_() });
@@ -576,6 +588,19 @@ function annulerPaiement_(qui, a) {
   supprimer_('Paiements', [lire_('Paiements').find(x => x.id === p.id)._ligne]);
   if (p.type === 'salaire') lire_('Prets').filter(x => x.retenue_paiement === p.id).forEach(x => { x.retenue_paiement = ''; ecrire_('Prets', x); });   // la retenue redevient à prélever
   journal_(qui.nom, 'Paiement annulé', p.type + ' ' + p.montant + ' (semaine du ' + p.semaine + ')');
+  return donnees_(qui);
+}
+/** Ajuste le solde au montant réellement compté dans le coffre : l'écart est inscrit comme une écriture « Ajustement du coffre ». */
+function ajusterSolde_(qui, a) {
+  const reel = Math.round(Number(String(a.montant == null ? '' : a.montant).replace(',', '.')) * 100) / 100;
+  if (!isFinite(reel) || String(a.montant).trim() === '' || Math.abs(reel) > 1e9) throw new Error('Indiquez le montant compté dans le coffre.');
+  const solde = Math.round(lire_('Tresor').reduce((t, x) => t + (x.sens === 'sortie' ? -1 : 1) * (Number(x.montant) || 0), 0) * 100) / 100;
+  const ecart = Math.round((reel - solde) * 100) / 100;
+  if (!ecart) throw new Error('Le coffre correspond déjà au solde : rien à ajuster.');
+  const motif = texte_(a.motif, 150), fr = n => String(n).replace('.', ',');
+  mouvement_(qui, ecart > 0 ? 'entree' : 'sortie', 'Ajustement du coffre', Math.abs(ecart),
+    'Ajustement du coffre : ' + fr(solde) + ' → ' + fr(reel) + ' (écart ' + (ecart > 0 ? '+' : '') + fr(ecart) + ')' + (motif ? ' — ' + motif : ''), '', '');
+  journal_(qui.nom, 'Ajustement du coffre', solde + ' → ' + reel + (motif ? ' — ' + motif : ''));
   return donnees_(qui);
 }
 function ajouterMouvement_(qui, a) {
@@ -675,6 +700,32 @@ function declarer_(qui, a) {
   ecrire_('Declarations', o);
   journal_(qui.nom, 'Déclaration', e.nom + ' : ' + recettes + ' de recettes, taxe ' + taxe + ' (semaine du ' + semaine + ')');
   if (a.encaisser) payer_(qui, 'taxe', e.id, semaine, taxe, 'Taxe ' + e.nom + ' (' + taux + ' % de ' + recettes + ')');
+  return donnees_(qui);
+}
+/** Corrige une taxe déjà encaissée : recettes déclarées et/ou montant réellement payé (déclaration, paiement et trésor suivent). */
+function corrigerTaxe_(qui, a) {
+  const e = lire_('Etablissements').find(x => x.id === String(a.etablissement));
+  if (!e) throw new Error('Établissement introuvable.');
+  const semaine = semaine_(a.semaine);
+  const p = lire_('Paiements').find(x => x.type === 'taxe' && x.cible === e.id && x.semaine === semaine);
+  if (!p) throw new Error('Aucune taxe encaissée pour cette semaine.');
+  const d = lire_('Declarations').find(x => x.etablissement === e.id && x.semaine === semaine);
+  const recettes = montant_(a.recettes, 'Recettes');
+  const taux = d ? Number(d.taux) || 0 : Number(e.taux !== '' ? e.taux : reglages_().taux_defaut) || 0;
+  const taxe = Math.round(recettes * taux) / 100;
+  const paye = a.montant === '' || a.montant == null ? taxe : montant_(a.montant, 'Montant payé');
+  const motif = texte_(a.motif, 200);
+  const avant = p.montant;
+  const dd = d || { id: uid_('d'), etablissement: e.id, semaine };
+  Object.assign(dd, { recettes: String(recettes), taux: String(taux), taxe: String(taxe), par: qui.nom, le: maintenant_() });
+  ecrire_('Declarations', dd);
+  const lib = 'Taxe ' + e.nom + ' (' + taux + ' % de ' + recettes + ')' + (paye !== taxe ? ' — montant payé corrigé' : '');
+  Object.assign(p, { montant: String(paye), note: texte_('Corrigé par ' + qui.nom + ' le ' + maintenant_() + ' (avant : ' + avant + ')' + (motif ? ' — ' + motif : ''), 200) });
+  const t = lire_('Tresor').find(x => x.id === p.mouvement);
+  if (t) { Object.assign(t, { montant: String(paye), libelle: lib }); ecrire_('Tresor', t); }
+  else { const n = mouvement_(qui, 'entree', 'Taxes', paye, lib, semaine, p.id); p.mouvement = n.id; }
+  ecrire_('Paiements', p);
+  journal_(qui.nom, 'Taxe corrigée', e.nom + ' (semaine du ' + semaine + ') : ' + avant + ' → ' + paye + (motif ? ' — ' + motif : ''));
   return donnees_(qui);
 }
 function encaisserEtablissement_(qui, a) {
