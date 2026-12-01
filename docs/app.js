@@ -655,6 +655,12 @@
   // ---------- Maisons : loyers perçus + plan de la ville ----------
   const PLAN = { src: 'images/plan-faillaise.jpg', w: 1796, h: 1554 };   // vue aérienne de Faillaise
   const entLieu = id => id ? (S.d.entreprisesLieux || []).find(e => e.id === id) : null;
+  /** Ce qu'on affiche d'un lieu : si une entreprise y est installée, son propriétaire et son loyer font foi. */
+  const infoLieu = h => {
+    const e = entLieu(h.etab);
+    return e ? { louee: e.actif === '1', occupant: e.proprietaire, loyer: num(e.loyer), ent: e }
+      : { louee: h.actif === '1', occupant: h.occupant, loyer: num(h.loyer), ent: null };
+  };
   const zoneDe = h => { try { const z = JSON.parse(h.zone || ''); return z && (z.f === 'cercle' || z.f === 'rect') ? z : null; } catch (e) { return null; } };
   /** Forme SVG d'une zone (coordonnées en % ; le rayon d'un cercle est en % de la largeur). */
   function formeZone(z, attrs) {
@@ -664,19 +670,20 @@
   RENDUS.maisons = () => {
     const ed = niv('maisons') >= 2, edition = ed && !!S.f.mEdit, forme = S.f.mForme || 'rect', sel = S.f.mSel || '', cible = S.f.mCible || '';
     const toutes = (S.d.maisons || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
-    const louees = toutes.filter(h => h.actif === '1');
-    const idsLouees = {}; louees.forEach(h => { idsLouees[h.id] = true; });
-    const percu = (S.d.paiements || []).filter(p => p.type === 'loyer_maison' && idsLouees[p.cible]).reduce((t, p) => t + num(p.montant), 0);
+    const louees = toutes.filter(h => infoLieu(h).louee);
+    // loyers perçus : ceux du lieu, ou ceux de l'entreprise qui y est installée
+    const cibles = {}; louees.forEach(h => { if (h.etab) cibles['loyer_etab|' + h.etab] = true; else cibles['loyer_maison|' + h.id] = true; });
+    const percu = (S.d.paiements || []).filter(p => cibles[p.type + '|' + p.cible]).reduce((t, p) => t + num(p.montant), 0);
     const zones = toutes.map(h => {
       const z = zoneDe(h); if (!z) return '';
-      const cls = 'pz' + (h.actif === '1' ? ' louee' : ' vide') + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '');
-      return '<g data-zone="' + esc(h.id) + '">' + formeZone(z, 'class="' + cls + '" vector-effect="non-scaling-stroke"') + '<title>' + esc(h.nom + (h.occupant ? ' — ' + h.occupant : '')) + '</title></g>';
+      const cls = 'pz' + (infoLieu(h).louee ? ' louee' : ' vide') + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '');
+      return '<g data-zone="' + esc(h.id) + '">' + formeZone(z, 'class="' + cls + '" vector-effect="non-scaling-stroke"') + '<title>' + esc(h.nom + (infoLieu(h).occupant ? ' — ' + infoLieu(h).occupant : '')) + '</title></g>';
     }).join('');
     const liste = toutes.length ? toutes.map(h => {
-      const z = zoneDe(h);
+      const z = zoneDe(h), L = infoLieu(h);
       return '<li class="pl-item' + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '') + '" data-act="mSel" data-id="' + esc(h.id) + '">' +
-        '<div class="pl-nom"><span class="pl-point' + (h.actif === '1' ? ' louee' : '') + '"></span>' + esc(h.nom) + '</div>' +
-        '<small>' + (h.actif === '1' ? 'Louée' + (h.occupant ? ' · ' + esc(h.occupant) : '') + (num(h.loyer) ? ' · ' + esc(fmtS(h.loyer)) + '/sem.' : '') : 'Vide') + (z ? '' : ' · <i>pas sur le plan</i>') + '</small>' +
+        '<div class="pl-nom"><span class="pl-point' + (L.louee ? ' louee' : '') + '"></span>' + esc(h.nom) + '</div>' +
+        '<small>' + (L.louee ? 'Louée' + (L.occupant ? ' · ' + esc(L.occupant) : '') + (L.loyer ? ' · ' + esc(fmtS(L.loyer)) + '/sem.' : '') : (L.ent ? 'Entreprise fermée' : 'Vide')) + (z ? '' : ' · <i>pas sur le plan</i>') + '</small>' +
         (entLieu(h.etab) || h.plan === '1' ? '<small class="pl-ent">' + (entLieu(h.etab) ? '🏪 ' + esc(entLieu(h.etab).nom) : '') + (h.plan === '1' ? (entLieu(h.etab) ? ' · ' : '') + '🗺 plan' : '') + '</small>' : '') +
         (edition ? '<div class="pl-act"><button class="btn petit' + (h.id === cible ? ' or' : '') + '" data-act="mCible" data-id="' + esc(h.id) + '">' + (z ? 'Retracer' : 'Tracer') + '</button>' +
           (z ? '<button class="btn petit danger" data-act="mEffacer" data-id="' + esc(h.id) + '">Effacer</button>' : '') +
@@ -725,7 +732,7 @@
   const reperesDe = h => { try { const l = JSON.parse(h.reperes || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
   function voirLieu(id, edition) {
     const h = (S.d.maisons || []).find(x => x.id === id); if (!h) return;
-    const ed = niv('maisons') >= 2, e = entLieu(h.etab);
+    const ed = niv('maisons') >= 2, e = entLieu(h.etab), L = infoLieu(h);
     // édition des icônes : copie de travail, enregistrée d'un coup
     const R = { l: reperesDe(h).map(r => Object.assign({}, r)), type: 'tonneau', sel: '' };
     edition = !!(edition && ed && h.plan === '1');
@@ -748,7 +755,7 @@
           '<span class="pl-consigne">Cliquez sur le plan pour poser l\'icône, faites-la glisser pour la déplacer.</span></div>' : '') + liste;
     };
     const corps = () =>
-      '<div class="vl-infos">' + ligne('Statut', h.actif === '1' ? 'Louée' : 'Vide') + ligne('Occupant', h.occupant) + ligne('Loyer', num(h.loyer) ? fmtS(h.loyer) + ' / semaine' : '') + ligne('Adresse', h.adresse) + '</div>' +
+      '<div class="vl-infos">' + ligne('Statut', L.louee ? 'Louée' : (L.ent ? 'Entreprise fermée' : 'Vide')) + ligne(L.ent ? 'Propriétaire' : 'Occupant', L.occupant) + ligne('Loyer', L.loyer ? fmtS(L.loyer) + ' / semaine' + (L.ent ? ' (celui de l\'entreprise)' : '') : '') + ligne('Adresse', h.adresse) + '</div>' +
       (e ? '<div class="vl-ent"><div class="vl-ent-t">🏪 ' + esc(e.nom) + (e.actif === '1' ? '' : ' <small>(fermée)</small>') + '</div><small>' + esc([e.type, e.proprietaire ? 'propriétaire : ' + e.proprietaire : '', e.adresse].filter(Boolean).join(' · ')) + '</small>' +
         (niv('entreprises') ? '<div><button class="btn petit" data-vl="ent">Voir dans Entreprises</button></div>' : '') + '</div>'
         : '<div class="vl-ent vide-ent">Aucune entreprise rattachée' + (ed ? ' — choisissez-en une dans la fiche (✎).' : '.') + '</div>') +
@@ -836,12 +843,26 @@
     const h = id ? S.d.maisons.find(x => x.id === id) : null;
     fenetre({ titre: h ? h.nom : 'Nouvelle maison', html:
       '<div class="rang">' + entree('ho-nom', 'Nom', h && h.nom, 'maxlength="80" placeholder="Ex. : Maison du Pont"') + entree('ho-adresse', 'Adresse', h && h.adresse, 'maxlength="120"') + '</div>' +
+      choix('ho-etab', 'Entreprise installée ici', [['', '— Aucune —']].concat((S.d.entreprisesLieux || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr')).map(e => [e.id, e.nom + (e.type ? ' (' + e.type + ')' : '') + (e.actif === '1' ? '' : ' — fermée')])), h ? h.etab : '') + '<p class="aide" id="ho-info"></p>' +
       '<div class="rang">' + entree('ho-occ', 'Occupant', h && h.occupant, 'maxlength="60"') + entree('ho-loyer', 'Loyer hebdomadaire', h ? h.loyer : 0, 'type="number" min="0" step="1"') + entree('ho-depuis', 'Loyer prélevé à partir du', h ? h.depuis : semCour(), 'type="date"') + '</div>' +
-      choix('ho-etab', 'Entreprise installée ici', [['', '— Aucune —']].concat((S.d.entreprisesLieux || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr')).map(e => [e.id, e.nom + (e.type ? ' (' + e.type + ')' : '') + (e.actif === '1' ? '' : ' — fermée')])), h ? h.etab : '') +
       zone('ho-note', 'Note', h && h.note, 'maxlength="1000"') + caseC('ho-actif', 'Louée (décochez si la maison est vide ou retirée)', h ? h.actif === '1' : true),
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         maj(await api('enregistrerMaison', { id: h ? h.id : '', nom: val('ho-nom'), adresse: val('ho-adresse'), occupant: val('ho-occ'), loyer: val('ho-loyer'), depuis: val('ho-depuis'), note: val('ho-note'), actif: val('ho-actif'), etab: val('ho-etab') }));
-        toast('Maison enregistrée.'); } }] });
+        toast('Maison enregistrée.'); } }],
+      ouvert: () => {
+        // une entreprise choisie : on reprend son propriétaire et son loyer (non modifiables ici)
+        const sauve = { occ: val('ho-occ'), loyer: val('ho-loyer') };
+        const appliquer = () => {
+          const e = entLieu(val('ho-etab')), occ = $('ho-occ'), loy = $('ho-loyer'), act = $('ho-actif'), dep = $('ho-depuis');
+          if (e) { occ.value = e.proprietaire || ''; loy.value = num(e.loyer); } else { occ.value = sauve.occ; loy.value = sauve.loyer; }
+          [occ, loy, act, dep].forEach(x => { x.disabled = !!e; });
+          $('ho-info').innerHTML = e ? 'Propriétaire et loyer repris de l\'entreprise <b>' + esc(e.nom) + '</b> (à modifier dans l\'onglet Entreprises). Le loyer est prélevé une seule fois, au nom de l\'entreprise.' : '';
+        };
+        $('ho-etab').addEventListener('change', appliquer);
+        $('ho-occ').addEventListener('input', () => { if (!entLieu(val('ho-etab'))) sauve.occ = val('ho-occ'); });
+        $('ho-loyer').addEventListener('input', () => { if (!entLieu(val('ho-etab'))) sauve.loyer = val('ho-loyer'); });
+        appliquer();
+      } });
   }
   /** Choix des semaines à régler (passées en retard et à venir). */
   function choixSemaines(type, cible, debut, montant, suivantes) {
@@ -1696,7 +1717,7 @@
     let tx = 0, estimables = 0;
     es.forEach(e => { const ds = (S.d.declarations || []).filter(x => x.etablissement === e.id).sort((a, b) => b.semaine.localeCompare(a.semaine)).slice(0, 4); if (ds.length) { estimables++; tx += ds.reduce((t, x) => t + num(x.taxe), 0) / ds.length; } });
     if (tx) out.entrees.push(['Taxes (moyenne des 4 dernières déclarations, ' + estimables + ' établissements)', Math.round(tx)]);
-    const loyM = (S.d.maisons || []).filter(h => h.actif === '1').reduce((t, h) => t + num(h.loyer), 0); if (loyM) out.entrees.push(['Loyers des maisons', loyM]);
+    const loyM = (S.d.maisons || []).filter(h => h.actif === '1' && !h.etab).reduce((t, h) => t + num(h.loyer), 0); if (loyM) out.entrees.push(['Loyers des maisons', loyM]);
     const cit = (S.d.citoyens || []).filter(c => c.actif === '1').reduce((t, c) => t + montantCit(c), 0); if (cit) out.entrees.push(['Citoyenneté', cit]);
     return out;
   }

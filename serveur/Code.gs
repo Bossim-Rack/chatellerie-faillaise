@@ -408,12 +408,14 @@ function donnees_(c) {
   if (voit('maisons')) {   // entreprises qu'on peut rattacher à un lieu du plan (même sans accès à la page Entreprises)
     const cits = {}; lire_('Citoyens').forEach(x => { cits[x.id] = x.nom; });
     d.entreprisesLieux = lire_('Etablissements').filter(e => e.categorie === 'entreprise')
-      .map(e => ({ id: e.id, nom: e.nom, type: e.type, proprietaire: cits[e.proprietaire_id] || e.proprietaire || '', adresse: e.adresse, actif: e.actif }));
+      .map(e => ({ id: e.id, nom: e.nom, type: e.type, proprietaire: cits[e.proprietaire_id] || e.proprietaire || '', adresse: e.adresse, actif: e.actif, loyer: e.loyer, depuis: e.depuis }));
   }
   if (voit('citoyennete') || bil) d.citoyens = lire_('Citoyens').map(sans_);
   else if (voit('entreprises') || voit('thaneries')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
   const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil };
-  d.paiements = lire_('Paiements').filter(p => typesVus[p.type] || (p.type === 'salaire' && p.cible === c.id)).map(sans_);
+  // loyers des entreprises installées sur un lieu du plan : visibles depuis la page Maisons (carte « Loyers perçus »)
+  const entsLieux = {}; if (voit('maisons')) lire_('Maisons').forEach(h => { if (h.etab) entsLieux[h.etab] = true; });
+  d.paiements = lire_('Paiements').filter(p => typesVus[p.type] || (p.type === 'salaire' && p.cible === c.id) || (p.type === 'loyer_etab' && entsLieux[p.cible])).map(sans_);
   if (voit('tresor') || voit('bilan')) d.tresor = lire_('Tresor').map(sans_);
   donneesPlus_(c, d, voit);
   return d;
@@ -558,7 +560,8 @@ function loyersAuto_() {
       deja[cle] = true; n++;
     }
   };
-  lire_('Maisons').forEach(h => prelever('loyer_maison', h, 'Loyer ' + h.nom + (h.occupant ? ' (' + h.occupant + ')' : '')));
+  // un lieu occupé par une entreprise : c'est le loyer de l'entreprise qui est prélevé (pas de double loyer)
+  lire_('Maisons').forEach(h => { if (!h.etab) prelever('loyer_maison', h, 'Loyer ' + h.nom + (h.occupant ? ' (' + h.occupant + ')' : '')); });
   lire_('Etablissements').forEach(e => prelever('loyer_etab', e, 'Loyer ' + e.nom));
   if (n) journal_('Automatique', 'Loyers', n + ' loyer(s) inscrit(s) au trésor');
 }
@@ -828,7 +831,8 @@ function enregistrerMaison_(qui, a) {
   const o = ex || { id: uid_('h') };
   const etab = String(a.etab || '');
   if (etab && !lire_('Etablissements').some(e => e.id === etab && e.categorie === 'entreprise')) throw new Error('Entreprise introuvable.');
-  Object.assign(o, { nom, adresse: texte_(a.adresse, 120), occupant: texte_(a.occupant, 60), loyer: montant_(a.loyer || 0, 'Loyer'), depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), etab,
+  // entreprise rattachée : propriétaire et loyer sont ceux de l'entreprise (le lieu n'a pas de loyer propre)
+  Object.assign(o, { nom, adresse: texte_(a.adresse, 120), occupant: etab ? '' : texte_(a.occupant, 60), loyer: etab ? 0 : montant_(a.loyer || 0, 'Loyer'), depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), etab,
     actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Maisons', o);
   journal_(qui.nom, ex ? 'Maison modifiée' : 'Maison ajoutée', nom);

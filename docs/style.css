@@ -811,3 +811,6 @@ button.fe-ent small { color: var(--doux); font-size: .78rem; margin-left: 4px; }
 .vl-reps li b { font-weight: 600; } .vl-reps li small { color: var(--doux); margin-left: auto; }
 .vl-reps-i { font-size: 18px; }
 .vl-reps input.mini { flex: 1; min-width: 140px; }
+
+/* champs repris d'une autre fiche (non modifiables ici) */
+.boite input:disabled, .boite select:disabled { opacity: .55; cursor: not-allowed; }
