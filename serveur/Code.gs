@@ -24,7 +24,8 @@ const TABLES = {
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries'],
-  Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone'],
+  Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes'],
+  Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
@@ -97,6 +98,9 @@ const ACTIONS = {
   corrigerTaxe: [(a) => pageEtab_(a), 2, (c, a) => corrigerTaxe_(c, a)],
   enregistrerMaison: ['maisons', 2, (c, a) => enregistrerMaison_(c, a)],
   zoneMaison: ['maisons', 2, (c, a) => zoneMaison_(c, a)],
+  planMaison: ['maisons', 2, (c, a) => planMaison_(c, a)],
+  lirePlan: ['maisons', 1, (c, a) => lirePlan_(a)],
+  reperesPlan: ['maisons', 2, (c, a) => reperesPlan_(c, a)],
   enregistrerCitoyen: ['citoyennete', 2, (c, a) => enregistrerCitoyen_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
@@ -401,6 +405,11 @@ function donnees_(c) {
   if (voit('entreprises') || voit('thaneries') || bil) d.etablissements = lire_('Etablissements').filter(e => bil || voit(e.categorie === 'thanerie' ? 'thaneries' : 'entreprises')).map(sans_);
   if (voit('entreprises') || voit('thaneries') || bil) d.declarations = lire_('Declarations').map(sans_);
   if (voit('maisons') || bil) d.maisons = lire_('Maisons').map(sans_);
+  if (voit('maisons')) {   // entreprises qu'on peut rattacher à un lieu du plan (même sans accès à la page Entreprises)
+    const cits = {}; lire_('Citoyens').forEach(x => { cits[x.id] = x.nom; });
+    d.entreprisesLieux = lire_('Etablissements').filter(e => e.categorie === 'entreprise')
+      .map(e => ({ id: e.id, nom: e.nom, type: e.type, proprietaire: cits[e.proprietaire_id] || e.proprietaire || '', adresse: e.adresse, actif: e.actif }));
+  }
   if (voit('citoyennete') || bil) d.citoyens = lire_('Citoyens').map(sans_);
   else if (voit('entreprises') || voit('thaneries')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
   const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil };
@@ -817,7 +826,9 @@ function enregistrerMaison_(qui, a) {
   const nom = texte_(a.nom, 80);
   if (!nom) throw new Error('Donnez un nom à la maison.');
   const o = ex || { id: uid_('h') };
-  Object.assign(o, { nom, adresse: texte_(a.adresse, 120), occupant: texte_(a.occupant, 60), loyer: montant_(a.loyer || 0, 'Loyer'), depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement),
+  const etab = String(a.etab || '');
+  if (etab && !lire_('Etablissements').some(e => e.id === etab && e.categorie === 'entreprise')) throw new Error('Entreprise introuvable.');
+  Object.assign(o, { nom, adresse: texte_(a.adresse, 120), occupant: texte_(a.occupant, 60), loyer: montant_(a.loyer || 0, 'Loyer'), depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), etab,
     actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Maisons', o);
   journal_(qui.nom, ex ? 'Maison modifiée' : 'Maison ajoutée', nom);
@@ -846,6 +857,50 @@ function zoneMaison_(qui, a) {
   ecrire_('Maisons', h);
   journal_(qui.nom, zone ? 'Zone tracée sur le plan' : 'Zone effacée du plan', h.nom);
   return donnees_(qui);
+}
+
+/** Plan d'une boutique : une image (data:image/…;base64), rangée en morceaux dans la feuille « Plans ». image vide = suppression. */
+const MORCEAU_PLAN_ = 45000;
+function planMaison_(qui, a) {
+  const h = lire_('Maisons').find(x => x.id === String(a.id));
+  if (!h) throw new Error('Lieu introuvable.');
+  const img = String(a.image || '');
+  if (img && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) throw new Error('Image illisible : choisissez un fichier JPG, PNG ou WebP.');
+  if (img.length > 3000000) throw new Error('Image trop lourde (2 Mo maximum).');
+  const anciens = lire_('Plans').filter(p => p.maison === h.id).map(p => p._ligne);
+  if (anciens.length) supprimer_('Plans', anciens);
+  const lignes = [];
+  for (let i = 0; i * MORCEAU_PLAN_ < img.length; i++) lignes.push([uid_('pl'), h.id, String(i), img.slice(i * MORCEAU_PLAN_, (i + 1) * MORCEAU_PLAN_)]);
+  if (lignes.length) {
+    const sh = classeur_().getSheetByName('Plans');
+    sh.getRange(sh.getLastRow() + 1, 1, lignes.length, TABLES.Plans.length).setNumberFormat('@').setValues(lignes);
+    if (MEMO_.t) delete MEMO_.t.Plans;
+  }
+  Object.assign(h, { plan: img ? '1' : '', modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Maisons', h);
+  journal_(qui.nom, img ? 'Plan de boutique ajouté' : 'Plan de boutique supprimé', h.nom);
+  return donnees_(qui);
+}
+/** Icônes posées sur le plan d'une boutique : tonneaux et portes, avec un nom et qui en a les clés (positions en % de l'image). */
+const TYPES_REPERE_ = ['tonneau', 'porte'];
+function reperesPlan_(qui, a) {
+  const h = lire_('Maisons').find(x => x.id === String(a.id));
+  if (!h) throw new Error('Lieu introuvable.');
+  const l = Array.isArray(a.reperes) ? a.reperes : [];
+  if (l.length > 300) throw new Error('Trop d\'icônes sur ce plan (300 maximum).');
+  const pos = v => { const n = Math.round(Number(v) * 100) / 100; if (!(n >= 0 && n <= 100)) throw new Error('Icône hors du plan.'); return n; };
+  const propres = l.map(r => {
+    if (TYPES_REPERE_.indexOf(r && r.t) < 0) throw new Error('Type d\'icône inconnu.');
+    return { id: texte_(r.id, 20) || uid_('r'), t: r.t, x: pos(r.x), y: pos(r.y), nom: texte_(r.nom, 60), cles: texte_(r.cles, 80) };
+  });
+  Object.assign(h, { reperes: propres.length ? JSON.stringify(propres) : '', modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Maisons', h);
+  journal_(qui.nom, 'Plan de boutique modifié', h.nom + ' (' + propres.length + ' icône' + (propres.length > 1 ? 's' : '') + ')');
+  return donnees_(qui);
+}
+function lirePlan_(a) {
+  const parts = lire_('Plans').filter(p => p.maison === String(a.id)).sort((x, y) => Number(x.partie) - Number(y.partie));
+  return { id: String(a.id), image: parts.map(p => p.donnees).join('') };
 }
 
 // ---------- Citoyenneté ----------

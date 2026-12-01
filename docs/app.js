@@ -654,6 +654,7 @@
 
   // ---------- Maisons : loyers perçus + plan de la ville ----------
   const PLAN = { src: 'images/plan-faillaise.jpg', w: 1796, h: 1554 };   // vue aérienne de Faillaise
+  const entLieu = id => id ? (S.d.entreprisesLieux || []).find(e => e.id === id) : null;
   const zoneDe = h => { try { const z = JSON.parse(h.zone || ''); return z && (z.f === 'cercle' || z.f === 'rect') ? z : null; } catch (e) { return null; } };
   /** Forme SVG d'une zone (coordonnées en % ; le rayon d'un cercle est en % de la largeur). */
   function formeZone(z, attrs) {
@@ -676,6 +677,7 @@
       return '<li class="pl-item' + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '') + '" data-act="mSel" data-id="' + esc(h.id) + '">' +
         '<div class="pl-nom"><span class="pl-point' + (h.actif === '1' ? ' louee' : '') + '"></span>' + esc(h.nom) + '</div>' +
         '<small>' + (h.actif === '1' ? 'Louée' + (h.occupant ? ' · ' + esc(h.occupant) : '') + (num(h.loyer) ? ' · ' + esc(fmtS(h.loyer)) + '/sem.' : '') : 'Vide') + (z ? '' : ' · <i>pas sur le plan</i>') + '</small>' +
+        (entLieu(h.etab) || h.plan === '1' ? '<small class="pl-ent">' + (entLieu(h.etab) ? '🏪 ' + esc(entLieu(h.etab).nom) : '') + (h.plan === '1' ? (entLieu(h.etab) ? ' · ' : '') + '🗺 plan' : '') + '</small>' : '') +
         (edition ? '<div class="pl-act"><button class="btn petit' + (h.id === cible ? ' or' : '') + '" data-act="mCible" data-id="' + esc(h.id) + '">' + (z ? 'Retracer' : 'Tracer') + '</button>' +
           (z ? '<button class="btn petit danger" data-act="mEffacer" data-id="' + esc(h.id) + '">Effacer</button>' : '') +
           '<button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '" title="Fiche">✎</button></div>' : '') +
@@ -695,7 +697,7 @@
         '<div class="pl-cote"><h3>Bâtiments</h3><ul class="pl-liste">' + liste + '</ul></div>' +
       '</div>' + outils;
     // survol liste ↔ plan
-    $('page').querySelectorAll('[data-zone]').forEach(g => g.addEventListener('click', () => { if (!edition || !cible) { S.f.mSel = S.f.mSel === g.dataset.zone ? '' : g.dataset.zone; dessiner(); const li = $('page').querySelector('.pl-item.sel'); if (li) li.scrollIntoView({ block: 'nearest' }); } }));
+    $('page').querySelectorAll('[data-zone]').forEach(g => g.addEventListener('click', () => { if (!edition || !cible) { S.f.mSel = g.dataset.zone; dessiner(); const li = $('page').querySelector('.pl-item.sel'); if (li) li.scrollIntoView({ block: 'nearest' }); voirLieu(g.dataset.zone); } }));
     if (edition && cible) tracerZone(cible, forme);
   };
   /** Dessin d'une zone à la souris (ou au doigt) sur le plan, puis enregistrement. */
@@ -715,14 +717,130 @@
       try { maj(await api('zoneMaison', { id, zone: z })); S.f.mCible = ''; S.f.mSel = id; dessiner(); toast('Zone enregistrée.'); } catch (e) { ap.innerHTML = ''; toast(msg(e), true); }
     });
   }
+  /** Fiche d'un lieu du plan : occupant, entreprise rattachée et plan de la boutique. */
+  S.plans = S.plans || {};
+  /** Noms proposés pour « qui a les clés » : membres de la garde, citoyens, occupants. */
+  const nomsConnus = () => [...new Set([].concat((S.d.membres || []).map(m => m.nom), (S.d.citoyens || []).map(c => c.nom), (S.d.maisons || []).map(h => h.occupant)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const ICONES_PLAN = { tonneau: ['🛢️', 'Tonneau'], porte: ['🚪', 'Porte'] };
+  const reperesDe = h => { try { const l = JSON.parse(h.reperes || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+  function voirLieu(id, edition) {
+    const h = (S.d.maisons || []).find(x => x.id === id); if (!h) return;
+    const ed = niv('maisons') >= 2, e = entLieu(h.etab);
+    // édition des icônes : copie de travail, enregistrée d'un coup
+    const R = { l: reperesDe(h).map(r => Object.assign({}, r)), type: 'tonneau', sel: '' };
+    edition = !!(edition && ed && h.plan === '1');
+    const ligne = (t, v) => v ? '<div class="vl-l"><span>' + esc(t) + '</span><b>' + esc(v) + '</b></div>' : '';
+    const zonePlan = () => {
+      if (h.plan !== '1') return '<div class="vl-vide">Pas encore de plan pour ce lieu.' + (ed ? '<br>Ajoutez une image (JPG, PNG ou WebP) : capture du plan de la boutique, croquis…' : '') + '</div>';
+      const img = S.plans[id];
+      if (!img) return '<div class="vl-vide">Chargement du plan…</div>';
+      const icones = R.l.map(r => '<button type="button" class="vl-ico' + (r.id === R.sel ? ' sel' : '') + '" data-rep="' + esc(r.id) + '" style="left:' + r.x + '%;top:' + r.y + '%" title="' + esc(ICONES_PLAN[r.t][1] + (r.nom ? ' : ' + r.nom : '') + (r.cles ? ' — clés : ' + r.cles : '')) + '">' +
+        '<span class="vl-ico-i">' + ICONES_PLAN[r.t][0] + '</span>' + (r.nom ? '<span class="vl-ico-n">' + esc(r.nom) + '</span>' : '') + '</button>').join('');
+      const liste = R.l.length ? '<ul class="vl-reps">' + R.l.map(r => '<li class="' + (r.id === R.sel ? 'sel' : '') + '" data-rep="' + esc(r.id) + '"><span class="vl-reps-i">' + ICONES_PLAN[r.t][0] + '</span>' +
+        (edition
+          ? '<input class="mini" data-champ="nom" data-r="' + esc(r.id) + '" value="' + esc(r.nom) + '" placeholder="' + ICONES_PLAN[r.t][1] + ' : nom" maxlength="60">' +
+            '<input class="mini" data-champ="cles" data-r="' + esc(r.id) + '" value="' + esc(r.cles) + '" placeholder="Qui a les clés ?" maxlength="80" list="vl-noms">' +
+            '<button type="button" class="btn petit danger" data-vl="retirerRep" data-r="' + esc(r.id) + '" title="Retirer">✕</button>'
+          : '<b>' + esc(r.nom || ICONES_PLAN[r.t][1]) + '</b><small>' + (r.cles ? '🔑 ' + esc(r.cles) : 'clés : non renseigné') + '</small>') + '</li>').join('') + '</ul>'
+        : (edition ? '' : '<p class="aide">Aucune icône sur ce plan.</p>');
+      return '<div class="vl-cadre' + (edition ? ' edition' : '') + '"><img class="vl-img" src="' + img + '" alt="Plan de ' + esc(h.nom) + '"' + (edition ? '' : ' title="Cliquer pour l\'ouvrir en grand"') + ' draggable="false">' + icones + '</div>' +
+        (edition ? '<div class="vl-outils"><span>Icône à poser :</span>' + Object.keys(ICONES_PLAN).map(t => '<button type="button" class="btn petit' + (R.type === t ? ' or' : '') + '" data-vl="type" data-t="' + t + '">' + ICONES_PLAN[t][0] + ' ' + ICONES_PLAN[t][1] + '</button>').join('') +
+          '<span class="pl-consigne">Cliquez sur le plan pour poser l\'icône, faites-la glisser pour la déplacer.</span></div>' : '') + liste;
+    };
+    const corps = () =>
+      '<div class="vl-infos">' + ligne('Statut', h.actif === '1' ? 'Louée' : 'Vide') + ligne('Occupant', h.occupant) + ligne('Loyer', num(h.loyer) ? fmtS(h.loyer) + ' / semaine' : '') + ligne('Adresse', h.adresse) + '</div>' +
+      (e ? '<div class="vl-ent"><div class="vl-ent-t">🏪 ' + esc(e.nom) + (e.actif === '1' ? '' : ' <small>(fermée)</small>') + '</div><small>' + esc([e.type, e.proprietaire ? 'propriétaire : ' + e.proprietaire : '', e.adresse].filter(Boolean).join(' · ')) + '</small>' +
+        (niv('entreprises') ? '<div><button class="btn petit" data-vl="ent">Voir dans Entreprises</button></div>' : '') + '</div>'
+        : '<div class="vl-ent vide-ent">Aucune entreprise rattachée' + (ed ? ' — choisissez-en une dans la fiche (✎).' : '.') + '</div>') +
+      (h.note ? '<p class="aide">' + esc(h.note) + '</p>' : '') +
+      '<h3 class="vl-h">Plan de la boutique</h3><div id="vl-plan">' + zonePlan() + '</div>' +
+      (edition ? '<datalist id="vl-noms">' + nomsConnus().map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
+          '<div class="vl-act"><button class="btn or" data-vl="enregRep">Enregistrer le plan</button><button class="btn" data-vl="annulerRep">Annuler</button></div>'
+        : ed ? '<div class="vl-act">' + (h.plan === '1' ? '<button class="btn or" data-vl="editer">🖊 Modifier le plan</button>' : '') +
+          '<label class="btn"><input type="file" id="vl-fichier" accept="image/jpeg,image/png,image/webp" hidden>' + (h.plan === '1' ? 'Remplacer l\'image' : '+ Ajouter un plan') + '</label>' +
+          (h.plan === '1' ? '<button class="btn danger" data-vl="suppr">Supprimer le plan</button>' : '') + '<button class="btn" data-vl="fiche">✎ Fiche du lieu</button></div>' : '');
+    fenetre({ titre: h.nom, large: true, html: corps(), boutons: [{ t: 'Fermer' }], ouvert: () => {
+      const brancher = () => {
+        const f = $('vl-fichier');
+        if (f) f.onchange = async () => {
+          const fic = f.files && f.files[0]; if (!fic) return;
+          try {
+            $('vl-plan').innerHTML = '<div class="vl-vide">Envoi du plan…</div>';
+            const img = await imageReduite(fic, 1800);
+            maj(await api('planMaison', { id, image: img }));
+            S.plans[id] = img; toast('Plan enregistré.'); voirLieu(id);
+          } catch (err) { toast(msg(err), true); voirLieu(id); }
+        };
+        const im = $('mg-corps').querySelector('.vl-img');
+        if (im && !edition) im.onclick = () => { fetch(im.src).then(r => r.blob()).then(b => window.open(URL.createObjectURL(b), '_blank')); };
+        const cadre = $('mg-corps').querySelector('.vl-cadre');
+        if (cadre && edition) {
+          const posDe = ev => { const r = im.getBoundingClientRect(); return { x: Math.round(Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100)) * 100) / 100, y: Math.round(Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100)) * 100) / 100 }; };
+          let glisse = null, bouge = false;
+          cadre.onpointerdown = ev => {
+            const ic = ev.target.closest('.vl-ico');
+            if (ic) { ev.preventDefault(); glisse = R.l.find(r => r.id === ic.dataset.rep); bouge = false; cadre.setPointerCapture(ev.pointerId); return; }
+            if (ev.target !== im) return;
+            ev.preventDefault();   // garde le focus sur le champ « nom » qu'on va ouvrir
+            const p = posDe(ev), r = { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: R.type, x: p.x, y: p.y, nom: '', cles: '' };
+            R.l.push(r); R.sel = r.id; redessinerPlan();
+            setTimeout(() => { const champ = $('mg-corps').querySelector('[data-champ="nom"][data-r="' + r.id + '"]'); if (champ) { champ.focus(); champ.scrollIntoView({ block: 'nearest' }); } }, 0);
+          };
+          cadre.onpointermove = ev => { if (!glisse) return; const p = posDe(ev); glisse.x = p.x; glisse.y = p.y; bouge = true; const el = cadre.querySelector('[data-rep="' + glisse.id + '"]'); if (el) { el.style.left = p.x + '%'; el.style.top = p.y + '%'; } };
+          cadre.onpointerup = () => { if (glisse) { R.sel = glisse.id; glisse = null; redessinerPlan(); } };
+        }
+        $('mg-corps').querySelectorAll('[data-champ]').forEach(i => { i.oninput = () => { const r = R.l.find(x => x.id === i.dataset.r); if (r) r[i.dataset.champ] = i.value; const ic = cadre && cadre.querySelector('.vl-ico[data-rep="' + i.dataset.r + '"] .vl-ico-n'); if (ic && i.dataset.champ === 'nom') ic.textContent = i.value; }; });
+        if (!edition) $('mg-corps').querySelectorAll('.vl-ico, .vl-reps li').forEach(el => { el.onclick = ev => { ev.stopPropagation(); R.sel = R.sel === el.dataset.rep ? '' : el.dataset.rep; redessinerPlan(); }; });
+      };
+      const redessinerPlan = () => { if ($('vl-plan')) { $('vl-plan').innerHTML = zonePlan(); brancher(); } };
+      $('mg-corps').onclick = async ev => {
+        const b = ev.target.closest('[data-vl]'); if (!b) return;
+        try {
+          if (b.dataset.vl === 'fiche') { ouvrirMaison(id); }
+          else if (b.dataset.vl === 'editer') { voirLieu(id, true); }
+          else if (b.dataset.vl === 'annulerRep') { voirLieu(id); }
+          else if (b.dataset.vl === 'type') { R.type = b.dataset.t; redessinerPlan(); }
+          else if (b.dataset.vl === 'retirerRep') { R.l = R.l.filter(r => r.id !== b.dataset.r); redessinerPlan(); }
+          else if (b.dataset.vl === 'enregRep') { maj(await api('reperesPlan', { id, reperes: R.l })); toast('Plan de la boutique enregistré.'); voirLieu(id); }
+          else if (b.dataset.vl === 'ent') { fermer(); S.page = 'entreprises'; ecrireLocal('chat-page', S.page); S.f.entreprises = e.nom; dessiner(); window.scrollTo(0, 0); }
+          else if (b.dataset.vl === 'suppr' && confirm('Supprimer le plan de « ' + h.nom + ' » ?')) { maj(await api('planMaison', { id, image: '' })); delete S.plans[id]; toast('Plan supprimé.'); voirLieu(id); }
+        } catch (err) { toast(msg(err), true); }
+      };
+      brancher();
+      if (h.plan === '1' && !S.plans[id]) api('lirePlan', { id }).then(r => { S.plans[id] = r.image; if (MG && $('vl-plan')) redessinerPlan(); }).catch(err => { if ($('vl-plan')) $('vl-plan').innerHTML = '<div class="vl-vide">' + esc(msg(err)) + '</div>'; });
+    } });
+  }
+  /** Lit une image, la réduit (côté le plus long ≤ max px) et la renvoie en JPEG (data URL), pour rester léger dans la base. */
+  function imageReduite(fichier, max) {
+    return new Promise((ok, ko) => {
+      if (!/^image\/(jpeg|png|webp)$/.test(fichier.type)) { ko(new Error('Choisissez une image JPG, PNG ou WebP.')); return; }
+      const lec = new FileReader();
+      lec.onerror = () => ko(new Error('Lecture du fichier impossible.'));
+      lec.onload = () => {
+        const im = new Image();
+        im.onerror = () => ko(new Error('Image illisible.'));
+        im.onload = () => {
+          const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas');
+          c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+          const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+          let q = 0.85, out = c.toDataURL('image/jpeg', q);
+          while (out.length > 2800000 && q > 0.4) { q -= 0.15; out = c.toDataURL('image/jpeg', q); }
+          ok(out);
+        };
+        im.src = lec.result;
+      };
+      lec.readAsDataURL(fichier);
+    });
+  }
   function ouvrirMaison(id) {
     const h = id ? S.d.maisons.find(x => x.id === id) : null;
     fenetre({ titre: h ? h.nom : 'Nouvelle maison', html:
       '<div class="rang">' + entree('ho-nom', 'Nom', h && h.nom, 'maxlength="80" placeholder="Ex. : Maison du Pont"') + entree('ho-adresse', 'Adresse', h && h.adresse, 'maxlength="120"') + '</div>' +
       '<div class="rang">' + entree('ho-occ', 'Occupant', h && h.occupant, 'maxlength="60"') + entree('ho-loyer', 'Loyer hebdomadaire', h ? h.loyer : 0, 'type="number" min="0" step="1"') + entree('ho-depuis', 'Loyer prélevé à partir du', h ? h.depuis : semCour(), 'type="date"') + '</div>' +
+      choix('ho-etab', 'Entreprise installée ici', [['', '— Aucune —']].concat((S.d.entreprisesLieux || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr')).map(e => [e.id, e.nom + (e.type ? ' (' + e.type + ')' : '') + (e.actif === '1' ? '' : ' — fermée')])), h ? h.etab : '') +
       zone('ho-note', 'Note', h && h.note, 'maxlength="1000"') + caseC('ho-actif', 'Louée (décochez si la maison est vide ou retirée)', h ? h.actif === '1' : true),
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        maj(await api('enregistrerMaison', { id: h ? h.id : '', nom: val('ho-nom'), adresse: val('ho-adresse'), occupant: val('ho-occ'), loyer: val('ho-loyer'), depuis: val('ho-depuis'), note: val('ho-note'), actif: val('ho-actif') }));
+        maj(await api('enregistrerMaison', { id: h ? h.id : '', nom: val('ho-nom'), adresse: val('ho-adresse'), occupant: val('ho-occ'), loyer: val('ho-loyer'), depuis: val('ho-depuis'), note: val('ho-note'), actif: val('ho-actif'), etab: val('ho-etab') }));
         toast('Maison enregistrée.'); } }] });
   }
   /** Choix des semaines à régler (passées en retard et à venir). */
@@ -1677,7 +1795,7 @@
       else if (a === 'entThan') { if (b.dataset.e) apercuEntThan(id, b.dataset.e); else ouvrirEntThan(id, ''); }
       else if (a === 'retardsEtab') ouvrirRetardsEtab(id);
       else if (a === 'maison') ouvrirMaison(id);
-      else if (a === 'mSel') { if (!(S.f.mEdit && S.f.mCible)) { S.f.mSel = S.f.mSel === id ? '' : id; dessiner(); } }
+      else if (a === 'mSel') { if (!(S.f.mEdit && S.f.mCible)) { S.f.mSel = id; dessiner(); voirLieu(id); } }
       else if (a === 'mEdit') { S.f.mEdit = !S.f.mEdit; S.f.mCible = ''; dessiner(); }
       else if (a === 'mForme') { S.f.mForme = b.dataset.v; dessiner(); }
       else if (a === 'mCible') { S.f.mCible = S.f.mCible === id ? '' : id; S.f.mSel = id; dessiner(); }
