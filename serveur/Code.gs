@@ -24,7 +24,7 @@ const TABLES = {
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries'],
-  Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le'],
+  Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone'],
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
@@ -96,6 +96,7 @@ const ACTIONS = {
   encaisserEtablissement: [(a) => pageEtab_(a), 2, (c, a) => encaisserEtablissement_(c, a)],
   corrigerTaxe: [(a) => pageEtab_(a), 2, (c, a) => corrigerTaxe_(c, a)],
   enregistrerMaison: ['maisons', 2, (c, a) => enregistrerMaison_(c, a)],
+  zoneMaison: ['maisons', 2, (c, a) => zoneMaison_(c, a)],
   enregistrerCitoyen: ['citoyennete', 2, (c, a) => enregistrerCitoyen_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
@@ -820,6 +821,30 @@ function enregistrerMaison_(qui, a) {
     actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Maisons', o);
   journal_(qui.nom, ex ? 'Maison modifiée' : 'Maison ajoutée', nom);
+  return donnees_(qui);
+}
+
+/**
+ * Zone d'un bâtiment sur le plan de la ville (en % de l'image) :
+ *   { f: 'cercle', x, y, r }  centre (x, y), rayon r en % de la largeur
+ *   { f: 'rect', x, y, w, h } coin haut gauche, largeur, hauteur
+ * zone vide = on efface la zone.
+ */
+function zoneMaison_(qui, a) {
+  const h = lire_('Maisons').find(x => x.id === String(a.id));
+  if (!h) throw new Error('Bâtiment introuvable.');
+  const z = a.zone, p = v => { const n = Math.round(Number(v) * 100) / 100; if (!(n >= -5 && n <= 105)) throw new Error('Zone hors du plan.'); return n; };
+  let zone = '';
+  if (z && z.f === 'cercle') {
+    const r = p(z.r); if (!(r >= 0.3)) throw new Error('Zone trop petite.');
+    zone = JSON.stringify({ f: 'cercle', x: p(z.x), y: p(z.y), r });
+  } else if (z && z.f === 'rect') {
+    const w = p(z.w), hh = p(z.h); if (!(w >= 0.3 && hh >= 0.3)) throw new Error('Zone trop petite.');
+    zone = JSON.stringify({ f: 'rect', x: p(z.x), y: p(z.y), w, h: hh });
+  } else if (z) throw new Error('Forme de zone inconnue.');
+  Object.assign(h, { zone, modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Maisons', h);
+  journal_(qui.nom, zone ? 'Zone tracée sur le plan' : 'Zone effacée du plan', h.nom);
   return donnees_(qui);
 }
 

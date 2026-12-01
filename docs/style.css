@@ -750,3 +750,34 @@ button.fe-ent small { color: var(--doux); font-size: .78rem; margin-left: 4px; }
 .ap-pers { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 5px 0; border-bottom: 1px solid var(--trait); }
 .ap-pers:last-child { border-bottom: 0; }
 .ap-pers small { width: 100%; color: var(--doux); font-size: .82rem; }
+
+/* ---------- Maisons : plan de la ville ---------- */
+.pl-grille { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; align-items: start; }
+@media (max-width: 900px) { .pl-grille { grid-template-columns: 1fr; } }
+.pl-carte { position: relative; border: 1px solid var(--trait); border-radius: var(--rayon); overflow: hidden; background: #0d0a07; line-height: 0; user-select: none; }
+.pl-carte img { width: 100%; height: auto; display: block; }
+.pl-carte svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pl-carte.edition { outline: 2px dashed var(--or-fonce); outline-offset: -2px; }
+.pl-carte.trace svg { cursor: crosshair; touch-action: none; }
+.pz { fill: rgba(63, 155, 90, .22); stroke: #8fd18f; stroke-width: 2; cursor: pointer; transition: fill .15s; }
+.pz.vide { fill: rgba(169, 154, 125, .18); stroke: #cbbd9e; stroke-dasharray: 5 4; }
+.pz:hover { fill: rgba(212, 167, 58, .28); }
+.pz.sel { fill: rgba(212, 167, 58, .35); stroke: var(--or); stroke-width: 3; }
+.pz.cible { stroke: #fff; stroke-dasharray: 3 3; }
+.pz.apercu { fill: rgba(212, 167, 58, .25); stroke: var(--or); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.pl-cote { background: var(--panneau); border: 1px solid var(--trait); border-radius: var(--rayon); padding: 12px; max-height: 78vh; display: flex; flex-direction: column; }
+.pl-cote h3 { margin: 0 0 8px; }
+.pl-liste { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.pl-item { padding: 7px 8px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; }
+.pl-item:hover { background: rgba(212, 167, 58, .07); }
+.pl-item.sel { border-color: var(--or-fonce); background: rgba(212, 167, 58, .12); }
+.pl-item.cible { border-color: var(--or); }
+.pl-item small { color: var(--doux); display: block; margin-top: 2px; }
+.pl-nom { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+.pl-point { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--doux); }
+.pl-point.louee { background: var(--vert); }
+.pl-chiffres { grid-template-columns: minmax(220px, 340px); }
+.pl-outils > span:first-child { font-size: .9rem; color: var(--doux); }
+.pl-act { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+.pl-outils { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding: 10px 12px; background: var(--panneau); border: 1px solid var(--trait); border-radius: var(--rayon); }
+.pl-outils .pl-consigne { color: var(--doux); font-size: .88rem; flex: 1; min-width: 200px; }

@@ -652,26 +652,69 @@
     $('mg-corps').onclick = ev => { const b = ev.target.closest('[data-act]'); if (b) { fermer(); actions(b); } };
   }
 
-  // ---------- Maisons ----------
+  // ---------- Maisons : loyers perçus + plan de la ville ----------
+  const PLAN = { src: 'images/plan-faillaise.jpg', w: 1796, h: 1554 };   // vue aérienne de Faillaise
+  const zoneDe = h => { try { const z = JSON.parse(h.zone || ''); return z && (z.f === 'cercle' || z.f === 'rect') ? z : null; } catch (e) { return null; } };
+  /** Forme SVG d'une zone (coordonnées en % ; le rayon d'un cercle est en % de la largeur). */
+  function formeZone(z, attrs) {
+    if (z.f === 'cercle') return '<ellipse cx="' + z.x + '" cy="' + z.y + '" rx="' + z.r + '" ry="' + (z.r * PLAN.w / PLAN.h) + '" ' + attrs + '/>';
+    return '<rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" ' + attrs + '/>';
+  }
   RENDUS.maisons = () => {
-    const sem = S.sem.maisons || semCour(), ed = niv('maisons') >= 2, q = normal(S.f.maisons || ''), inactifs = !!S.f.maisonsIn;
-    const hs = (S.d.maisons || []).filter(h => (inactifs || h.actif === '1') && (!q || normal(h.nom + ' ' + h.adresse + ' ' + h.occupant).indexOf(q) >= 0)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-    const percu = id => (S.d.paiements || []).filter(p => p.type === 'loyer_maison' && p.cible === id).reduce((t, p) => t + num(p.montant), 0);
-    let enc = 0;
-    const louees = (S.d.maisons || []).filter(h => h.actif === '1' && num(h.loyer) > 0), hebdo = louees.reduce((t, h) => t + num(h.loyer), 0);
-    const lignes = hs.map(h => {
-      const p = paiement('loyer_maison', h.id, sem);
-      if (p) enc += num(p.montant);
-      return '<tr class="' + (h.actif === '1' ? '' : 'inactif') + '"><td><span class="enseigne">' + esc(h.nom) + '</span><br><small>' + esc(h.adresse || '—') + '</small></td><td>' + esc(h.occupant || '—') + '</td><td class="num">' + esc(fmtS(h.loyer)) + '</td>' +
-        '<td>' + (!(num(h.loyer) > 0) && !p ? '<span class="etat neutre">—</span>' : etatLoyer(p)) + '</td>' +
-        '<td class="num">' + esc(fmtS(percu(h.id))) + '</td>' +
-        '<td class="act">' + (ed ? '<button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '" title="Fiche">✎</button>' : '') + '</td></tr>';
-    });
-    $('page').innerHTML = entete('Maisons', 'Les logements des citoyens et leur loyer hebdomadaire. Chaque semaine, le loyer de chaque maison louée est prélevé automatiquement et inscrit au trésor : il n\'y a rien à valider. Pour arrêter un loyer, décochez « Louée » dans la fiche.',
-      selSemaine('maisons') + '<input class="recherche" data-f="maisons" placeholder="Chercher…" value="' + esc(S.f.maisons || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="maisons"' + (inactifs ? ' checked' : '') + '> Vides / retirées</label>' + (ed ? '<button class="btn or" data-act="maison">+ Ajouter une maison</button>' : '')) +
-      '<div class="chiffres"><div class="chiffre"><b>' + louees.length + '</b><small>maisons louées</small></div><div class="chiffre"><b>' + esc(fmtS(hebdo)) + '</b><small>loyers attendus chaque semaine</small></div><div class="chiffre"><b>' + esc(fmtS(enc)) + '</b><small>prélevés pour cette semaine</small></div></div>' +
-      (hs.length ? tableau([['Maison'], ['Occupant'], ['Loyer / sem.', 'num'], ['Cette semaine'], ['Total perçu', 'num'], ['', 'act']], lignes) : vide('Aucune maison enregistrée.'));
+    const ed = niv('maisons') >= 2, edition = ed && !!S.f.mEdit, forme = S.f.mForme || 'rect', sel = S.f.mSel || '', cible = S.f.mCible || '';
+    const toutes = (S.d.maisons || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
+    const louees = toutes.filter(h => h.actif === '1');
+    const idsLouees = {}; louees.forEach(h => { idsLouees[h.id] = true; });
+    const percu = (S.d.paiements || []).filter(p => p.type === 'loyer_maison' && idsLouees[p.cible]).reduce((t, p) => t + num(p.montant), 0);
+    const zones = toutes.map(h => {
+      const z = zoneDe(h); if (!z) return '';
+      const cls = 'pz' + (h.actif === '1' ? ' louee' : ' vide') + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '');
+      return '<g data-zone="' + esc(h.id) + '">' + formeZone(z, 'class="' + cls + '" vector-effect="non-scaling-stroke"') + '<title>' + esc(h.nom + (h.occupant ? ' — ' + h.occupant : '')) + '</title></g>';
+    }).join('');
+    const liste = toutes.length ? toutes.map(h => {
+      const z = zoneDe(h);
+      return '<li class="pl-item' + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '') + '" data-act="mSel" data-id="' + esc(h.id) + '">' +
+        '<div class="pl-nom"><span class="pl-point' + (h.actif === '1' ? ' louee' : '') + '"></span>' + esc(h.nom) + '</div>' +
+        '<small>' + (h.actif === '1' ? 'Louée' + (h.occupant ? ' · ' + esc(h.occupant) : '') + (num(h.loyer) ? ' · ' + esc(fmtS(h.loyer)) + '/sem.' : '') : 'Vide') + (z ? '' : ' · <i>pas sur le plan</i>') + '</small>' +
+        (edition ? '<div class="pl-act"><button class="btn petit' + (h.id === cible ? ' or' : '') + '" data-act="mCible" data-id="' + esc(h.id) + '">' + (z ? 'Retracer' : 'Tracer') + '</button>' +
+          (z ? '<button class="btn petit danger" data-act="mEffacer" data-id="' + esc(h.id) + '">Effacer</button>' : '') +
+          '<button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '" title="Fiche">✎</button></div>' : '') +
+        '</li>';
+    }).join('') : '<li class="vide">Aucun bâtiment enregistré.</li>';
+    const outils = edition
+      ? '<div class="pl-outils"><span>Forme :</span>' +
+        [['rect', '▭ Rectangle'], ['cercle', '◯ Cercle']].map(f => '<button class="btn petit' + (forme === f[0] ? ' or' : '') + '" data-act="mForme" data-v="' + f[0] + '">' + f[1] + '</button>').join('') +
+        '<span class="pl-consigne">' + (cible ? 'Tracez la zone de « ' + esc((toutes.find(h => h.id === cible) || {}).nom || '') + ' » : cliquez sur le plan et faites glisser.' : 'Choisissez « Tracer » sur un bâtiment de la liste, puis dessinez son contour sur le plan.') + '</span>' +
+        '<button class="btn petit" data-act="maison">+ Bâtiment</button><button class="btn or petit" data-act="mEdit">Terminer</button></div>'
+      : (ed ? '<div class="pl-outils"><button class="btn" data-act="mEdit">🖊 Modifier la carte</button></div>' : '');
+    $('page').innerHTML = entete('Maisons', '') +
+      '<div class="chiffres pl-chiffres"><div class="chiffre"><b>' + esc(fmtS(percu)) + '</b><small>Loyers perçus · ' + louees.length + ' maison' + (louees.length > 1 ? 's' : '') + ' louée' + (louees.length > 1 ? 's' : '') + '</small></div></div>' +
+      '<div class="pl-grille">' +
+        '<div class="pl-carte' + (edition ? ' edition' + (cible ? ' trace' : '') : '') + '"><img src="' + PLAN.src + '" alt="Plan de Faillaise" draggable="false">' +
+          '<svg id="pl-svg" viewBox="0 0 100 100" preserveAspectRatio="none">' + zones + '<g id="pl-apercu"></g></svg></div>' +
+        '<div class="pl-cote"><h3>Bâtiments</h3><ul class="pl-liste">' + liste + '</ul></div>' +
+      '</div>' + outils;
+    // survol liste ↔ plan
+    $('page').querySelectorAll('[data-zone]').forEach(g => g.addEventListener('click', () => { if (!edition || !cible) { S.f.mSel = S.f.mSel === g.dataset.zone ? '' : g.dataset.zone; dessiner(); const li = $('page').querySelector('.pl-item.sel'); if (li) li.scrollIntoView({ block: 'nearest' }); } }));
+    if (edition && cible) tracerZone(cible, forme);
   };
+  /** Dessin d'une zone à la souris (ou au doigt) sur le plan, puis enregistrement. */
+  function tracerZone(id, forme) {
+    const svg = $('pl-svg'), ap = $('pl-apercu');
+    const pos = ev => { const r = svg.getBoundingClientRect(); return { x: Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100)), y: Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100)) }; };
+    const zoneEntre = (a, b) => forme === 'cercle'
+      ? { f: 'cercle', x: a.x, y: a.y, r: Math.hypot(b.x - a.x, (b.y - a.y) * PLAN.h / PLAN.w) }
+      : { f: 'rect', x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+    let debut = null;
+    svg.addEventListener('pointerdown', ev => { ev.preventDefault(); debut = pos(ev); svg.setPointerCapture(ev.pointerId); });
+    svg.addEventListener('pointermove', ev => { if (debut) ap.innerHTML = formeZone(zoneEntre(debut, pos(ev)), 'class="pz apercu" vector-effect="non-scaling-stroke"'); });
+    svg.addEventListener('pointerup', async ev => {
+      if (!debut) return;
+      const z = zoneEntre(debut, pos(ev)); debut = null;
+      if ((z.f === 'cercle' ? z.r : Math.min(z.w, z.h)) < 0.5) { ap.innerHTML = ''; toast(forme === 'cercle' ? 'Faites glisser depuis le centre pour donner un rayon au cercle.' : 'Faites glisser pour dessiner le rectangle.', true); return; }
+      try { maj(await api('zoneMaison', { id, zone: z })); S.f.mCible = ''; S.f.mSel = id; dessiner(); toast('Zone enregistrée.'); } catch (e) { ap.innerHTML = ''; toast(msg(e), true); }
+    });
+  }
   function ouvrirMaison(id) {
     const h = id ? S.d.maisons.find(x => x.id === id) : null;
     fenetre({ titre: h ? h.nom : 'Nouvelle maison', html:
@@ -1634,6 +1677,11 @@
       else if (a === 'entThan') { if (b.dataset.e) apercuEntThan(id, b.dataset.e); else ouvrirEntThan(id, ''); }
       else if (a === 'retardsEtab') ouvrirRetardsEtab(id);
       else if (a === 'maison') ouvrirMaison(id);
+      else if (a === 'mSel') { if (!(S.f.mEdit && S.f.mCible)) { S.f.mSel = S.f.mSel === id ? '' : id; dessiner(); } }
+      else if (a === 'mEdit') { S.f.mEdit = !S.f.mEdit; S.f.mCible = ''; dessiner(); }
+      else if (a === 'mForme') { S.f.mForme = b.dataset.v; dessiner(); }
+      else if (a === 'mCible') { S.f.mCible = S.f.mCible === id ? '' : id; S.f.mSel = id; dessiner(); }
+      else if (a === 'mEffacer') { const h = S.d.maisons.find(x => x.id === id); if (confirm('Effacer la zone de « ' + h.nom + ' » sur le plan ?')) { maj(await api('zoneMaison', { id, zone: null })); toast('Zone effacée.'); } }
       else if (a === 'citoyen') ouvrirCitoyen(id);
       else if (a === 'encCit') encaisserCit(id);
       else if (a === 'cvue') { S.f.cvue = b.dataset.v; ecrireLocal('chat-cvue', b.dataset.v); dessiner(); }
