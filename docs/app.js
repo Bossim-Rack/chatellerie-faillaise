@@ -658,8 +658,8 @@
   /** Ce qu'on affiche d'un lieu : si une entreprise y est installée, son propriétaire et son loyer font foi. */
   const infoLieu = h => {
     const e = entLieu(h.etab);
-    return e ? { louee: e.actif === '1', occupant: e.proprietaire, loyer: num(e.loyer), ent: e }
-      : { louee: h.actif === '1', occupant: h.occupant, loyer: num(h.loyer), ent: null };
+    return e ? { nom: e.nom, louee: e.actif === '1', occupant: e.proprietaire, loyer: num(e.loyer), ent: e }
+      : { nom: h.nom, louee: h.actif === '1', occupant: h.occupant, loyer: num(h.loyer), ent: null };
   };
   const zoneDe = h => { try { const z = JSON.parse(h.zone || ''); return z && (z.f === 'cercle' || z.f === 'rect') ? z : null; } catch (e) { return null; } };
   /** Forme SVG d'une zone (coordonnées en % ; le rayon d'un cercle est en % de la largeur). */
@@ -669,7 +669,7 @@
   }
   RENDUS.maisons = () => {
     const ed = niv('maisons') >= 2, edition = ed && !!S.f.mEdit, forme = S.f.mForme || 'rect', sel = S.f.mSel || '', cible = S.f.mCible || '';
-    const toutes = (S.d.maisons || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
+    const toutes = (S.d.maisons || []).slice().sort((x, y) => infoLieu(x).nom.localeCompare(infoLieu(y).nom, 'fr'));
     const louees = toutes.filter(h => infoLieu(h).louee);
     // loyers perçus : ceux du lieu, ou ceux de l'entreprise qui y est installée
     const cibles = {}; louees.forEach(h => { if (h.etab) cibles['loyer_etab|' + h.etab] = true; else cibles['loyer_maison|' + h.id] = true; });
@@ -677,14 +677,14 @@
     const zones = toutes.map(h => {
       const z = zoneDe(h); if (!z) return '';
       const cls = 'pz' + (infoLieu(h).louee ? ' louee' : ' vide') + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '');
-      return '<g data-zone="' + esc(h.id) + '">' + formeZone(z, 'class="' + cls + '" vector-effect="non-scaling-stroke"') + '<title>' + esc(h.nom + (infoLieu(h).occupant ? ' — ' + infoLieu(h).occupant : '')) + '</title></g>';
+      return '<g data-zone="' + esc(h.id) + '">' + formeZone(z, 'class="' + cls + '" vector-effect="non-scaling-stroke"') + '<title>' + esc(infoLieu(h).nom + (infoLieu(h).occupant ? ' — ' + infoLieu(h).occupant : '')) + '</title></g>';
     }).join('');
     const liste = toutes.length ? toutes.map(h => {
       const z = zoneDe(h), L = infoLieu(h);
       return '<li class="pl-item' + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '') + '" data-act="mSel" data-id="' + esc(h.id) + '">' +
-        '<div class="pl-nom"><span class="pl-point' + (L.louee ? ' louee' : '') + '"></span>' + esc(h.nom) + '</div>' +
+        '<div class="pl-nom"><span class="pl-point' + (L.louee ? ' louee' : '') + '"></span>' + esc(L.nom) + '</div>' +
         '<small>' + (L.louee ? 'Louée' + (L.occupant ? ' · ' + esc(L.occupant) : '') + (L.loyer ? ' · ' + esc(fmtS(L.loyer)) + '/sem.' : '') : (L.ent ? 'Entreprise fermée' : 'Vide')) + (z ? '' : ' · <i>pas sur le plan</i>') + '</small>' +
-        (entLieu(h.etab) || h.plan === '1' ? '<small class="pl-ent">' + (entLieu(h.etab) ? '🏪 ' + esc(entLieu(h.etab).nom) : '') + (h.plan === '1' ? (entLieu(h.etab) ? ' · ' : '') + '🗺 plan' : '') + '</small>' : '') +
+        (entLieu(h.etab) || h.plan === '1' ? '<small class="pl-ent">' + (entLieu(h.etab) ? '🏪 ' + esc(entLieu(h.etab).type || 'Entreprise') : '') + (h.plan === '1' ? (entLieu(h.etab) ? ' · ' : '') + '🗺 plan' : '') + '</small>' : '') +
         (edition ? '<div class="pl-act"><button class="btn petit' + (h.id === cible ? ' or' : '') + '" data-act="mCible" data-id="' + esc(h.id) + '">' + (z ? 'Retracer' : 'Tracer') + '</button>' +
           (z ? '<button class="btn petit danger" data-act="mEffacer" data-id="' + esc(h.id) + '">Effacer</button>' : '') +
           '<button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '" title="Fiche">✎</button></div>' : '') +
@@ -693,7 +693,7 @@
     const outils = edition
       ? '<div class="pl-outils"><span>Forme :</span>' +
         [['rect', '▭ Rectangle'], ['cercle', '◯ Cercle']].map(f => '<button class="btn petit' + (forme === f[0] ? ' or' : '') + '" data-act="mForme" data-v="' + f[0] + '">' + f[1] + '</button>').join('') +
-        '<span class="pl-consigne">' + (cible ? 'Tracez la zone de « ' + esc((toutes.find(h => h.id === cible) || {}).nom || '') + ' » : cliquez sur le plan et faites glisser.' : 'Choisissez « Tracer » sur un bâtiment de la liste, puis dessinez son contour sur le plan.') + '</span>' +
+        '<span class="pl-consigne">' + (cible ? 'Tracez la zone de « ' + esc(toutes.find(h => h.id === cible) ? infoLieu(toutes.find(h => h.id === cible)).nom : '') + ' » : cliquez sur le plan et faites glisser.' : 'Choisissez « Tracer » sur un bâtiment de la liste, puis dessinez son contour sur le plan.') + '</span>' +
         '<button class="btn petit" data-act="maison">+ Bâtiment</button><button class="btn or petit" data-act="mEdit">Terminer</button></div>'
       : (ed ? '<div class="pl-outils"><button class="btn" data-act="mEdit">🖊 Modifier la carte</button></div>' : '');
     $('page').innerHTML = entete('Maisons', '') +
@@ -766,7 +766,7 @@
         : ed ? '<div class="vl-act">' + (h.plan === '1' ? '<button class="btn or" data-vl="editer">🖊 Modifier le plan</button>' : '') +
           '<label class="btn"><input type="file" id="vl-fichier" accept="image/jpeg,image/png,image/webp" hidden>' + (h.plan === '1' ? 'Remplacer l\'image' : '+ Ajouter un plan') + '</label>' +
           (h.plan === '1' ? '<button class="btn danger" data-vl="suppr">Supprimer le plan</button>' : '') + '<button class="btn" data-vl="fiche">✎ Fiche du lieu</button></div>' : '');
-    fenetre({ titre: h.nom, large: true, html: corps(), boutons: [{ t: 'Fermer' }], ouvert: () => {
+    fenetre({ titre: L.nom, large: true, html: corps(), boutons: [{ t: 'Fermer' }], ouvert: () => {
       const brancher = () => {
         const f = $('vl-fichier');
         if (f) f.onchange = async () => {
@@ -810,7 +810,7 @@
           else if (b.dataset.vl === 'retirerRep') { R.l = R.l.filter(r => r.id !== b.dataset.r); redessinerPlan(); }
           else if (b.dataset.vl === 'enregRep') { maj(await api('reperesPlan', { id, reperes: R.l })); toast('Plan de la boutique enregistré.'); voirLieu(id); }
           else if (b.dataset.vl === 'ent') { fermer(); S.page = 'entreprises'; ecrireLocal('chat-page', S.page); S.f.entreprises = e.nom; dessiner(); window.scrollTo(0, 0); }
-          else if (b.dataset.vl === 'suppr' && confirm('Supprimer le plan de « ' + h.nom + ' » ?')) { maj(await api('planMaison', { id, image: '' })); delete S.plans[id]; toast('Plan supprimé.'); voirLieu(id); }
+          else if (b.dataset.vl === 'suppr' && confirm('Supprimer le plan de « ' + L.nom + ' » ?')) { maj(await api('planMaison', { id, image: '' })); delete S.plans[id]; toast('Plan supprimé.'); voirLieu(id); }
         } catch (err) { toast(msg(err), true); }
       };
       brancher();
@@ -841,7 +841,7 @@
   }
   function ouvrirMaison(id) {
     const h = id ? S.d.maisons.find(x => x.id === id) : null;
-    fenetre({ titre: h ? h.nom : 'Nouvelle maison', html:
+    fenetre({ titre: h ? infoLieu(h).nom : 'Nouveau lieu', html:
       '<div class="rang">' + entree('ho-nom', 'Nom', h && h.nom, 'maxlength="80" placeholder="Ex. : Maison du Pont"') + entree('ho-adresse', 'Adresse', h && h.adresse, 'maxlength="120"') + '</div>' +
       choix('ho-etab', 'Entreprise installée ici', [['', '— Aucune —']].concat((S.d.entreprisesLieux || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr')).map(e => [e.id, e.nom + (e.type ? ' (' + e.type + ')' : '') + (e.actif === '1' ? '' : ' — fermée')])), h ? h.etab : '') + '<p class="aide" id="ho-info"></p>' +
       '<div class="rang">' + entree('ho-occ', 'Occupant', h && h.occupant, 'maxlength="60"') + entree('ho-loyer', 'Loyer hebdomadaire', h ? h.loyer : 0, 'type="number" min="0" step="1"') + entree('ho-depuis', 'Loyer prélevé à partir du', h ? h.depuis : semCour(), 'type="date"') + '</div>' +
@@ -851,15 +851,16 @@
         toast('Maison enregistrée.'); } }],
       ouvert: () => {
         // une entreprise choisie : on reprend son propriétaire et son loyer (non modifiables ici)
-        const sauve = { occ: val('ho-occ'), loyer: val('ho-loyer') };
+        const sauve = { nom: val('ho-nom'), occ: val('ho-occ'), loyer: val('ho-loyer') };
         const appliquer = () => {
-          const e = entLieu(val('ho-etab')), occ = $('ho-occ'), loy = $('ho-loyer'), act = $('ho-actif'), dep = $('ho-depuis');
-          if (e) { occ.value = e.proprietaire || ''; loy.value = num(e.loyer); } else { occ.value = sauve.occ; loy.value = sauve.loyer; }
-          [occ, loy, act, dep].forEach(x => { x.disabled = !!e; });
-          $('ho-info').innerHTML = e ? 'Propriétaire et loyer repris de l\'entreprise <b>' + esc(e.nom) + '</b> (à modifier dans l\'onglet Entreprises). Le loyer est prélevé une seule fois, au nom de l\'entreprise.' : '';
+          const e = entLieu(val('ho-etab')), nom = $('ho-nom'), occ = $('ho-occ'), loy = $('ho-loyer'), act = $('ho-actif'), dep = $('ho-depuis');
+          if (e) { nom.value = e.nom; occ.value = e.proprietaire || ''; loy.value = num(e.loyer); } else { nom.value = sauve.nom; occ.value = sauve.occ; loy.value = sauve.loyer; }
+          [nom, occ, loy, act, dep].forEach(x => { x.disabled = !!e; });
+          $('ho-info').innerHTML = e ? 'Nom, propriétaire et loyer repris de l\'entreprise <b>' + esc(e.nom) + '</b> (à modifier dans l\'onglet Entreprises). Le loyer est prélevé une seule fois, au nom de l\'entreprise.' : '';
         };
         $('ho-etab').addEventListener('change', appliquer);
         $('ho-occ').addEventListener('input', () => { if (!entLieu(val('ho-etab'))) sauve.occ = val('ho-occ'); });
+        $('ho-nom').addEventListener('input', () => { if (!entLieu(val('ho-etab'))) sauve.nom = val('ho-nom'); });
         $('ho-loyer').addEventListener('input', () => { if (!entLieu(val('ho-etab'))) sauve.loyer = val('ho-loyer'); });
         appliquer();
       } });
@@ -1820,7 +1821,7 @@
       else if (a === 'mEdit') { S.f.mEdit = !S.f.mEdit; S.f.mCible = ''; dessiner(); }
       else if (a === 'mForme') { S.f.mForme = b.dataset.v; dessiner(); }
       else if (a === 'mCible') { S.f.mCible = S.f.mCible === id ? '' : id; S.f.mSel = id; dessiner(); }
-      else if (a === 'mEffacer') { const h = S.d.maisons.find(x => x.id === id); if (confirm('Effacer la zone de « ' + h.nom + ' » sur le plan ?')) { maj(await api('zoneMaison', { id, zone: null })); toast('Zone effacée.'); } }
+      else if (a === 'mEffacer') { const h = S.d.maisons.find(x => x.id === id); if (confirm('Effacer la zone de « ' + infoLieu(h).nom + ' » sur le plan ?')) { maj(await api('zoneMaison', { id, zone: null })); toast('Zone effacée.'); } }
       else if (a === 'citoyen') ouvrirCitoyen(id);
       else if (a === 'encCit') encaisserCit(id);
       else if (a === 'cvue') { S.f.cvue = b.dataset.v; ecrireLocal('chat-cvue', b.dataset.v); dessiner(); }

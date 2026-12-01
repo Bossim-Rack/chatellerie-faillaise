@@ -826,11 +826,12 @@ function enregistrerMaison_(qui, a) {
   const tous = lire_('Maisons');
   const ex = a.id ? tous.find(x => x.id === String(a.id)) : null;
   if (a.id && !ex) throw new Error('Maison introuvable.');
-  const nom = texte_(a.nom, 80);
-  if (!nom) throw new Error('Donnez un nom à la maison.');
   const o = ex || { id: uid_('h') };
   const etab = String(a.etab || '');
-  if (etab && !lire_('Etablissements').some(e => e.id === etab && e.categorie === 'entreprise')) throw new Error('Entreprise introuvable.');
+  const ent = etab ? lire_('Etablissements').find(e => e.id === etab && e.categorie === 'entreprise') : null;
+  if (etab && !ent) throw new Error('Entreprise introuvable.');
+  const nom = ent ? texte_(ent.nom, 80) : texte_(a.nom, 80);   // un lieu occupé par une entreprise porte son nom
+  if (!nom) throw new Error('Donnez un nom à la maison.');
   // entreprise rattachée : propriétaire et loyer sont ceux de l'entreprise (le lieu n'a pas de loyer propre)
   Object.assign(o, { nom, adresse: texte_(a.adresse, 120), occupant: etab ? '' : texte_(a.occupant, 60), loyer: etab ? 0 : montant_(a.loyer || 0, 'Loyer'), depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), etab,
     actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
