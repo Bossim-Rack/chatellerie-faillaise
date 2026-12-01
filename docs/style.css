@@ -814,3 +814,11 @@ button.fe-ent small { color: var(--doux); font-size: .78rem; margin-left: 4px; }
 
 /* champs repris d'une autre fiche (non modifiables ici) */
 .boite input:disabled, .boite select:disabled { opacity: .55; cursor: not-allowed; }
+
+.pl-filtres { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.pl-filtre { border: 1px solid var(--trait); background: none; color: var(--doux); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .8rem; cursor: pointer; }
+.pl-filtre span { opacity: .7; font-size: .75rem; }
+.pl-filtre:hover { border-color: var(--or-fonce); color: var(--texte); }
+.pl-filtre.on { background: var(--or); border-color: var(--or); color: #1d160c; font-weight: 700; }
+.pl-tri { display: flex; align-items: center; gap: 6px; font-size: .82rem; color: var(--doux); margin-bottom: 8px; }
+.pz.hors { opacity: .18; }

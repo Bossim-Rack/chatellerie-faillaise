@@ -674,12 +674,20 @@
     // loyers perçus : ceux du lieu, ou ceux de l'entreprise qui y est installée
     const cibles = {}; louees.forEach(h => { if (h.etab) cibles['loyer_etab|' + h.etab] = true; else cibles['loyer_maison|' + h.id] = true; });
     const percu = (S.d.paiements || []).filter(p => cibles[p.type + '|' + p.cible]).reduce((t, p) => t + num(p.montant), 0);
+    // filtre et tri de la liste (les zones hors filtre sont estompées sur le plan)
+    const FILTRES = [['tous', 'Tous', () => true], ['occupes', 'Occupés', L => L.louee], ['inoccupes', 'Inoccupés', L => !L.louee], ['boutiques', 'Boutiques', L => !!L.ent], ['foyers', 'Foyers', L => !L.ent]];
+    const filtre = FILTRES.find(f => f[0] === S.f.mFiltre) || FILTRES[0], tri = S.f.mTri || 'nom';
+    const garde = h => filtre[2](infoLieu(h));
+    const TRIS = { nom: (x, y) => infoLieu(x).nom.localeCompare(infoLieu(y).nom, 'fr'), loyer: (x, y) => infoLieu(y).loyer - infoLieu(x).loyer || TRIS.nom(x, y), occupant: (x, y) => (infoLieu(x).occupant || '~').localeCompare(infoLieu(y).occupant || '~', 'fr') || TRIS.nom(x, y) };
+    const vus = toutes.filter(garde).sort(TRIS[tri] || TRIS.nom);
+    const barre = '<div class="pl-filtres">' + FILTRES.map(f => '<button class="pl-filtre' + (f === filtre ? ' on' : '') + '" data-act="mFiltre" data-v="' + f[0] + '">' + f[1] + ' <span>' + toutes.filter(h => f[2](infoLieu(h))).length + '</span></button>').join('') + '</div>' +
+      '<label class="pl-tri">Trier par <select class="mini" data-f="mTri"><option value="nom"' + (tri === 'nom' ? ' selected' : '') + '>nom</option><option value="loyer"' + (tri === 'loyer' ? ' selected' : '') + '>loyer</option><option value="occupant"' + (tri === 'occupant' ? ' selected' : '') + '>occupant / propriétaire</option></select></label>';
     const zones = toutes.map(h => {
       const z = zoneDe(h); if (!z) return '';
-      const cls = 'pz' + (infoLieu(h).louee ? ' louee' : ' vide') + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '');
+      const cls = 'pz' + (garde(h) ? '' : ' hors') + (infoLieu(h).louee ? ' louee' : ' vide') + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '');
       return '<g data-zone="' + esc(h.id) + '">' + formeZone(z, 'class="' + cls + '" vector-effect="non-scaling-stroke"') + '<title>' + esc(infoLieu(h).nom + (infoLieu(h).occupant ? ' — ' + infoLieu(h).occupant : '')) + '</title></g>';
     }).join('');
-    const liste = toutes.length ? toutes.map(h => {
+    const liste = vus.length ? vus.map(h => {
       const z = zoneDe(h), L = infoLieu(h);
       return '<li class="pl-item' + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '') + '" data-act="mSel" data-id="' + esc(h.id) + '">' +
         '<div class="pl-nom"><span class="pl-point' + (L.louee ? ' louee' : '') + '"></span>' + esc(L.nom) + '</div>' +
@@ -689,7 +697,7 @@
           (z ? '<button class="btn petit danger" data-act="mEffacer" data-id="' + esc(h.id) + '">Effacer</button>' : '') +
           '<button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '" title="Fiche">✎</button></div>' : '') +
         '</li>';
-    }).join('') : '<li class="vide">Aucun bâtiment enregistré.</li>';
+    }).join('') : '<li class="vide">' + (toutes.length ? 'Aucun lieu dans « ' + filtre[1] + ' ».' : 'Aucun bâtiment enregistré.') + '</li>';
     const outils = edition
       ? '<div class="pl-outils"><span>Forme :</span>' +
         [['rect', '▭ Rectangle'], ['cercle', '◯ Cercle']].map(f => '<button class="btn petit' + (forme === f[0] ? ' or' : '') + '" data-act="mForme" data-v="' + f[0] + '">' + f[1] + '</button>').join('') +
@@ -701,7 +709,7 @@
       '<div class="pl-grille">' +
         '<div class="pl-carte' + (edition ? ' edition' + (cible ? ' trace' : '') : '') + '"><img src="' + PLAN.src + '" alt="Plan de Faillaise" draggable="false">' +
           '<svg id="pl-svg" viewBox="0 0 100 100" preserveAspectRatio="none">' + zones + '<g id="pl-apercu"></g></svg></div>' +
-        '<div class="pl-cote"><h3>Bâtiments</h3><ul class="pl-liste">' + liste + '</ul></div>' +
+        '<div class="pl-cote"><h3>Bâtiments</h3>' + barre + '<ul class="pl-liste">' + liste + '</ul></div>' +
       '</div>' + outils;
     // survol liste ↔ plan
     $('page').querySelectorAll('[data-zone]').forEach(g => g.addEventListener('click', () => { if (!edition || !cible) { S.f.mSel = g.dataset.zone; dessiner(); const li = $('page').querySelector('.pl-item.sel'); if (li) li.scrollIntoView({ block: 'nearest' }); voirLieu(g.dataset.zone); } }));
@@ -1820,6 +1828,7 @@
       else if (a === 'mSel') { if (!(S.f.mEdit && S.f.mCible)) { S.f.mSel = id; dessiner(); voirLieu(id); } }
       else if (a === 'mEdit') { S.f.mEdit = !S.f.mEdit; S.f.mCible = ''; dessiner(); }
       else if (a === 'mForme') { S.f.mForme = b.dataset.v; dessiner(); }
+      else if (a === 'mFiltre') { S.f.mFiltre = b.dataset.v; dessiner(); }
       else if (a === 'mCible') { S.f.mCible = S.f.mCible === id ? '' : id; S.f.mSel = id; dessiner(); }
       else if (a === 'mEffacer') { const h = S.d.maisons.find(x => x.id === id); if (confirm('Effacer la zone de « ' + infoLieu(h).nom + ' » sur le plan ?')) { maj(await api('zoneMaison', { id, zone: null })); toast('Zone effacée.'); } }
       else if (a === 'citoyen') ouvrirCitoyen(id);
