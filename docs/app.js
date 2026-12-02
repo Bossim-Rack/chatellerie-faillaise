@@ -13,11 +13,11 @@
     ['-', 'La garde'], ['garde', '🛡️', 'Garde', 'garde'], ['missions', '⚔️', 'Missions', 'missions'], ['planning', '🗓️', 'Planning', 'planning'], ['armurerie', '🗡️', 'Armurerie', 'armurerie'], ['salaires', '💰', 'Salaires', 'salaires'],
     ['-', 'Justice'], ['justice', '⚖️', 'Justice', 'justice'], ['lois', '📖', 'Lois', 'lois'], ['prison', '🔒', 'Prison', 'prison'], ['recherches', '🎯', 'Avis de recherche', 'recherches'],
     ['-', 'Finances'], ['entreprises', '🏪', 'Entreprises', 'entreprises'], ['thaneries', '🌾', 'Thaneries', 'thaneries'], ['maisons', '🏠', 'Maisons', 'maisons'],
-    ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'],
+    ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'], ['monnaie', '⚒️', 'Frappe de monnaie', 'monnaie'], ['compagnie', '⛵', 'Compagnie Orientale', 'compagnie'],
     ['-', 'Administration'], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
   ];
   const NOMS_DROITS = { garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', salaires: 'Salaires', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
-    entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', tresor: 'Trésor', bilan: 'Bilan', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
+    entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', tresor: 'Trésor', bilan: 'Bilan', monnaie: 'Frappe de monnaie', compagnie: 'Compagnie Orientale', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
   const STATUTS_MISSION = { prevue: ['Prévue', '#4f86b8'], en_cours: ['En cours', '#d9822b'], terminee: ['Terminée', '#3f9b5a'], annulee: ['Annulée', '#7f8c8d'] };
   const TYPES_MISSION = ['Patrouille', 'Garde de porte', 'Escorte', 'Enquête', 'Arrestation', 'Surveillance', 'Collecte', 'Entraînement'];
 
@@ -66,12 +66,50 @@
   const listePersonnes = id => '<datalist id="' + id + '">' + personnesConnues().map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>';
   /** Retenues sur solde (équipement perdu ou abîmé) qui seront prélevées au prochain versement. */
   function retenueDe(m) { const sal = salaireDe(m); let r = 0; (S.d.prets || []).filter(p => p.membre === m.id && p.retenue > 0 && !p.retenue_paiement).forEach(p => { if (r + p.retenue <= sal) r += p.retenue; }); return r; }
-  /** Téléchargement d'un tableau en CSV lisible par Excel (point-virgule, accents). */
-  function telecharger(nom, lignes) {
-    const cell = v => { const t = typeof v === 'number' ? String(v).replace('.', ',') : String(v == null ? '' : v); return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-    const csv = '\ufeff' + lignes.map(l => l.map(cell).join(';')).join('\r\n');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = nom;
-    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  /** Charge une fois les bibliothèques PDF (jsPDF + tableaux), servies par cdnjs. */
+  let PDF_LIBS = null;
+  function chargerPdf() {
+    const script = src => new Promise((ok, ko) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = () => ko(new Error('Impossible de charger l\'outil PDF. Vérifiez la connexion et réessayez.')); document.head.appendChild(el); });
+    if (!PDF_LIBS) PDF_LIBS = script('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')
+      .then(() => script('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'))
+      .catch(e => { PDF_LIBS = null; throw e; });
+    return PDF_LIBS;
+  }
+  /** Téléchargement d'un tableau en PDF (titre, date, tableau paginé). lignes[0] = en-têtes. */
+  async function telecharger(nom, lignes, titre) {
+    try {
+      toast('Préparation du PDF…');
+      await chargerPdf();
+      // la police intégrée du PDF ne connaît que l'alphabet latin : on remplace le reste
+      const propre = v => String(v == null ? '' : v).replace(/[  ]/g, ' ').replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[–—−]/g, '-').replace(/…/g, '...').replace(/œ/g, 'oe').replace(/Œ/g, 'OE')
+        .replace(/[^\x20-\x7e\xa0-\xff\n]/g, '').trim();
+      const nombre = v => typeof v === 'number' ? v.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : v;
+      if (!titre) {   // titre lisible d'après le nom du fichier
+        const base = nom.replace(/\.(csv|pdf)$/, ''), carte = CARTES_TRESOR.find(c => base.indexOf(c.k + '-') === 0 && /^\d{4}-\d\d-\d\d$/.test(base.slice(c.k.length + 1)));
+        titre = base.indexOf('livre-de-comptes') === 0 ? 'Livre de comptes' : base.indexOf('tresor-') === 0 ? 'Trésor — tous les mouvements' : base.indexOf('retards-') === 0 ? 'Paiements en retard'
+          : base.indexOf('taxes-') === 0 && !carte ? 'Taxes et déclarations — ' + base.slice(6).replace(/-/g, ' ')
+          : carte ? carte.t + ' — ' + fmtSem(base.slice(carte.k.length + 1)) : base.replace(/-/g, ' ');
+      }
+      const tetes = lignes[0].map(propre), corps = lignes.slice(1);
+      const numCols = tetes.map((_, i) => corps.length > 0 && corps.every(l => l[i] === '' || l[i] == null || typeof l[i] === 'number'));
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: tetes.length > 6 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+      const L = doc.internal.pageSize.getWidth();
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(60, 40, 15);
+      doc.text(propre('Châtellerie de Faillaise'), 14, 16);
+      doc.setFontSize(12); doc.setTextColor(30, 30, 30); doc.text(propre(titre || nom.replace(/\.(csv|pdf)$/, '').replace(/-/g, ' ')), 14, 23);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 110, 110);
+      doc.text(propre('Édité le ' + new Date().toLocaleDateString('fr-FR') + ' par ' + ((S.d && S.d.moi && S.d.moi.nom) || '') + ' — ' + corps.length + ' ligne' + (corps.length > 1 ? 's' : '')), 14, 28.5);
+      doc.autoTable({
+        head: [tetes], body: corps.map(l => l.map(v => propre(nombre(v)))), startY: 33, margin: { left: 14, right: 14 },
+        styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 1.8, overflow: 'linebreak', textColor: [30, 30, 30], lineColor: [215, 205, 185], lineWidth: 0.1 },
+        headStyles: { fillColor: [60, 40, 15], textColor: [240, 225, 190], fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: [247, 242, 232] },
+        columnStyles: Object.fromEntries(numCols.map((n, i) => [i, n ? { halign: 'right' } : {}])),
+        didDrawPage: () => { doc.setFontSize(8); doc.setTextColor(140, 140, 140); doc.text('Page ' + doc.internal.getNumberOfPages(), L - 14, doc.internal.pageSize.getHeight() - 8, { align: 'right' }); }
+      });
+      doc.save(nom.replace(/\.csv$/, '') .replace(/\.pdf$/, '') + '.pdf');
+    } catch (e) { toast(msg(e), true); }
   }
 
   function toast(t, mal) {
@@ -512,7 +550,7 @@
       (ws.length ? '<div class="grand-livre livre">' + tableau([['Semaine'], ['Recettes', 'num'], ['Taux', 'num'], ['Taxe', 'num'], ['Payé', 'num'], ['État'], ['', 'act']], lignes,
         '<tr><td>Total</td><td class="num">' + esc(fmtS(tRec)) + '</td><td></td><td class="num">' + esc(fmtS(tTaxe)) + '</td><td class="num">' + esc(fmtS(tPaye)) + '</td><td colspan="2"></td></tr>') + '</div>' : vide('Aucune taxe pour l\'instant.')) +
       (Object.keys(parEnt).length ? '<h3 style="margin-top:16px">Prélevé par entreprise du domaine (toutes semaines)</h3>' + Object.keys(parEnt).sort((a, b) => parEnt[b] - parEnt[a]).map(n => '<div class="ligne-p"><span>' + esc(n) + '</span><b>' + esc(fmtS(parEnt[n])) + '</b></div>').join('') : ''),
-      boutons: [{ t: '⬇ Exporter', f: () => { telecharger('taxes-' + normal(e.nom).replace(/[^a-z0-9]+/g, '-') + '.csv', [['Semaine du', 'Recettes', 'Taux', 'Taxe', 'Payé', 'Déclarée par', 'Le', 'Détail par entreprise']].concat(ws.map(s => { const st = etatEtab(e, s); return [fmtJ(s), st.d ? num(st.d.recettes) : '', st.d ? num(st.d.taux) : '', st.d ? num(st.d.taxe) : '', st.pt ? num(st.pt.montant) : '', st.d ? st.d.par : '', st.d ? st.d.le : '', detailDe(st.d).map(x => x.nom + ' : ' + x.montant).join(' | ')]; }))); return false; } }, { t: 'Fermer', cls: 'or' }] });
+      boutons: [{ t: '⬇ PDF', f: () => { telecharger('taxes-' + normal(e.nom).replace(/[^a-z0-9]+/g, '-') + '.csv', [['Semaine du', 'Recettes', 'Taux', 'Taxe', 'Payé', 'Déclarée par', 'Le', 'Détail par entreprise']].concat(ws.map(s => { const st = etatEtab(e, s); return [fmtJ(s), st.d ? num(st.d.recettes) : '', st.d ? num(st.d.taux) : '', st.d ? num(st.d.taxe) : '', st.pt ? num(st.pt.montant) : '', st.d ? st.d.par : '', st.d ? st.d.le : '', detailDe(st.d).map(x => x.nom + ' : ' + x.montant).join(' | ')]; }))); return false; } }, { t: 'Fermer', cls: 'or' }] });
     $('mg-corps').onclick = ev => { const b = ev.target.closest('[data-act]'); if (b) { fermer(); actions(b); } };
   }
   const jsonL = v => { try { const x = JSON.parse(v || '[]'); return Array.isArray(x) ? x : []; } catch (er) { return []; } };
@@ -1070,7 +1108,7 @@
         '<tr><td colspan="3">Total — ' + l.length + ' opération' + (l.length > 1 ? 's' : '') + '</td><td class="num">' + esc(fmtS(total)) + '</td><td colspan="2"></td></tr>') + '</div>' +
         (Object.keys(parQui).length > 1 && Object.keys(parQui).length < l.length ? '<details class="detail-q"><summary>Total par ' + esc(c.qui.toLowerCase()) + '</summary>' + Object.keys(parQui).sort((a, b) => parQui[b] - parQui[a]).map(q => '<div class="ligne-p"><span>' + esc(q) + '</span><b>' + esc(fmtS(parQui[q])) + '</b></div>').join('') + '</details>' : '')
       : vide('Aucune opération cette semaine.'),
-      boutons: (ed && c.ajout !== undefined ? [{ t: c.sens === 'sortie' ? '+ Dépense' : '+ Recette', f: () => { ouvrirMouvement(c.sens, c.ajout); return false; } }] : []).concat([{ t: '⬇ Exporter', f: () => { telecharger(c.k + '-' + sem + '.csv', [['Date', c.qui, 'Libellé', 'Sens', 'Montant', 'Par', 'Le']].concat(l.map(t => [fmtJ(t.date), pourQui(t), t.libelle, t.sens === 'sortie' ? 'Sortie' : 'Entrée', num(t.montant), t.par, t.le]))); return false; } },
+      boutons: (ed && c.ajout !== undefined ? [{ t: c.sens === 'sortie' ? '+ Dépense' : '+ Recette', f: () => { ouvrirMouvement(c.sens, c.ajout); return false; } }] : []).concat([{ t: '⬇ PDF', f: () => { telecharger(c.k + '-' + sem + '.csv', [['Date', c.qui, 'Libellé', 'Sens', 'Montant', 'Par', 'Le']].concat(l.map(t => [fmtJ(t.date), pourQui(t), t.libelle, t.sens === 'sortie' ? 'Sortie' : 'Entrée', num(t.montant), t.par, t.le]))); return false; } },
         { t: '📒 Livre de comptes', f: () => { S.f.lcat = c.cats && c.cats.length === 1 ? c.cats[0] : ''; S.f.lsens = c.sens || ''; S.f.lper = 'sem'; S.sem.livre = sem; S.page = 'livre'; ecrireLocal('chat-page', 'livre'); dessiner(); } },
         { t: 'Fermer', cls: 'or' }]) });
     $('mg-corps').onclick = ev => { const b = ev.target.closest('[data-act]'); if (b) { fermer(); actions(b); } };
@@ -1104,8 +1142,25 @@
     const l = dans.filter(t => (!fc || t.categorie === fc) && (!fs || t.sens === fs) && (!q || normal(t.libelle + ' ' + t.categorie + ' ' + t.par).indexOf(q) >= 0));
     return { P, ouverture, cloture: dans.length ? dans[dans.length - 1].solde : ouverture, l, filtre: !!(q || fc || fs) };
   }
+  /**
+   * Taxe à l'Empire : montant de la semaine choisie, versement et taux.
+   * Calcul provisoire : taux × recettes de la semaine (à préciser).
+   */
+  function carteEmpire() {
+    const sem = S.sem.empire || semCour(), taux = num(S.d.reglages.taux_empire), ed = niv('tresor') >= 2;
+    const recettes = (S.d.tresor || []).filter(t => t.sens !== 'sortie' && (t.date ? lundi(t.date) : t.semaine) === sem).reduce((a, t) => a + num(t.montant), 0);
+    const du = Math.round(recettes * taux) / 100, p = paiement('taxe_empire', 'empire', sem);
+    return '<div class="chiffre empire">' +
+      '<div class="emp-tete"><small>Taxe à l\'Empire · ' + esc(String(taux).replace('.', ',')) + ' %</small>' + (ed ? '<button class="btn petit" data-act="tauxEmpire" title="Modifier le pourcentage">✎ %</button>' : '') + '</div>' +
+      '<b>' + esc(fmtS(p ? p.montant : du)) + '</b>' +
+      '<div class="emp-sem">' + selSemaine('empire') + '</div>' +
+      (p ? '<div class="emp-ok">✓ Versée par ' + esc(p.par) + ' le ' + esc(p.le) + (ed ? ' <button class="btn lien" data-act="annulerP" data-id="' + esc(p.id) + '">annuler</button>' : '') + '</div>'
+        : '<small class="emp-base">' + esc(fmtS(recettes)) + ' de recettes cette semaine</small>' + (ed ? '<button class="btn or petit" data-act="payerEmpire"' + (du > 0 ? '' : ' disabled') + '>Valider le paiement</button>' : '')) +
+      '</div>';
+  }
   RENDUS.livre = () => {
     const L = lignesLivre(), per = S.f.lper || '4';
+    const soldeActuel = Math.round((S.d.tresor || []).reduce((t, x) => t + (x.sens === 'sortie' ? -1 : 1) * num(x.montant), 0) * 100) / 100;
     const cats = [...new Set((S.d.tresor || []).map(t => t.categorie).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
     const somme = (l, sens) => l.filter(t => (t.sens === 'sortie') === (sens === 'sortie')).reduce((a, t) => a + num(t.montant), 0);
     const rec = somme(L.l, 'entree'), dep = somme(L.l, 'sortie');
@@ -1125,13 +1180,13 @@
         '<td class="num recette">' + (t.sens === 'sortie' ? '' : esc(fmtS(t.montant))) + '</td><td class="num depense">' + (t.sens === 'sortie' ? esc(fmtS(t.montant)) : '') + '</td><td class="num solde' + (t.solde < 0 ? ' neg' : '') + '">' + esc(fmtS(t.solde)) + '</td></tr>');
     });
     $('page').innerHTML = entete('Livre de comptes', 'Le registre de toutes les écritures du trésor, ligne par ligne : recettes, dépenses et solde après chaque opération. Loyers, taxes, citoyenneté, amendes et soldes y sont inscrits automatiquement.',
-      '<button class="btn" data-act="imprimer">🖨 Imprimer</button><button class="btn" data-act="exportLivre">⬇ Exporter (CSV)</button>' + (niv('tresor') >= 2 ? '<button class="btn" data-act="mouv" data-s="entree">+ Recette</button><button class="btn or" data-act="mouv" data-s="sortie">+ Dépense</button>' : '')) +
+      '<button class="btn" data-act="exportLivre">⬇ Télécharger (PDF)</button>' + (niv('tresor') >= 2 ? '<button class="btn" data-act="mouv" data-s="entree">+ Recette</button><button class="btn or" data-act="mouv" data-s="sortie">+ Dépense</button>' : '')) +
       '<div class="filtres-livre"><select class="mini" data-f="lper" aria-label="Période">' + [['sem', 'Une semaine'], ['4', '4 dernières semaines'], ['12', '12 dernières semaines'], ['26', '6 derniers mois'], ['52', '12 derniers mois'], ['tout', 'Depuis le début'], ['perso', 'Dates au choix…']].map(o => '<option value="' + o[0] + '"' + (per === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
         (per === 'sem' ? selSemaine('livre') : '') + (per === 'perso' ? '<label class="mini-d">du <input type="date" data-f="ldu" value="' + esc(L.P.du) + '"></label><label class="mini-d">au <input type="date" data-f="lau" value="' + esc(L.P.au) + '"></label>' : '') +
         '<select class="mini" data-f="lsens" aria-label="Sens"><option value="">Recettes et dépenses</option><option value="entree"' + (S.f.lsens === 'entree' ? ' selected' : '') + '>Recettes</option><option value="sortie"' + (S.f.lsens === 'sortie' ? ' selected' : '') + '>Dépenses</option></select>' +
         '<select class="mini" data-f="lcat" aria-label="Catégorie"><option value="">Toutes les catégories</option>' + cats.map(c => '<option' + (S.f.lcat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
         '<input class="recherche" data-f="livre" placeholder="Chercher un libellé…" value="' + esc(S.f.livre || '') + '"></div>' +
-      '<div class="chiffres"><div class="chiffre"><b>' + esc(fmtS(L.ouverture)) + '</b><small>solde au début de la période</small></div><div class="chiffre"><b>' + esc(fmtS(rec)) + '</b><small>recettes' + (L.filtre ? ' (filtrées)' : '') + '</small></div><div class="chiffre"><b>' + esc(fmtS(dep)) + '</b><small>dépenses' + (L.filtre ? ' (filtrées)' : '') + '</small></div><div class="chiffre' + (L.cloture < 0 ? ' alerte' : '') + '"><b>' + esc(fmtS(L.cloture)) + '</b><small>solde en fin de période</small></div></div>' +
+      '<div class="chiffres"><div class="chiffre' + (soldeActuel < 0 ? ' alerte' : '') + '"><b>' + esc(fmtS(soldeActuel)) + '</b><small>solde actuel du trésor</small></div><div class="chiffre"><b>' + esc(fmtS(rec)) + '</b><small>recettes' + (L.filtre ? ' (filtrées)' : '') + '</small></div><div class="chiffre"><b>' + esc(fmtS(dep)) + '</b><small>dépenses' + (L.filtre ? ' (filtrées)' : '') + '</small></div>' + carteEmpire() + '</div>' +
       (L.l.length ? '<div class="grand-livre livre">' + tableau([['N°', 'num'], ['Date'], ['Libellé'], ['Catégorie'], ['Recette', 'num'], ['Dépense', 'num'], ['Solde', 'num']], lignes,
         '<tr><td colspan="4">Totaux — ' + L.l.length + ' écriture' + (L.l.length > 1 ? 's' : '') + '</td><td class="num">' + esc(fmtS(rec)) + '</td><td class="num">' + esc(fmtS(dep)) + '</td><td class="num">' + (rec - dep >= 0 ? '+ ' : '') + esc(fmtS(rec - dep)) + '</td></tr>') + '</div>' +
         (L.filtre ? '<p class="aide">Le solde de chaque ligne est celui du trésor après l\'opération, toutes catégories confondues.</p>' : '') : vide('Aucune écriture sur cette période.'));
@@ -1744,6 +1799,10 @@
     (S.d.affaires || []).filter(impayee).forEach(a => l.push({ qui: a.personne, quoi: 'Amende du ' + fmtJ(a.date), montant: a.amende, page: 'justice' }));
     return l.sort((a, b) => b.montant - a.montant);
   }
+  // ---------- Pages à construire ----------
+  RENDUS.monnaie = () => { $('page').innerHTML = entete('Frappe de monnaie', '') + '<div class="carte chantier">⚒️ Page en construction.</div>'; };
+  RENDUS.compagnie = () => { $('page').innerHTML = entete('Compagnie Orientale', '') + '<div class="carte chantier">⛵ Page en construction.</div>'; };
+
   RENDUS.bilan = () => {
     const nb = Number(S.f.bper || 12), B = donneesBilan(nb), ws = B.ws;
     const tE = ws.reduce((t, s) => t + B.parSem[s].entree, 0), tS = ws.reduce((t, s) => t + B.parSem[s].sortie, 0);
@@ -1753,7 +1812,7 @@
     const ligneCat = (k, tot) => '<tr><td>' + esc(k.split('|')[1]) + '</td><td class="num">' + esc(fmtS(B.cats[k])) + '</td><td class="num"><span class="barre-p"><i style="width:' + (tot ? Math.round(B.cats[k] / tot * 100) : 0) + '%"></i></span> ' + (tot ? Math.round(B.cats[k] / tot * 100) : 0) + ' %</td></tr>';
     $('page').innerHTML = entete('Bilan', 'Les finances de la Châtellerie d\'un coup d\'œil : l\'évolution du trésor, d\'où vient l\'argent et où il part, ce qui est attendu la semaine prochaine et les plus gros retards.',
       '<select class="mini" data-f="bper" aria-label="Période">' + [[4, '4 dernières semaines'], [8, '8 dernières semaines'], [12, '12 dernières semaines'], [26, '6 derniers mois'], [52, '12 derniers mois']].map(o => '<option value="' + o[0] + '"' + (nb === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
-      '<button class="btn" data-act="exportTresor">⬇ Exporter le trésor</button>') +
+      '<button class="btn" data-act="exportTresor">⬇ Trésor en PDF</button>') +
       '<div class="chiffres"><div class="chiffre"><b>' + esc(fmtS(B.soldes[ws[ws.length - 1]])) + '</b><small>solde actuel du trésor</small></div><div class="chiffre"><b>' + esc(fmtS(tE)) + '</b><small>entrées sur la période</small></div><div class="chiffre"><b>' + esc(fmtS(tS)) + '</b><small>sorties sur la période</small></div>' +
       '<div class="chiffre' + (tE - tS < 0 ? ' alerte' : '') + '"><b>' + (tE - tS >= 0 ? '+ ' : '') + esc(fmtS(tE - tS)) + '</b><small>bilan de la période</small></div></div>' +
       '<section class="carte graphe-c"><div class="tete"><h3>Entrées et sorties par semaine</h3><div class="legende"><span><i style="background:' + COUL.entree + '"></i>Entrées</span><span><i style="background:' + COUL.sortie + '"></i>Sorties</span></div></div><div class="graphe-z" id="gr-barres">' + grapheBarres(ws, B.parSem) + '<div class="infobulle" hidden></div></div></section>' +
@@ -1766,7 +1825,7 @@
       '<section class="carte" style="margin-top:14px"><h3>Prévision pour la ' + esc(fmtSem(ajout(semCour(), 7))) + '</h3><div class="grille deux"><div><p><b>Entrées attendues</b></p>' + (pv.entrees.length ? pv.entrees.map(x => '<div class="ligne-p"><span>' + esc(x[0]) + '</span><b>' + esc(fmtS(x[1])) + '</b></div>').join('') : vide('—')) +
         '</div><div><p><b>Sorties prévues</b></p>' + (pv.sorties.length ? pv.sorties.map(x => '<div class="ligne-p"><span>' + esc(x[0]) + '</span><b>' + esc(fmtS(x[1])) + '</b></div>').join('') : vide('—')) + '</div></div>' +
         '<p class="total-p">Bilan attendu : <b class="' + (pE - pS < 0 ? 'etat retard' : 'etat ok') + '">' + (pE - pS >= 0 ? '+ ' : '') + esc(fmtS(pE - pS)) + '</b> <small class="aide">— si tout le monde paie à l\'heure ; les taxes sont une estimation.</small></p></section>' +
-      '<section class="carte" style="margin-top:14px"><div class="tete"><h3>Les plus gros retards</h3>' + (rets.length ? '<button class="btn petit" data-act="exportRetards">⬇ Exporter</button>' : '') + '</div>' +
+      '<section class="carte" style="margin-top:14px"><div class="tete"><h3>Les plus gros retards</h3>' + (rets.length ? '<button class="btn petit" data-act="exportRetards">⬇ PDF</button>' : '') + '</div>' +
         (rets.length ? '<p class="aide">' + rets.length + ' débiteur(s), ' + esc(fmtS(totR)) + ' au total (hors semaines non déclarées, dont le montant est inconnu).</p>' + tableau([['Qui'], ['Quoi'], ['Montant', 'num'], ['', 'act']], rets.slice(0, 15).map(r => '<tr><td><b>' + esc(r.qui) + '</b></td><td>' + esc(r.quoi) + '</td><td class="num">' + (r.montant ? '<span class="etat retard">' + esc(fmtS(r.montant)) + '</span>' : '<small>?</small>') + '</td><td class="act">' + (niv(r.page) ? '<button class="btn petit" data-act="aller" data-p="' + r.page + '">Voir</button>' : '') + '</td></tr>')) : vide('Aucun retard. 👍')) + '</section>';
     // infobulles des graphiques
     const bulle = (zoneId, texte) => {
@@ -1814,9 +1873,17 @@
       else if (a === 'grAnnuler') { S.grille = null; dessiner(); }
       else if (a === 'grEnreg') { const d = await api('enregistrerGrille', { grilles: S.grille }); S.grille = null; maj(d); toast('Grille salariale enregistrée.'); }
       else if (a === 'exportLivre') exporterLivre();
+      else if (a === 'payerEmpire') {
+        const sem = S.sem.empire || semCour(), taux = num(S.d.reglages.taux_empire);
+        const recettes = (S.d.tresor || []).filter(t => t.sens !== 'sortie' && (t.date ? lundi(t.date) : t.semaine) === sem).reduce((x, t) => x + num(t.montant), 0), du = Math.round(recettes * taux) / 100;
+        if (confirm('Valider le versement de ' + fmtS(du) + ' à l\'Empire pour la ' + fmtSem(sem) + ' ?\nLe montant sortira du trésor.')) { maj(await api('payerEmpire', { semaine: sem, montant: du })); toast('Taxe à l\'Empire versée.'); }
+      }
+      else if (a === 'tauxEmpire') {
+        const v = prompt('Pourcentage de la taxe à l\'Empire :', String(S.d.reglages.taux_empire || '').replace('.', ','));
+        if (v !== null && v.trim() !== '') { maj(await api('tauxEmpire', { taux: v.replace(',', '.') })); toast('Taux de la taxe à l\'Empire modifié.'); }
+      }
       else if (a === 'carteT') ouvrirCarteT(b.dataset.k);
       else if (a === 'ajusterSolde') ouvrirAjustement();
-      else if (a === 'imprimer') window.print();
       else if (a === 'etab') ouvrirEtab(id, b.dataset.cat);
       else if (a === 'declarer') ouvrirDeclaration(id, b.dataset.s);
       else if (a === 'encTaxe') encaisserEtab(id, b.dataset.s, 'taxe');

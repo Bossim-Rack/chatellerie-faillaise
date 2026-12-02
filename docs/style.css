@@ -641,13 +641,6 @@ body[data-page="livre"] { --accent: #d9b56a; --ico: "📒"; }
 .livre td.solde.neg { color: #a3271d !important; }
 .livre .cat-l { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: .8rem; background: rgba(90, 55, 20, .12); border: 1px solid rgba(90, 55, 20, .3); white-space: nowrap; }
 .livre td:nth-child(2) { white-space: nowrap; }
-@media print {
-  body { background: #fff !important; color: #000; }
-  .nav, #moi, #menu-mobile, .entete .droite, .filtres-livre, .onglets-s, .barre-cit, .fc-act, .toast, header { display: none !important; }
-  .grand-livre .tableau-b, .fiche-cit { box-shadow: none !important; background: #fff !important; }
-  .chiffre { border: 1px solid #999 !important; background: #fff !important; }
-  .chiffre b, .chiffre small { color: #000 !important; text-shadow: none !important; }
-}
 
 /* Citoyenneté : identité du citoyen */
 .fc-id { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 10px 0 2px; padding: 8px 0 0; border-top: 1px dashed rgba(90, 55, 20, .35); }
@@ -822,3 +815,15 @@ button.fe-ent small { color: var(--doux); font-size: .78rem; margin-left: 4px; }
 .pl-filtre.on { background: var(--or); border-color: var(--or); color: #1d160c; font-weight: 700; }
 .pl-tri { display: flex; align-items: center; gap: 6px; font-size: .82rem; color: var(--doux); margin-bottom: 8px; }
 .pz.hors { opacity: .18; }
+
+/* Livre de comptes : taxe à l'Empire */
+.chiffre.empire { display: flex; flex-direction: column; gap: 6px; }
+.emp-tete { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.emp-sem .semaine { font-size: .78rem; margin: 0; }
+.emp-ok { color: #8fd18f; font-size: .85rem; }
+.emp-base { color: var(--doux); font-size: .8rem; }
+.chiffre.empire .btn.or { align-self: flex-start; }
+.carte.chantier { text-align: center; padding: 40px 16px; color: var(--doux); font-style: italic; font-size: 1.05rem; }
+.emp-sem .semaine { width: 100%; box-sizing: border-box; gap: 2px; padding: 2px 4px; flex-wrap: nowrap; }
+.emp-sem .semaine span { flex: 1; text-align: center; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.emp-sem .semaine button { padding: 2px 6px; min-width: 0; }

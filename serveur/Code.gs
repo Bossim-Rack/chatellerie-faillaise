@@ -45,7 +45,7 @@ const TABLES = {
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
-const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'tresor', 'bilan', 'annonces', 'comptes', 'journal', 'admin'];
+const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
 /** Droits proposés pour les pages ajoutées après coup, tant que le Jarl ne les a pas réglés lui-même pour ce grade. */
 const DROITS_NOUVEAUX = {
   intendant: { lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
@@ -56,7 +56,7 @@ const DROITS_NOUVEAUX = {
   garde: { lois: 1, planning: 1, armurerie: 1, justice: 1, prison: 1, recherches: 1 },
   recrue: { lois: 1, planning: 1, recherches: 1 }
 };
-const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', lancement: '' };
+const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', lancement: '', taux_empire: '10' };
 
 // =====================================================================
 //  Point d'entrée : la page envoie { action, jeton, args } en POST
@@ -104,6 +104,8 @@ const ACTIONS = {
   enregistrerCitoyen: ['citoyennete', 2, (c, a) => enregistrerCitoyen_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
+  payerEmpire: ['tresor', 2, (c, a) => payerEmpire_(c, a)],
+  tauxEmpire: ['tresor', 2, (c, a) => tauxEmpire_(c, a)],
   ajusterSolde: ['tresor', 2, (c, a) => ajusterSolde_(c, a)],
   annulerPaiement: ['tresor', 2, (c, a) => annulerPaiement_(c, a)],
   journal: ['journal', 1, () => journalListe_()],
@@ -412,7 +414,7 @@ function donnees_(c) {
   }
   if (voit('citoyennete') || bil) d.citoyens = lire_('Citoyens').map(sans_);
   else if (voit('entreprises') || voit('thaneries')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
-  const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil };
+  const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil, taxe_empire: voit('tresor') || bil };
   // loyers des entreprises installées sur un lieu du plan : visibles depuis la page Maisons (carte « Loyers perçus »)
   const entsLieux = {}; if (voit('maisons')) lire_('Maisons').forEach(h => { if (h.etab) entsLieux[h.etab] = true; });
   d.paiements = lire_('Paiements').filter(p => typesVus[p.type] || (p.type === 'salaire' && p.cible === c.id) || (p.type === 'loyer_etab' && entsLieux[p.cible])).map(sans_);
@@ -512,6 +514,23 @@ function enregistrerReglages_(qui, a) {
   return donnees_(qui);
 }
 
+// ---------- Taxe à l'Empire (versée chaque semaine depuis le trésor) ----------
+function payerEmpire_(qui, a) {
+  const semaine = lundi_(dateValide_(a.semaine) || aujourdhui_());
+  const montant = montant_(a.montant, 'Montant');
+  if (!(montant > 0)) throw new Error('Rien à verser pour cette semaine.');
+  payer_(qui, 'taxe_empire', 'empire', semaine, montant, 'Taxe à l\'Empire (' + reglages_().taux_empire + ' %)', '');
+  journal_(qui.nom, 'Taxe à l\'Empire versée', montant + ' (semaine du ' + semaine + ')');
+  return donnees_(qui);
+}
+function tauxEmpire_(qui, a) {
+  const t = String(Math.min(100, montant_(a.taux, 'Taux')));
+  const o = lire_('Reglages').find(x => x.id === 'taux_empire') || { id: 'taux_empire' };
+  o.valeur = t; ecrire_('Reglages', o);
+  journal_(qui.nom, 'Taxe à l\'Empire', 'taux ' + t + ' %');
+  return donnees_(qui);
+}
+
 // ---------- Missions ----------
 const STATUTS_MISSION = ['prevue', 'en_cours', 'terminee', 'annulee'];
 function enregistrerMission_(qui, a) {
@@ -583,8 +602,8 @@ function mouvement_(qui, sens, categorie, montant, libelle, semaine, ref) {
 function payer_(qui, type, cible, semaine, montant, libelle, note) {
   if (lire_('Paiements').some(p => p.type === type && p.cible === cible && p.semaine === semaine)) throw new Error('Déjà réglé pour la semaine du ' + semaine.split('-').reverse().join('/') + '.');
   const id = uid_('p');
-  const sens = type === 'salaire' ? 'sortie' : 'entree';
-  const cat = { taxe: 'Taxes', loyer_etab: 'Loyers', loyer_maison: 'Loyers', citoyennete: 'Citoyenneté', salaire: 'Salaires', amende: 'Amendes' }[type];
+  const sens = type === 'salaire' || type === 'taxe_empire' ? 'sortie' : 'entree';
+  const cat = { taxe: 'Taxes', loyer_etab: 'Loyers', loyer_maison: 'Loyers', citoyennete: 'Citoyenneté', salaire: 'Salaires', amende: 'Amendes', taxe_empire: 'Taxe impériale' }[type];
   const t = mouvement_(qui, sens, cat, montant, libelle, semaine, id);
   return ecrire_('Paiements', { id, type, cible, semaine, montant: String(montant), mouvement: t.id, note: texte_(note, 200), par: qui.nom, le: maintenant_() });
 }
