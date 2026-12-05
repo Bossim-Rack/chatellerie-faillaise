@@ -957,3 +957,11 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 .mc-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 5px; font-size: .72rem; border: 1px solid currentColor; }
 .mc-ecart { white-space: nowrap; }
 .mc-famille { max-width: 320px; }
+
+/* Déclaration : citoyenneté des salariés */
+.cit-sal { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--trait); }
+.cit-sal h4 { margin: 0 0 8px; font-size: .95rem; }
+.cit-sal h4 small { color: var(--doux); font-weight: 400; }
+.cit-ligne { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.cit-ligne span { flex: 1; }
+.cit-ligne.fait { color: var(--doux); }

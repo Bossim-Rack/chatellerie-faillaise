@@ -21,6 +21,7 @@
 /* ---------------- Ce qui remplace les services Google ---------------- */
 let CTX = null;   // contexte de l'appel en cours (tables chargées, écritures en attente…)
 
+const FORMATS_ = {};
 const Utilities = {
   DigestAlgorithm: { SHA_256: 'sha256' },
   Charset: { UTF_8: 'utf8' },
@@ -29,9 +30,9 @@ const Utilities = {
   base64Encode: v => Buffer.from(v).toString('base64'),
   base64EncodeWebSafe: v => Buffer.from(v).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
   formatDate(d, tz, f) {
-    const p = {};
-    new Intl.DateTimeFormat('en-GB', { timeZone: tz || 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-      .formatToParts(d instanceof Date ? d : new Date(d)).forEach(x => { p[x.type] = x.value; });
+    const p = {}, z = tz || 'Europe/Paris';   // un formateur par fuseau, gardé (en recréer un à chaque appel coûte cher)
+    const fmt = FORMATS_[z] || (FORMATS_[z] = new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }));
+    fmt.formatToParts(d instanceof Date ? d : new Date(d)).forEach(x => { p[x.type] = x.value; });
     const v = { yyyy: p.year, MM: p.month, dd: p.day, HH: p.hour, mm: p.minute, ss: p.second };
     return String(f).replace(/'([^']*)'|yyyy|MM|dd|HH|mm|ss/g, (m, lit) => (lit !== undefined ? lit : v[m]));
   },

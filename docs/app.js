@@ -685,12 +685,38 @@
     fenetre({ titre: 'Déclaration — ' + e.nom, large: th, html: '<p class="aide">' + esc(fmtSem(sem)) + ' · taux ' + taux + ' %</p>' +
       entree('de-rec', th ? 'Revenus totaux déclarés par la thanerie (septimes)' : 'Recettes de la semaine (septimes)', st.d ? st.d.recettes : '', 'type="number" min="0" step="1"') +
       (th ? '<p class="aide" style="margin-top:-4px">La taxe de la Châtellerie est calculée sur ce montant.</p>' + editeurDetail(e, st.d) : '') +
-      '<p>Taxe due à la Châtellerie : <b id="de-taxe">—</b></p>' + caseC('de-enc', 'Encaisser la taxe maintenant', true),
-      ouvert: () => { const c = () => { $('de-taxe').textContent = $('de-rec').value === '' ? '—' : fmtS(Math.round(num($('de-rec').value) * taux) / 100); }; $('de-rec').addEventListener('input', c); if (th) brancherDetail(); c(); },
+      '<p>Taxe due à la Châtellerie : <b id="de-taxe">—</b></p>' + caseC('de-enc', 'Encaisser la taxe maintenant', true) + blocCitSalaries(e, sem),
+      ouvert: () => { const c = () => { $('de-taxe').textContent = $('de-rec').value === '' ? '—' : fmtS(Math.round(num($('de-rec').value) * taux) / 100); }; $('de-rec').addEventListener('input', c); if (th) brancherDetail(); c(); brancherCitSalaries(); },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         if (val('de-rec') === '') throw new Error(th ? 'Indiquez le montant total déclaré par la thanerie.' : 'Indiquez les recettes.');
-        maj(await api('declarer', { etablissement: id, semaine: sem, recettes: val('de-rec'), detail: th ? lireDetail() : undefined, encaisser: val('de-enc') }));
-        toast(val('de-enc') ? 'Déclaration enregistrée et taxe encaissée.' : 'Déclaration enregistrée.'); } }] });
+        const cits = citSalariesCoches();
+        maj(await api('declarer', { etablissement: id, semaine: sem, recettes: val('de-rec'), detail: th ? lireDetail() : undefined, encaisser: val('de-enc'), citoyens: cits }));
+        toast((val('de-enc') ? 'Déclaration enregistrée et taxe encaissée' : 'Déclaration enregistrée') + (cits.length ? ', citoyenneté de ' + cits.length + ' salarié' + (cits.length > 1 ? 's' : '') + ' encaissée.' : '.')); } }] });
+  }
+  /** Salariés rattachés à un établissement (pour une thanerie : ceux de ses entreprises), sans doublon. */
+  const salariesRattaches = e => {
+    const ids = estThanerie(e) ? entsDe(e).filter(x => x.actif !== '') .reduce((t, x) => t.concat((x.salaries || []).map(String)), salariesDe(e)) : salariesDe(e);
+    return [...new Set(ids)].map(citoyen).filter(c => c && c.actif === '1').sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  };
+  /** Déclaration (taxe de la semaine S) : payer en même temps la citoyenneté des salariés rattachés pour la semaine suivante (S+1), payée d'avance. */
+  function blocCitSalaries(e, semTaxe) {
+    if (niv('citoyennete') < 2) return '';
+    const sal = salariesRattaches(e), sem = ajout(semTaxe, 7);
+    if (!sal.length) return '';
+    return '<div class="cit-sal"><h4>Citoyenneté des salariés, payée d\'avance <small>· ' + esc(fmtSem(sem)) + '</small></h4>' +
+      sal.map(c => {
+        const p = paiement('citoyennete', c.id, sem), m = montantCit(c);
+        const etat = p ? '<small class="etat ok">✓ déjà payée (' + esc(fmtS(p.montant)) + ')</small>' : !m ? '<small>exempté</small>' : '<b>' + esc(fmtS(m)) + '</b>';
+        return '<label class="case cit-ligne' + (p || !m ? ' fait' : '') + '"><input type="checkbox" class="cs-cit" value="' + esc(c.id) + '" data-m="' + m + '"' + (p || !m ? ' disabled' + (p ? ' checked' : '') : ' checked') + '> <span>' + esc(c.nom) + '</span>' + etat + '</label>';
+      }).join('') +
+      '<p class="aide" id="cs-total"></p></div>';
+  }
+  const citSalariesCoches = () => [...document.querySelectorAll('.cit-sal .cs-cit:checked:not(:disabled)')].map(i => i.value);
+  function brancherCitSalaries() {
+    const z = document.querySelector('.cit-sal');
+    if (!z) return;
+    const tot = () => { const l = [...z.querySelectorAll('.cs-cit:checked:not(:disabled)')]; $('cs-total').textContent = l.length ? 'Citoyenneté à encaisser : ' + fmtS(l.reduce((t, i) => t + num(i.dataset.m), 0)) + ' (' + l.length + ' salarié' + (l.length > 1 ? 's' : '') + ')' : 'Aucune citoyenneté à encaisser.'; };
+    z.addEventListener('change', tot); tot();
   }
   /** Corriger une taxe déjà encaissée : recettes déclarées et montant réellement payé. */
   function ouvrirCorrTaxe(id, sem) {

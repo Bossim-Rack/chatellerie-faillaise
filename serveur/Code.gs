@@ -918,6 +918,25 @@ function declarer_(qui, a) {
   ecrire_('Declarations', o);
   journal_(qui.nom, 'Déclaration', e.nom + ' : ' + recettes + ' de recettes, taxe ' + taxe + ' (semaine du ' + semaine + ')');
   if (a.encaisser) payer_(qui, 'taxe', e.id, semaine, taxe, 'Taxe ' + e.nom + ' (' + taux + ' % de ' + recettes + ')');
+  // citoyenneté des salariés rattachés, payée en même temps et d'avance : pour la semaine suivante (S+1)
+  const ids = (Array.isArray(a.citoyens) ? a.citoyens : []).map(String).filter((x, i, t) => t.indexOf(x) === i);
+  if (ids.length) {
+    const sc = new Date(semaine + 'T12:00:00Z'); sc.setUTCDate(sc.getUTCDate() + 7);
+    const semCit = sc.toISOString().slice(0, 10);
+    if (niveau_(qui, 'citoyennete') < 2) throw new Error('Vous n\'avez pas le droit d\'encaisser la citoyenneté.');
+    const cits = lire_('Citoyens'), deja = {};
+    lire_('Paiements').filter(p => p.type === 'citoyennete' && p.semaine === semCit).forEach(p => { deja[p.cible] = true; });
+    let n = 0, total = 0;
+    ids.forEach(id => {
+      const c = cits.find(x => x.id === id);
+      if (!c || deja[id]) return;
+      const m = Number(c.montant !== '' ? c.montant : reglages_().citoyennete) || 0;
+      if (!m) return;
+      payer_(qui, 'citoyennete', c.id, semCit, m, 'Citoyenneté ' + c.nom + ' (avec la déclaration de ' + e.nom + ')');
+      n++; total += m;
+    });
+    if (n) journal_(qui.nom, 'Citoyenneté', n + ' salarié(s) de ' + e.nom + ', ' + total + ' septimes (semaine du ' + semCit + ', payée d\'avance)');
+  }
   return donnees_(qui);
 }
 /** Corrige une taxe déjà encaissée : recettes déclarées et/ou montant réellement payé (déclaration, paiement et trésor suivent). */
