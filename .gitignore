@@ -2,3 +2,12 @@ node_modules/
 .apercu/
 .DS_Store
 .clasprc.json
+
+# API Cloudflare
+api/dist/
+api/import.sql
+.apercu-cf/
+.wrangler/
+api/.wrangler/
+# exports du Google Sheets (contiennent les empreintes de mots de passe) : ne jamais les publier
+*.xlsx

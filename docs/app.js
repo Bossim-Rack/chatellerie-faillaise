@@ -10,14 +10,14 @@
   // Pages : [id, icône, nom, clé de droit] ; ['-', 'Titre'] = début d'une section du menu
   const PAGES = [
     ['accueil', '🏰', 'Accueil', null],
-    ['-', 'La garde'], ['garde', '🛡️', 'Garde', 'garde'], ['missions', '⚔️', 'Missions', 'missions'], ['planning', '🗓️', 'Planning', 'planning'], ['armurerie', '🗡️', 'Armurerie', 'armurerie'], ['salaires', '💰', 'Salaires', 'salaires'],
+    ['-', 'La garde'], ['garde', '🛡️', 'Garde', 'garde'], ['missions', '⚔️', 'Missions', 'missions'], ['planning', '🗓️', 'Planning', 'planning'], ['armurerie', '🗡️', 'Armurerie', 'armurerie'],
     ['-', 'Justice'], ['justice', '⚖️', 'Justice', 'justice'], ['lois', '📖', 'Lois', 'lois'], ['prison', '🔒', 'Prison', 'prison'], ['recherches', '🎯', 'Avis de recherche', 'recherches'],
     ['-', 'Finances'], ['entreprises', '🏪', 'Entreprises', 'entreprises'], ['thaneries', '🌾', 'Thaneries', 'thaneries'], ['maisons', '🏠', 'Maisons', 'maisons'],
-    ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'], ['monnaie', '⚒️', 'Frappe de monnaie', 'monnaie'], ['compagnie', '⛵', 'Compagnie Orientale', 'compagnie'],
+    ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['salaires', '💰', 'Salaires', 'salaires'], ['stocks', '📦', 'Nos stocks', 'stocks'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'], ['monnaie', '⚒️', 'Frappe de monnaie', 'monnaie'], ['compagnie', '⛵', 'Compagnie Orientale', 'compagnie'],
     ['-', 'Administration'], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
   ];
-  const NOMS_DROITS = { garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', salaires: 'Salaires', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
-    entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', tresor: 'Trésor', bilan: 'Bilan', monnaie: 'Frappe de monnaie', compagnie: 'Compagnie Orientale', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
+  const NOMS_DROITS = { garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
+    entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', salaires: 'Salaires', stocks: 'Nos stocks', tresor: 'Trésor', bilan: 'Bilan', monnaie: 'Frappe de monnaie', compagnie: 'Compagnie Orientale', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
   const STATUTS_MISSION = { prevue: ['Prévue', '#4f86b8'], en_cours: ['En cours', '#d9822b'], terminee: ['Terminée', '#3f9b5a'], annulee: ['Annulée', '#7f8c8d'] };
   const TYPES_MISSION = ['Patrouille', 'Garde de porte', 'Escorte', 'Enquête', 'Arrestation', 'Surveillance', 'Collecte', 'Entraînement'];
 
@@ -35,7 +35,10 @@
   const fmtSem = s => 'semaine du ' + fmtCourt(s) + ' au ' + fmtCourt(ajout(s, 6));
   const semCour = () => lundi(S.d.aujourdhui);
   function semaines(debut, fin) { const out = []; for (let s = lundi(debut); s <= fin && out.length < 520; s = ajout(s, 7)) out.push(s); return out; }
-  const niv = p => !p ? 2 : (S.d && S.d.moi.droits[p]) || 0;
+  /** Pages retirées de l'appli (données conservées dans la base : retirer un nom de cette liste les fait revenir). */
+  const PAGES_RETIREES = ['justice', 'lois', 'prison', 'recherches', 'missions', 'planning', 'annonces'];
+  const retiree = p => PAGES_RETIREES.indexOf(p) >= 0;
+  const niv = p => !p ? 2 : PAGES_RETIREES.indexOf(p) >= 0 ? 0 : (S.d && S.d.moi.droits[p]) || 0;
   const grade = id => (S.d.grades.find(g => g.id === id) || { nom: '?', couleur: '#7f8c8d', salaire: 0, garde: false, rang: 0 });
   const statut = id => (S.d.statuts.find(s => s.id === id) || { nom: '?', couleur: '#7f8c8d', paye: false });
   const membre = id => S.d.membres.find(m => m.id === id);
@@ -300,9 +303,9 @@
     if (niv('entreprises') || niv('thaneries') || niv('maisons') || niv('citoyennete')) chiffres.push(['Paiements en retard', String(retards), retards > 0]);
     if (niv('missions')) chiffres.push(['Missions en cours', String((S.d.missions || []).filter(x => x.statut === 'en_cours').length)]);
     const imp = (S.d.affaires || []).filter(impayee);
-    if (S.d.affaires) chiffres.push(['Amendes impayées', imp.length ? fmtS(imp.reduce((t, a) => t + a.amende, 0)) : '0', imp.length > 0]);
-    if (S.d.detentions) chiffres.push(['Détenus', String(S.d.detentions.filter(x => x.statut === 'detenu').length)]);
-    if (S.d.avis) chiffres.push(['Avis de recherche actifs', String(S.d.avis.filter(x => x.statut === 'recherche').length)]);
+    if (S.d.affaires && niv('justice')) chiffres.push(['Amendes impayées', imp.length ? fmtS(imp.reduce((t, a) => t + a.amende, 0)) : '0', imp.length > 0]);
+    if (S.d.detentions && niv('prison')) chiffres.push(['Détenus', String(S.d.detentions.filter(x => x.statut === 'detenu').length)]);
+    if (S.d.avis && niv('recherches')) chiffres.push(['Avis de recherche actifs', String(S.d.avis.filter(x => x.statut === 'recherche').length)]);
     const paye = paiement('salaire', m.id, sc);
     const afaire = [];
     if (niv('salaires') >= 2) { const n = S.d.membres.filter(x => x.actif && grade(x.grade).garde && statut(x.statut).paye && !paiement('salaire', x.id, sc) && salaireDe(x) > 0).length; if (n) afaire.push(['salaires', n + ' salaire(s) à verser cette semaine']); }
@@ -319,16 +322,12 @@
     const aRediger = rapportsAFaire(m.id);
     const ann = annoncesVisibles();
     $('page').innerHTML = entete('Bienvenue, ' + m.nom, 'Nous sommes le ' + esc(fmtJ(auj)) + ', ' + esc(fmtSem(sc))) +
-      (ann.length ? '<section class="carte tableau-aff"><div class="tete"><h3>📢 Tableau d\'affichage</h3>' + (niv('annonces') ? '<button class="btn lien" data-act="aller" data-p="annonces">Toutes les annonces</button>' : '') + '</div>' + ann.slice(0, 4).map(carteAnnonce).join('') + '</section>' : '') +
+      (ann.length && !retiree('annonces') ? '<section class="carte tableau-aff"><div class="tete"><h3>📢 Tableau d\'affichage</h3>' + (niv('annonces') ? '<button class="btn lien" data-act="aller" data-p="annonces">Toutes les annonces</button>' : '') + '</div>' + ann.slice(0, 4).map(carteAnnonce).join('') + '</section>' : '') +
       (chiffres.length ? '<div class="chiffres">' + chiffres.map(c => '<div class="chiffre' + (c[2] ? ' alerte' : '') + '"><b>' + esc(c[1]) + '</b><small>' + esc(c[0]) + '</small></div>').join('') + '</div>' : '') +
       '<div class="grille">' +
-      '<div class="carte"><h3>Mon service</h3><p>' + badgeGrade(m.grade) + ' ' + badgeStatut(m.statut) + '</p>' +
-        (g.garde ? '<p>Solde : <b>' + esc(fmtS(salaireDe(m))) + '</b> par semaine' + (num(m.prime) ? ' <small>(dont ' + esc(fmtS(m.prime)) + ' de prime)</small>' : '') + '<br>' + (paye ? '<span class="etat ok">✓ Payé cette semaine</span>' : '<span class="etat neutre">Pas encore payé cette semaine</span>') + '</p>' : '<p class="aide">Ce grade ne reçoit pas de solde de la garde.</p>') +
-        (maRetenue ? '<p class="etat retard">Retenue à venir sur ton solde : ' + esc(fmtS(maRetenue)) + ' (équipement)</p>' : '') + '</div>' +
-      (g.garde || mesGardes.length ? '<div class="carte"><h3>Mes gardes cette semaine</h3>' + (mesGardes.length ? mesGardes.map(p => '<p><b>' + esc(JOURS[p.jour]) + '</b> ' + esc(fmtCourt(ajout(p.semaine, p.jour))) + ' · ' + esc(CRENEAUX[p.creneau]) + ' · ' + esc(p.poste) + '</p>').join('') : vide('Aucune garde prévue pour toi cette semaine.')) + '</div>' : '') +
-      '<div class="carte"><h3>Mes missions</h3>' + (mesMissions.length ? mesMissions.map(x => '<p>' + badge(STATUTS_MISSION[x.statut][0], STATUTS_MISSION[x.statut][1]) + ' <b>' + esc(x.titre) + '</b>' + (x.lieu ? ' <small>· ' + esc(x.lieu) + '</small>' : '') + (x.debut ? ' <small>· ' + esc(fmtJ(x.debut)) + '</small>' : '') + '</p>').join('') : vide('Aucune mission en cours pour toi.')) +
-        (aRediger.length ? '<p style="margin-top:10px"><b>Rapports à rédiger</b></p>' + aRediger.map(x => '<p><button class="btn petit or" data-act="rapport" data-m="' + esc(x.id) + '">✍ ' + esc(x.titre) + '</button></p>').join('') : '') + '</div>' +
-      (mesPrets.length ? '<div class="carte"><h3>Mon équipement</h3>' + mesPrets.map(p => '<p>🗡️ ' + esc(p.nomEquipement) + (p.quantite > 1 ? ' × ' + p.quantite : '') + ' <small>· depuis le ' + esc(fmtJ(p.sortie)) + '</small></p>').join('') + '</div>' : '') +
+      (!retiree('planning') && (g.garde || mesGardes.length) ? '<div class="carte"><h3>Mes gardes cette semaine</h3>' + (mesGardes.length ? mesGardes.map(p => '<p><b>' + esc(JOURS[p.jour]) + '</b> ' + esc(fmtCourt(ajout(p.semaine, p.jour))) + ' · ' + esc(CRENEAUX[p.creneau]) + ' · ' + esc(p.poste) + '</p>').join('') : vide('Aucune garde prévue pour toi cette semaine.')) + '</div>' : '') +
+      (retiree('missions') ? '' : '<div class="carte"><h3>Mes missions</h3>' + (mesMissions.length ? mesMissions.map(x => '<p>' + badge(STATUTS_MISSION[x.statut][0], STATUTS_MISSION[x.statut][1]) + ' <b>' + esc(x.titre) + '</b>' + (x.lieu ? ' <small>· ' + esc(x.lieu) + '</small>' : '') + (x.debut ? ' <small>· ' + esc(fmtJ(x.debut)) + '</small>' : '') + '</p>').join('') : vide('Aucune mission en cours pour toi.')) +
+        (aRediger.length ? '<p style="margin-top:10px"><b>Rapports à rédiger</b></p>' + aRediger.map(x => '<p><button class="btn petit or" data-act="rapport" data-m="' + esc(x.id) + '">✍ ' + esc(x.titre) + '</button></p>').join('') : '') + '</div>') +
       (afaire.length ? '<div class="carte"><h3>À faire</h3>' + afaire.map(a => '<p><button class="btn lien" data-act="aller" data-p="' + a[0] + '">' + esc(a[1]) + '</button></p>').join('') + '</div>' : '') +
       '</div>';
   };
@@ -346,7 +345,7 @@
         return '<article class="soldat' + (statut(m.statut).paye ? '' : ' repos') + '"><svg class="ecu" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 3 8v13c0 12 8 20 17 23 9-3 17-11 17-23V8z" fill="' + esc(g.couleur) + '" stroke="rgba(0,0,0,.45)" stroke-width="1.5"/>' +
           [0, 1, 2, 3].slice(0, ch).map(i => '<path d="M9 ' + (16 + i * 6) + ' 20 ' + (10 + i * 6) + ' 31 ' + (16 + i * 6) + '" fill="none" stroke="rgba(255,245,220,.85)" stroke-width="2.6" stroke-linejoin="round"/>').join('') + '</svg>' +
           '<div class="fiche-s"><h3>' + esc(m.nom) + '</h3><div>' + badgeGrade(m.grade) + ' ' + badgeStatut(m.statut) + '</div>' +
-          '<p class="meta">' + (g.garde ? 'Solde : <b>' + esc(fmtS(salaireDe(m))) + '</b>' + (num(m.prime) ? ' <small>(dont ' + esc(fmtS(m.prime)) + ' de prime)</small>' : '') : 'Hors solde') + ' · ' + enCours(m.id) + ' mission(s) en cours</p>' +
+          '<p class="meta">' + (g.garde ? 'Solde : <b>' + esc(fmtS(salaireDe(m))) + '</b>' + (num(m.prime) ? ' <small>(dont ' + esc(fmtS(m.prime)) + ' de prime)</small>' : '') : 'Hors solde') + (retiree('missions') ? '' : ' · ' + enCours(m.id) + ' mission(s) en cours') + '</p>' +
           (ed ? '<button class="btn petit" data-act="membre" data-id="' + esc(m.id) + '">Modifier</button>' : '') + '</div></article>'; }).join('') + '</div>' +
         '<p class="aide" style="margin-top:12px">' + ms.length + ' membre(s) · soldes à verser chaque semaine : <b>' + esc(fmtS(total)) + '</b> · les chevrons indiquent le rang.</p>' : vide('Aucun membre.'));
   };
@@ -1251,9 +1250,10 @@
     fenetre({ titre: g ? 'Grade : ' + g.nom : 'Nouveau grade', large: true, html:
       '<div class="rang">' + entree('gr-nom', 'Nom', g && g.nom, 'maxlength="40"') + entree('gr-rang', 'Rang (plus haut = plus élevé)', g ? g.rang : 10, 'type="number" min="0" max="99"' + (sys ? ' disabled' : '')) + entree('gr-sal', 'Solde hebdomadaire', g ? g.salaire : 0, 'type="number" min="0" step="1"') + champ('', 'Couleur', '<input id="gr-coul" type="color" value="' + esc(g ? g.couleur : '#7f8c8d') + '" style="height:38px;padding:2px">') + '</div>' +
       caseC('gr-garde', 'Fait partie de la garde (apparaît dans le personnel et reçoit un solde)', g ? g.garde : true) +
-      (sys ? '<p class="aide">Le Jarl a toujours tous les droits.</p>' : '<h3>Droits par page</h3><div class="tableau-b"><table class="t droits"><tbody>' + Object.keys(NOMS_DROITS).map(p => '<tr><td>' + esc(NOMS_DROITS[p]) + '</td><td><select data-droit="' + p + '"><option value="0">Invisible</option><option value="1"' + (g && g.droits[p] === 1 ? ' selected' : '') + '>👁 Lecture seule</option><option value="2"' + (g && g.droits[p] === 2 ? ' selected' : '') + '>✎ Modification</option></select></td></tr>').join('') + '</tbody></table></div>'),
+      (sys ? '<p class="aide">Le Jarl a toujours tous les droits.</p>' : '<h3>Droits par page</h3><div class="tableau-b"><table class="t droits"><tbody>' + Object.keys(NOMS_DROITS).filter(p => PAGES_RETIREES.indexOf(p) < 0).map(p => '<tr><td>' + esc(NOMS_DROITS[p]) + '</td><td><select data-droit="' + p + '"><option value="0">Invisible</option><option value="1"' + (g && g.droits[p] === 1 ? ' selected' : '') + '>👁 Lecture seule</option><option value="2"' + (g && g.droits[p] === 2 ? ' selected' : '') + '>✎ Modification</option></select></td></tr>').join('') + '</tbody></table></div>'),
       boutons: (g && !sys ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer le grade « ' + g.nom + ' » ?', f: async () => { maj(await api('supprimerGrade', { id: g.id })); toast('Grade supprimé.'); } }] : []).concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         const droits = {}; $('mg-corps').querySelectorAll('[data-droit]').forEach(s => { droits[s.dataset.droit] = Number(s.value); });
+        if (g) PAGES_RETIREES.forEach(p => { if (g.droits[p] !== undefined) droits[p] = g.droits[p]; });   // garde les droits des pages retirées, pour le jour où elles reviennent
         maj(await api('enregistrerGrade', { id: g ? g.id : '', nom: val('gr-nom'), rang: val('gr-rang'), salaire: val('gr-sal'), couleur: val('gr-coul'), garde: val('gr-garde'), droits }));
         toast('Grade enregistré.'); } }]) });
   }
@@ -1677,7 +1677,7 @@
   const ETATS_PRET = { prete: ['En prêt', '#4f86b8'], rendu: ['Rendu', '#3f9b5a'], abime: ['Rendu abîmé', '#d9822b'], perdu: ['Perdu', '#c0392b'] };
   const enPret = id => (S.d.prets || []).filter(p => p.equipement === id && p.etat === 'prete').reduce((t, p) => t + p.quantite, 0);
   RENDUS.armurerie = () => {
-    const ed = niv('armurerie') >= 2, tab = S.f.artab || 'stock', eqs = S.d.equipements || [], prets = S.d.prets || [], auj = S.d.aujourdhui;
+    const ed = niv('armurerie') >= 2, tab = S.f.artab || 'stock', eqs = (S.d.equipements || []).filter(estArmurerie), prets = S.d.prets || [], auj = S.d.aujourdhui;
     const encours = prets.filter(p => p.etat === 'prete'), q = normal(S.f.arq || '');
     let corps = '';
     if (tab === 'stock') {
@@ -1705,9 +1705,68 @@
       '<div class="chiffre' + (encours.some(p => ecart(p.sortie, auj) > 14) ? ' alerte' : '') + '"><b>' + encours.filter(p => ecart(p.sortie, auj) > 14).length + '</b><small>prêts de plus de 2 semaines</small></div><div class="chiffre"><b>' + esc(fmtS(prets.filter(p => p.retenue && !p.retenue_paiement).reduce((t, p) => t + p.retenue, 0))) + '</b><small>de retenues à prélever</small></div></div>' +
       onglets('artab', [['stock', 'Stock', eqs.length], ['prets', 'Prêts en cours', encours.length], ['histo', 'Historique']], 'stock') + corps;
   };
+  // =====================================================================
+  //  Nos stocks : tous les produits des coffres (l'Armurerie n'en montre que la catégorie « Armurerie »)
+  // =====================================================================
+  const CATEGORIES_STOCK = ['Armurerie', 'Nourriture', 'Matériaux', 'Potions', 'Divers'];
+  const familleDe = e => String(e && e.famille || '').trim() || 'Armurerie';
+  const estArmurerie = e => normal(familleDe(e)) === 'armurerie';
+  const famillesStock = () => [...new Set(CATEGORIES_STOCK.concat((S.d.equipements || []).map(familleDe)))];
+  function produitsStock() {
+    const q = normal(S.f.stq || ''), fam = S.f.stfam || '';
+    return (S.d.equipements || []).filter(e => (!fam || familleDe(e) === fam) && (!q || normal(e.nom + ' ' + familleDe(e) + ' ' + (e.categorie || '') + ' ' + (e.note || '')).indexOf(q) >= 0))
+      .sort((a, b) => familleDe(a).localeCompare(familleDe(b), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+  }
+  RENDUS.stocks = () => {
+    const ed = niv('stocks') >= 2, tous = S.d.equipements || [], l = produitsStock(), fam = S.f.stfam || '';
+    const pieces = tous.reduce((t, e) => t + e.quantite, 0), valeur = tous.reduce((t, e) => t + e.quantite * e.valeur, 0);
+    const parFam = {}; tous.forEach(e => { const f = familleDe(e); parFam[f] = (parFam[f] || 0) + 1; });
+    const fams = famillesStock().filter(f => parFam[f]);
+    const groupes = {}; l.forEach(e => { (groupes[familleDe(e)] = groupes[familleDe(e)] || []).push(e); });
+    const lignes = [];
+    Object.keys(groupes).forEach(f => {
+      const g = groupes[f];
+      lignes.push('<tr class="sem-livre"><td colspan="3">' + esc(f) + ' <small>· ' + g.length + ' produit' + (g.length > 1 ? 's' : '') + '</small></td><td class="num">' + g.reduce((t, e) => t + e.quantite, 0) + '</td><td></td><td class="num">' + esc(fmtS(g.reduce((t, e) => t + e.quantite * e.valeur, 0))) + '</td>' + (ed ? '<td></td>' : '') + '</tr>');
+      g.forEach(e => {
+        const pr = estArmurerie(e) ? enPret(e.id) : 0;
+        lignes.push('<tr' + (e.quantite ? '' : ' class="inactif"') + '><td><b>' + esc(e.nom) + '</b>' + (e.note ? '<br><small>' + esc(e.note) + '</small>' : '') + '</td><td>' + esc(f) + '</td><td>' + esc(e.categorie || '') + '</td>' +
+          '<td class="num">' + e.quantite + (pr ? '<br><small>dont ' + pr + ' en prêt</small>' : '') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.valeur)) : '—') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.quantite * e.valeur)) : '—') + '</td>' +
+          (ed ? '<td class="act"><button class="btn petit" data-act="produit" data-id="' + esc(e.id) + '">Modifier</button></td>' : '') + '</tr>');
+      });
+    });
+    $('page').innerHTML = entete('Nos stocks', 'Tout ce que contiennent les coffres de la Châtellerie. La page Armurerie ne montre que les produits de la catégorie « Armurerie » (et gère leurs prêts).',
+      '<input class="recherche" data-f="stq" placeholder="Chercher un produit…" value="' + esc(S.f.stq || '') + '"><button class="btn" data-act="exportStocks">⬇ PDF</button>' + (ed ? '<button class="btn or" data-act="produit">+ Ajouter un produit</button>' : '')) +
+      '<div class="chiffres"><div class="chiffre"><b>' + tous.length + '</b><small>produits différents</small></div><div class="chiffre"><b>' + pieces + '</b><small>pièces dans les coffres</small></div>' +
+      '<div class="chiffre"><b>' + esc(fmtS(valeur)) + '</b><small>valeur des stocks</small></div><div class="chiffre' + (tous.some(e => !e.quantite) ? ' alerte' : '') + '"><b>' + tous.filter(e => !e.quantite).length + '</b><small>produits épuisés</small></div></div>' +
+      (fams.length > 1 ? '<div class="onglets-s">' + [['', 'Tout', tous.length]].concat(fams.map(f => [f, f, parFam[f]])).map(o => '<button class="' + (fam === o[0] ? 'on' : '') + '" data-act="stockFam" data-v="' + esc(o[0]) + '">' + esc(o[1]) + ' <small>' + o[2] + '</small></button>').join('') + '</div>' : '') +
+      (l.length ? tableau([['Produit'], ['Catégorie'], ['Type'], ['Quantité', 'num'], ['Valeur unitaire', 'num'], ['Valeur', 'num']].concat(ed ? [['', 'act']] : []), lignes)
+        : vide(tous.length ? 'Aucun produit ne correspond.' : 'Les coffres sont vides : ajoutez un premier produit.'));
+  };
+  function ouvrirProduit(id) {
+    const e = id ? (S.d.equipements || []).find(x => x.id === id) : null;
+    const types = [...new Set((S.d.equipements || []).map(x => x.categorie).filter(Boolean).concat(['Armes', 'Protections', 'Matériel', 'Montures']))];
+    const fam = e ? familleDe(e) : (S.f.stfam || 'Divers'), pr = e && estArmurerie(e) ? enPret(e.id) : 0;
+    fenetre({ titre: e ? e.nom : 'Nouveau produit', html:
+      '<div class="rang">' + entree('st-nom', 'Nom', e && e.nom, 'maxlength="80" placeholder="Ex. : Miche de pain"') +
+        champ('', 'Catégorie', '<input id="st-fam" list="st-fams" maxlength="40" value="' + esc(fam) + '"><datalist id="st-fams">' + famillesStock().map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
+      '<div class="rang">' + entree('st-q', 'Quantité', e ? e.quantite : 1, 'type="number" min="' + pr + '" step="1"') + entree('st-v', 'Valeur unitaire (septimes)', e ? e.valeur : 0, 'type="number" min="0" step="1"') +
+        champ('', 'Type (facultatif)', '<input id="st-type" list="st-types" maxlength="40" value="' + esc(e ? e.categorie || '' : '') + '" placeholder="Ex. : Armes"><datalist id="st-types">' + types.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
+      zone('st-note', 'Note', e && e.note, 'maxlength="500"') +
+      '<p class="aide">Choisissez une catégorie de la liste ou tapez-en une nouvelle. Les produits de la catégorie « Armurerie » apparaissent aussi dans la page Armurerie' + (pr ? ' (' + pr + ' pièce(s) de ce produit sont en prêt)' : '') + '.</p>',
+      boutons: (e ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Retirer « ' + e.nom + ' » des stocks ?', f: async () => { maj(await api('supprimerProduit', { id: e.id })); toast('Produit retiré.'); } }] : [])
+        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('enregistrerProduit', { id: e ? e.id : '', nom: val('st-nom'), famille: val('st-fam'), categorie: val('st-type'), quantite: val('st-q'), valeur: val('st-v'), note: val('st-note') })); toast('Stocks mis à jour.'); } }]) });
+  }
+  function exporterStocks() {
+    const l = produitsStock();
+    telecharger('stocks-faillaise-' + S.d.aujourdhui + '.csv', [['Produit', 'Catégorie', 'Type', 'Quantité', 'Valeur unitaire', 'Valeur', 'Note']]
+      .concat(l.map(e => [e.nom, familleDe(e), e.categorie || '', e.quantite, e.valeur, e.quantite * e.valeur, e.note || '']))
+      .concat([['Total', '', '', l.reduce((t, e) => t + e.quantite, 0), '', l.reduce((t, e) => t + e.quantite * e.valeur, 0), '']]),
+      'Nos stocks' + (S.f.stfam ? ' — ' + S.f.stfam : '') + ' — ' + fmtJ(S.d.aujourdhui));
+  }
+
   function ouvrirEquipement(id) {
     const e = id ? (S.d.equipements || []).find(x => x.id === id) : null;
-    const cats = [...new Set(['Armes', 'Protections', 'Matériel', 'Montures'].concat((S.d.equipements || []).map(x => x.categorie).filter(Boolean)))];
+    const cats = [...new Set(['Armes', 'Protections', 'Matériel', 'Montures'].concat((S.d.equipements || []).filter(estArmurerie).map(x => x.categorie).filter(Boolean)))];
     fenetre({ titre: e ? e.nom : 'Nouvel équipement', html:
       '<div class="rang">' + entree('eq-nom', 'Nom', e && e.nom, 'maxlength="80" placeholder="Ex. : Épée d\'acier"') + champ('', 'Catégorie', '<input id="eq-cat" list="eq-cats" maxlength="40" value="' + esc(e ? e.categorie : '') + '"><datalist id="eq-cats">' + cats.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
       '<div class="rang">' + entree('eq-q', 'Quantité possédée', e ? e.quantite : 1, 'type="number" min="0" step="1"') + entree('eq-v', 'Valeur unitaire (septimes)', e ? e.valeur : 0, 'type="number" min="0" step="1"') + '</div>' + zone('eq-note', 'Note', e && e.note, 'maxlength="500"'),
@@ -1796,12 +1855,63 @@
     });
     (S.d.maisons || []).forEach(h => { const r = retardsMaison(h); if (r.length) l.push({ qui: h.nom + (h.occupant ? ' (' + h.occupant + ')' : ''), quoi: 'Maison : ' + r.length + ' loyer(s)', montant: r.length * num(h.loyer), page: 'maisons' }); });
     (S.d.citoyens || []).forEach(c => { const r = etatCit(c).retard; if (r.length) l.push({ qui: c.nom, quoi: 'Citoyenneté : ' + r.length + ' semaine(s)', montant: r.length * montantCit(c), page: 'citoyennete' }); });
-    (S.d.affaires || []).filter(impayee).forEach(a => l.push({ qui: a.personne, quoi: 'Amende du ' + fmtJ(a.date), montant: a.amende, page: 'justice' }));
+    if (niv('justice')) (S.d.affaires || []).filter(impayee).forEach(a => l.push({ qui: a.personne, quoi: 'Amende du ' + fmtJ(a.date), montant: a.amende, page: 'justice' }));
     return l.sort((a, b) => b.montant - a.montant);
   }
   // ---------- Pages à construire ----------
   RENDUS.monnaie = () => { $('page').innerHTML = entete('Frappe de monnaie', '') + '<div class="carte chantier">⚒️ Page en construction.</div>'; };
-  RENDUS.compagnie = () => { $('page').innerHTML = entete('Compagnie Orientale', '') + '<div class="carte chantier">⛵ Page en construction.</div>'; };
+  // ---------- Compagnie Orientale : les commandes des six compagnies ----------
+  const COMPAGNIES = [
+    ['cote-dor', 'Compagnie commerciale de la côte d\'Or'], ['tourbevase', 'Comptoir Tourbevase'], ['senchal', 'Consortium des Sucreries de Senchal'],
+    ['elegance', 'Élégance Divine, Tailleur Impérial'], ['acier', 'Confrérie de l\'Acier de Cyrodiil'], ['daguefilante', 'Guilde des Armuriers de Daguefilante']
+  ];
+  const commande = id => (S.d.compagnie || []).find(x => x.id === id) || { id, lignes: [], montant: 0, realise_par: '' };
+  const produitStock = id => (S.d.equipements || []).find(e => e.id === id);
+  const septims = n => Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' Septims';
+  RENDUS.compagnie = () => {
+    const ed = niv('compagnie') >= 2;
+    const cartes = COMPAGNIES.map(([id, nom]) => {
+      const c = commande(id), lignes = c.lignes.map(l => ({ l, e: produitStock(l.produit) }));
+      const pret = lignes.length > 0 && lignes.every(x => x.e && x.e.quantite >= x.l.quantite);
+      return '<div class="ban-col">' +
+        (ed ? '<button class="btn petit ban-modif" data-act="compagnie" data-id="' + id + '">✎ Modifier</button>' : '') +
+        '<article class="banniere' + (pret ? ' prete' : '') + '">' +
+          '<header class="ban-tete"><h3>' + esc(nom) + '</h3></header>' +
+          '<img class="ban-blason" src="images/compagnie/' + id + '.png" alt="">' +
+          '<div class="ban-corps">' +
+            (lignes.length ? lignes.map(({ l, e }) => {
+              const a = e ? e.quantite : 0, ok = a >= l.quantite;
+              return '<div class="ban-ligne"><b>' + esc(e ? e.nom : 'Produit retiré des stocks') + '</b><span class="ban-x">x</span><span class="ban-q ' + (ok ? 'ok' : 'manque') + '">' + a.toLocaleString('fr-FR') + ' / ' + l.quantite.toLocaleString('fr-FR') + '</span></div>';
+            }).join('') : '<p class="ban-vide">Aucune commande pour l\'instant.</p>') +
+            '<div class="ban-realise"><span>Réalisé par</span><b>' + esc(c.realise_par || '') + '</b></div>' +
+          '</div>' +
+          '<footer class="ban-pied">' + (pret ? '<small>✓ Commande prête</small>' : '') + (c.montant ? septims(c.montant) : '— Septims') + '</footer>' +
+        '</article></div>';
+    }).join('');
+    $('page').innerHTML = entete('Compagnie Orientale', 'Les commandes des six compagnies. Chaque carte compare nos stocks (à gauche) à la quantité demandée (à droite) ; le montant en bas est ce que la compagnie nous accorde si la commande est complétée.') +
+      '<div class="bannieres">' + cartes + '</div>';
+  };
+  function ouvrirCompagnie(id) {
+    const c = commande(id), nom = (COMPAGNIES.find(x => x[0] === id) || [])[1];
+    const prods = (S.d.equipements || []).slice().sort((a, b) => familleDe(a).localeCompare(familleDe(b), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+    const ligne = (l) => '<div class="rang cmp-ligne">' + champ('', 'Produit (nos stocks)', '<select class="cmp-p"><option value="">— Choisir —</option>' +
+        famillesStock().filter(f => prods.some(e => familleDe(e) === f)).map(f => '<optgroup label="' + esc(f) + '">' + prods.filter(e => familleDe(e) === f).map(e => '<option value="' + esc(e.id) + '"' + (l && l.produit === e.id ? ' selected' : '') + '>' + esc(e.nom) + ' (' + e.quantite + ' en stock)</option>').join('') + '</optgroup>').join('') + '</select>') +
+      champ('', 'Quantité demandée', '<input class="cmp-q" type="number" min="1" step="1" value="' + esc(l ? l.quantite : 1) + '">') + '<button class="btn petit danger cmp-suppr" type="button" title="Retirer ce produit" aria-label="Retirer ce produit">✕</button></div>';
+    fenetre({ titre: nom, large: true, html:
+      (prods.length ? '' : '<p class="aide">Les stocks sont vides : ajoutez d\'abord les produits dans « Nos stocks ».</p>') +
+      '<div id="cmp-lignes">' + c.lignes.map(ligne).join('') + '</div>' +
+      '<button class="btn" type="button" id="cmp-ajout"' + (prods.length ? '' : ' disabled') + '>+ Ajouter un produit</button>' +
+      '<div class="rang" style="margin-top:14px">' + entree('cmp-m', 'Montant accordé si la commande est complétée (septimes)', c.montant || 0, 'type="number" min="0" step="1"') + entree('cmp-r', 'Réalisé par (facultatif)', c.realise_par || '', 'maxlength="80"') + '</div>',
+      ouvert: () => {
+        $('cmp-ajout').onclick = () => { $('cmp-lignes').insertAdjacentHTML('beforeend', ligne(null)); };
+        $('cmp-lignes').onclick = ev => { const x = ev.target.closest('.cmp-suppr'); if (x) x.closest('.cmp-ligne').remove(); };
+        if (!c.lignes.length && prods.length) $('cmp-ajout').click();
+      },
+      boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
+        const lignes = [...document.querySelectorAll('#cmp-lignes .cmp-ligne')].map(r => ({ produit: r.querySelector('.cmp-p').value, quantite: r.querySelector('.cmp-q').value })).filter(l => l.produit);
+        maj(await api('enregistrerCompagnie', { id, lignes, montant: val('cmp-m'), realise_par: val('cmp-r') })); toast('Commande enregistrée.');
+      } }] });
+  }
 
   RENDUS.bilan = () => {
     const nb = Number(S.f.bper || 12), B = donneesBilan(nb), ws = B.ws;
@@ -1925,6 +2035,10 @@
       else if (a === 'garde') ouvrirGarde(id, b.dataset.j, b.dataset.c);
       else if (a === 'copierPl') { const sem = S.sem.planning || semCour(); if (confirm('Recopier les gardes de la semaine précédente sur la ' + fmtSem(sem) + ' ?')) { maj(await api('copierPlanning', { semaine: sem })); toast('Planning recopié.'); } }
       else if (a === 'equipement') ouvrirEquipement(id);
+      else if (a === 'produit') ouvrirProduit(id);
+      else if (a === 'compagnie') ouvrirCompagnie(id);
+      else if (a === 'stockFam') { S.f.stfam = b.dataset.v; dessiner(); }
+      else if (a === 'exportStocks') exporterStocks();
       else if (a === 'preter') ouvrirPret(id);
       else if (a === 'retour') retourPret(id, b.dataset.e);
       else if (a === 'exportTresor') exporterTresor();

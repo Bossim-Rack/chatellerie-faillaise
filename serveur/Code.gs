@@ -36,20 +36,21 @@ const TABLES = {
   Avis: ['id', 'personne', 'signalement', 'motif', 'prime', 'danger', 'statut', 'depuis', 'note', 'modifie_par', 'modifie_le'],
   Annonces: ['id', 'titre', 'texte', 'epingle', 'grades', 'expire', 'par', 'le', 'modifie_le'],
   Rapports: ['id', 'mission', 'auteur', 'texte', 'statut', 'remarque', 'valide_par', 'le', 'modifie_le'],
-  Equipements: ['id', 'nom', 'categorie', 'quantite', 'valeur', 'note', 'modifie_par', 'modifie_le'],
+  Equipements: ['id', 'nom', 'categorie', 'quantite', 'valeur', 'note', 'modifie_par', 'modifie_le', 'famille'],   // famille : catégorie de « Nos stocks » (vide = Armurerie)
   Prets: ['id', 'equipement', 'membre', 'quantite', 'sortie', 'retour', 'etat', 'retenue', 'retenue_paiement', 'note', 'par', 'le'],
   Planning: ['id', 'semaine', 'jour', 'creneau', 'poste', 'membres', 'note', 'modifie_par', 'modifie_le'],
   Lois: ['id', 'numero', 'titre', 'categories', 'texte', 'mots_cles', 'infractions', 'statut', 'date', 'modifie_par', 'modifie_le', 'type'],
+  Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail']
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
-const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
+const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
 /** Droits proposés pour les pages ajoutées après coup, tant que le Jarl ne les a pas réglés lui-même pour ce grade. */
 const DROITS_NOUVEAUX = {
-  intendant: { lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
-  capitaine: { lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 1, annonces: 2 },
+  intendant: { stocks: 2, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
+  capitaine: { stocks: 1, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 1, annonces: 2 },
   lieutenant: { lois: 1, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, annonces: 1 },
   percepteur: { lois: 1, justice: 1, bilan: 1 },
   sergent: { lois: 1, planning: 1, armurerie: 1, justice: 2, prison: 2, recherches: 2 },
@@ -106,6 +107,7 @@ const ACTIONS = {
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
   payerEmpire: ['tresor', 2, (c, a) => payerEmpire_(c, a)],
   tauxEmpire: ['tresor', 2, (c, a) => tauxEmpire_(c, a)],
+  enregistrerCompagnie: ['compagnie', 2, (c, a) => enregistrerCompagnie_(c, a)],
   ajusterSolde: ['tresor', 2, (c, a) => ajusterSolde_(c, a)],
   annulerPaiement: ['tresor', 2, (c, a) => annulerPaiement_(c, a)],
   journal: ['journal', 1, () => journalListe_()],
@@ -130,8 +132,10 @@ const ACTIONS = {
   supprimerRapport: [null, 0, (c, a) => verrou_(() => supprimerRapport_(c, a))],
   validerRapport: ['missions', 2, (c, a) => validerRapport_(c, a)],
   // Logistique
-  enregistrerEquipement: ['armurerie', 2, (c, a) => enregistrerEquipement_(c, a)],
-  supprimerEquipement: ['armurerie', 2, (c, a) => supprimerEquipement_(c, a)],
+  enregistrerEquipement: ['armurerie', 2, (c, a) => enregistrerEquipement_(c, a, false)],
+  supprimerEquipement: ['armurerie', 2, (c, a) => supprimerEquipement_(c, a, false)],
+  enregistrerProduit: ['stocks', 2, (c, a) => enregistrerEquipement_(c, a, true)],
+  supprimerProduit: ['stocks', 2, (c, a) => supprimerEquipement_(c, a, true)],
   preter: ['armurerie', 2, (c, a) => preter_(c, a)],
   retourPret: ['armurerie', 2, (c, a) => retourPret_(c, a)],
   enregistrerGarde: ['planning', 2, (c, a) => enregistrerGarde_(c, a)],
@@ -511,6 +515,26 @@ function enregistrerReglages_(qui, a) {
   const ex = lire_('Reglages');
   Object.keys(r).forEach(k => { const o = ex.find(x => x.id === k) || { id: k }; o.valeur = r[k]; ecrire_('Reglages', o); });
   journal_(qui.nom, 'Réglages', 'taxe ' + r.taux_defaut + ' %, citoyenneté ' + r.citoyennete + ', départ ' + r.lancement);
+  return donnees_(qui);
+}
+
+// ---------- Compagnie Orientale : les commandes des six compagnies ----------
+const COMPAGNIES_ = ['cote-dor', 'tourbevase', 'senchal', 'elegance', 'acier', 'daguefilante'];
+function enregistrerCompagnie_(qui, a) {
+  const id = String(a.id || '');
+  if (COMPAGNIES_.indexOf(id) < 0) throw new Error('Compagnie inconnue.');
+  const eqs = lire_('Equipements'), vus = {};
+  const lignes = (Array.isArray(a.lignes) ? a.lignes : []).slice(0, 30).map(l => {
+    const e = eqs.find(x => x.id === String(l && l.produit || ''));
+    if (!e) throw new Error('Choisissez un produit des stocks pour chaque ligne.');
+    if (vus[e.id]) throw new Error('« ' + e.nom + ' » est demandé deux fois.');
+    vus[e.id] = true;
+    return { produit: e.id, quantite: entier_(l.quantite, 1, 10000000) };
+  });
+  const o = lire_('Compagnie').find(x => x.id === id) || { id };
+  Object.assign(o, { lignes: JSON.stringify(lignes), montant: String(montant_(a.montant || 0, 'Montant')), realise_par: texte_(a.realise_par, 80), modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Compagnie', o);
+  journal_(qui.nom, 'Compagnie Orientale : commande modifiée', id + ' — ' + lignes.length + ' produit(s), ' + o.montant + ' septimes');
   return donnees_(qui);
 }
 
@@ -1251,7 +1275,8 @@ function donneesPlus_(c, d, voit) {
   const eqs = lire_('Equipements');
   const prets = lire_('Prets').filter(p => voit('armurerie') || voit('salaires') || p.membre === c.id);
   d.prets = prets.map(p => Object.assign(sans_(p), { quantite: Number(p.quantite) || 0, retenue: Number(p.retenue) || 0, nomEquipement: (eqs.find(e => e.id === p.equipement) || {}).nom || '?' }));
-  if (voit('armurerie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0 }));
+  if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, modifie_par: x.modifie_par, modifie_le: x.modifie_le }; });
+  if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0 }));
   // Planning : tout pour ceux qui le voient, sinon seulement mes gardes
   d.planning = lire_('Planning').filter(p => voit('planning') || (p.membres || '').split(',').indexOf(c.id) >= 0)
     .map(p => Object.assign(sans_(p), { jour: Number(p.jour) || 0, membres: p.membres ? p.membres.split(',') : [] }));
@@ -1496,24 +1521,31 @@ function validerRapport_(qui, a) {
 //  Logistique : armurerie (stock, prêts, retenues) et planning des gardes
 // =====================================================================
 const enPret_ = id => lire_('Prets').filter(p => p.equipement === id && p.etat === 'prete').reduce((t, p) => t + (Number(p.quantite) || 0), 0);
-function enregistrerEquipement_(qui, a) {
-  const ex = a.id ? trouver_('Equipements', a.id, 'Équipement') : null;
+/** Catégorie d'un produit dans « Nos stocks » (les anciens équipements, sans catégorie, sont de l'armurerie). */
+const famille_ = x => String(x && x.famille || '').trim() || 'Armurerie';
+const estArmurerie_ = x => normal_(famille_(x)) === 'armurerie';
+/** Un produit des stocks. Depuis l'armurerie (stocks = false), on ne touche qu'aux produits de la catégorie Armurerie. */
+function enregistrerEquipement_(qui, a, stocks) {
+  const ex = a.id ? trouver_('Equipements', a.id, 'Produit') : null;
+  if (ex && !stocks && !estArmurerie_(ex)) throw new Error('Ce produit n\'est pas rangé dans l\'armurerie : modifiez-le depuis « Nos stocks ».');
   const nom = texte_(a.nom, 80);
-  if (!nom) throw new Error('Donnez un nom à l\'équipement.');
-  if (lire_('Equipements').some(x => x !== ex && normal_(x.nom) === normal_(nom))) throw new Error('« ' + nom + ' » existe déjà dans l\'armurerie.');
+  if (!nom) throw new Error('Donnez un nom au produit.');
+  if (lire_('Equipements').some(x => x !== ex && normal_(x.nom) === normal_(nom))) throw new Error('« ' + nom + ' » existe déjà dans les stocks.');
+  const famille = stocks ? (texte_(a.famille, 40) || 'Divers') : 'Armurerie';
   const q = entier_(a.quantite, 0, 100000);
   if (ex && q < enPret_(ex.id)) throw new Error('Il y en a ' + enPret_(ex.id) + ' en prêt : la quantité ne peut pas être plus petite.');
   const o = ex || { id: uid_('q') };
-  Object.assign(o, { nom, categorie: texte_(a.categorie, 40), quantite: String(q), valeur: String(montant_(a.valeur || 0, 'Valeur')), note: texte_(a.note, 500), modifie_par: qui.nom, modifie_le: maintenant_() });
+  Object.assign(o, { nom, famille, categorie: a.categorie !== undefined ? texte_(a.categorie, 40) : (ex ? ex.categorie : ''), quantite: String(q), valeur: String(montant_(a.valeur || 0, 'Valeur')), note: texte_(a.note, 500), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Equipements', o);
-  journal_(qui.nom, ex ? 'Armurerie : équipement modifié' : 'Armurerie : équipement ajouté', nom + ' × ' + q);
+  journal_(qui.nom, (stocks ? 'Stocks : ' : 'Armurerie : ') + (ex ? 'produit modifié' : 'produit ajouté'), nom + ' × ' + q + ' (' + famille + ')');
   return donnees_(qui);
 }
-function supprimerEquipement_(qui, a) {
-  const e = trouver_('Equipements', a.id, 'Équipement');
+function supprimerEquipement_(qui, a, stocks) {
+  const e = trouver_('Equipements', a.id, 'Produit');
+  if (!stocks && !estArmurerie_(e)) throw new Error('Ce produit n\'est pas rangé dans l\'armurerie.');
   if (enPret_(e.id)) throw new Error('Des pièces sont encore en prêt : faites-les rendre d\'abord.');
   supprimer_('Equipements', [e._ligne]);
-  journal_(qui.nom, 'Armurerie : équipement retiré', e.nom);
+  journal_(qui.nom, (stocks ? 'Stocks' : 'Armurerie') + ' : produit retiré', e.nom);
   return donnees_(qui);
 }
 function preter_(qui, a) {

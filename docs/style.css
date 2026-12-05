@@ -827,3 +827,64 @@ button.fe-ent small { color: var(--doux); font-size: .78rem; margin-left: 4px; }
 .emp-sem .semaine { width: 100%; box-sizing: border-box; gap: 2px; padding: 2px 4px; flex-wrap: nowrap; }
 .emp-sem .semaine span { flex: 1; text-align: center; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .emp-sem .semaine button { padding: 2px 6px; min-width: 0; }
+
+/* =====================================================================
+   Compagnie Orientale : bannières des six compagnies
+   ===================================================================== */
+.bannieres { display: grid; grid-template-columns: 1fr; gap: 22px 18px; align-items: start; }
+@media (min-width: 640px) { .bannieres { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1100px) { .bannieres { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1800px) { .bannieres { grid-template-columns: repeat(6, 1fr); } }
+.ban-col { display: flex; flex-direction: column; gap: 8px; }
+.ban-modif { align-self: center; }
+.banniere {
+  --nuit: #2f2e3b; --or-b: #d9a521; --or-b2: #8a6414; --parch: #f6dc9e; --encre-b: #1f1408;
+  position: relative; display: flex; flex-direction: column; min-height: 580px;
+  border: 3px solid var(--or-b); outline: 1px solid var(--or-b2); outline-offset: 2px;
+  background: var(--parch); color: var(--encre-b); box-shadow: 0 10px 26px rgba(0, 0, 0, .45);
+}
+/* tête bleu nuit en pointe, bordée d'or */
+.ban-tete {
+  position: relative; height: 300px; padding: 22px 12px 0; text-align: center;
+  background: var(--or-b); clip-path: polygon(0 0, 100% 0, 100% 238px, 50% 300px, 0 238px);
+}
+.ban-tete::before {
+  content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 30%, #3b3a49, var(--nuit) 70%);
+  clip-path: polygon(0 0, 100% 0, 100% 230px, 50% 291px, 0 230px);
+}
+.ban-tete h3 {
+  position: relative; margin: 0; font: 400 1.55rem/1.05 'UnifrakturMaguntia', 'Cinzel', serif; color: #e7b52f;
+  text-shadow: 0 2px 0 #6e4f0e, 0 3px 6px rgba(0, 0, 0, .5); min-height: 3.2em; display: flex; align-items: center; justify-content: center;
+}
+.ban-blason {
+  position: absolute; left: 50%; top: 112px; transform: translateX(-50%); width: 62%; max-width: 165px; max-height: 165px; object-fit: contain;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .55)); pointer-events: none;
+}
+/* corps parchemin */
+.ban-corps {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 26px 14px 12px; text-align: center;
+  background: radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, .35), transparent 60%), radial-gradient(ellipse at 80% 90%, rgba(150, 100, 30, .18), transparent 55%), var(--parch);
+}
+.ban-ligne { display: flex; flex-direction: column; align-items: center; line-height: 1.15; font-family: 'EB Garamond', serif; }
+.ban-ligne b { font-size: 1.12rem; }
+.ban-x { font-size: .85rem; font-weight: 600; }
+.ban-q { font-size: 1.15rem; font-weight: 700; letter-spacing: .02em; }
+.ban-q.ok { color: #2f6b2a; }
+.ban-q.manque { color: #9a2a1a; }
+.ban-vide { margin: 20px 0; font-style: italic; color: #6b4d2a; }
+.ban-realise { margin-top: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 10px; }
+.ban-realise span {
+  width: 100%; padding-top: 8px; border-top: 3px solid #7a4a1e; border-radius: 2px;
+  font: 700 1.05rem 'Cinzel', serif; color: #6b3a1a; letter-spacing: .02em; text-transform: uppercase;
+}
+.ban-realise b { min-height: 1.4em; font: 600 1.2rem 'Caveat', cursive; color: #3b2814; }
+/* pied bleu nuit avec le montant */
+.ban-pied {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 64px; padding: 8px;
+  background: #27242b; border-top: 3px solid var(--or-b); color: #e2b23b; font: 500 1.35rem 'EB Garamond', serif; letter-spacing: .03em;
+}
+.ban-pied small { font-size: .75rem; color: #8fd18f; letter-spacing: 0; }
+.banniere.prete { box-shadow: 0 0 0 2px #3f9b5a, 0 10px 26px rgba(0, 0, 0, .45); }
+.cmp-ligne { align-items: flex-end; }
+.cmp-ligne .champ:first-child { flex: 2; }
+.cmp-ligne .cmp-suppr { margin-bottom: 6px; }

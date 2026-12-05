@@ -1,0 +1,15 @@
+# API de la Châtellerie de Faillaise sur Cloudflare Workers (base D1).
+# Ne modifie pas dist/worker.js : il est refait par « npm run api:construire » à partir de serveur/Code.gs.
+name = "chatellerie-faillaise"
+main = "dist/worker.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chatellerie-faillaise"
+database_id = "2a9a3e99-502b-4d0f-9925-383ee6bade06"
+
+# Loyers de la semaine : chaque lundi à 5 h UTC (6 h à Paris l'hiver, 7 h l'été)
+[triggers]
+crons = ["0 5 * * 1"]

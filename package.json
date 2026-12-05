@@ -2,11 +2,16 @@
   "name": "chatellerie-faillaise",
   "version": "1.0.0",
   "private": true,
-  "description": "Châtellerie de Faillaise : page sur GitHub Pages (docs/) + serveur Google Apps Script avec Google Sheets (serveur/)",
+  "description": "Châtellerie de Faillaise : site sur GitHub Pages (docs/) + API sur Cloudflare Workers avec base D1 (api/). La logique du serveur est dans serveur/Code.gs.",
   "type": "module",
   "scripts": {
-    "apercu": "node outils/apercu.mjs",
+    "apercu": "node outils/apercu-cf.mjs",
+    "apercu:ancien": "node outils/apercu.mjs",
     "apercu:demo": "node outils/apercu-demo.mjs",
+    "api:construire": "node outils/construire-api.mjs",
+    "api:importer": "node outils/importer-d1.mjs",
+    "api:publier": "node outils/publier-api.mjs",
+    "basculer": "node outils/basculer.mjs",
     "connexion": "clasp login",
     "serveur:creer": "node outils/creer-serveur.mjs",
     "serveur:envoyer": "clasp push -f",
@@ -14,7 +19,9 @@
     "site:publier": "node outils/publier-site.mjs"
   },
   "devDependencies": {
-    "@google/clasp": "2.4.2"
+    "@google/clasp": "2.4.2",
+    "wrangler": "^4.171.0",
+    "xlsx": "0.18.5"
   },
   "engines": {
     "node": ">=18"
