@@ -965,3 +965,8 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 .cit-ligne { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
 .cit-ligne span { flex: 1; }
 .cit-ligne.fait { color: var(--doux); }
+
+/* Entreprise dépendant d'une thanerie */
+.dep-than { margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--trait); border-radius: 8px; }
+.dep-than .champ { margin-top: 8px; }
+.fe-taxe.fe-dep b { font-size: 1rem; }

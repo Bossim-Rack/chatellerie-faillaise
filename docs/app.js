@@ -260,8 +260,10 @@
     const pt = paiement('taxe', e.id, sem), pl = paiement('loyer_etab', e.id, sem);
     return { d, pt, pl, loyer: num(e.loyer) };
   }
+  /** Thanerie dont dépend une entreprise (ses taxes sont alors gérées par la thanerie, pas par la Châtellerie). */
+  const thanerieDe = e => e && e.categorie === 'entreprise' && e.thanerie ? (S.d.etablissements || []).find(x => x.id === e.thanerie) : null;
   function retardsEtab(e) {
-    if (e.actif !== '1') return { taxes: [], loyers: [] };
+    if (e.actif !== '1' || thanerieDe(e)) return { taxes: [], loyers: [] };
     const passees = semaines(debutDe(e.depuis), ajout(semCour(), -7));
     return { taxes: passees.filter(s => !paiement('taxe', e.id, s)), loyers: [] };   // les loyers sont prélevés automatiquement
   }
@@ -341,7 +343,7 @@
     const paye = paiement('salaire', m.id, sc);
     const afaire = [];
     if (niv('salaires') >= 2) { const n = S.d.membres.filter(x => x.actif && salarie(x) && statut(x.statut).paye && !paiement('salaire', x.id, sc) && salaireDe(x) > 0).length; if (n) afaire.push(['salaires', n + ' salaire(s) à verser cette semaine']); }
-    ['entreprises', 'thaneries'].forEach(p => { if (niv(p) >= 2 && S.d.etablissements) { const n = S.d.etablissements.filter(e => e.actif === '1' && (e.categorie === 'thanerie') === (p === 'thaneries') && !etatEtab(e, sc).d).length; if (n) afaire.push([p, n + ' ' + (p === 'thaneries' ? 'thanerie(s)' : 'entreprise(s)') + ' sans déclaration cette semaine']); } });
+    ['entreprises', 'thaneries'].forEach(p => { if (niv(p) >= 2 && S.d.etablissements) { const n = S.d.etablissements.filter(e => e.actif === '1' && !thanerieDe(e) && (e.categorie === 'thanerie') === (p === 'thaneries') && !etatEtab(e, sc).d).length; if (n) afaire.push([p, n + ' ' + (p === 'thaneries' ? 'thanerie(s)' : 'entreprise(s)') + ' sans déclaration cette semaine']); } });
     if (niv('citoyennete') >= 2 && S.d.citoyens) { const n = S.d.citoyens.filter(c => c.actif === '1' && etatCit(c).retard.length).length; if (n) afaire.push(['citoyennete', n + ' citoyen(s) en retard de paiement']); }
     if (niv('prison') >= 2 && S.d.detentions) { const n = S.d.detentions.filter(x => x.statut === 'detenu' && x.sortie_prevue <= auj).length; if (n) afaire.push(['prison', n + ' détenu(s) à libérer']); }
     if (niv('justice') >= 2 && imp.length) afaire.push(['justice', imp.length + ' amende(s) à encaisser']);
@@ -493,7 +495,7 @@
     let decl = 0, taxeEnc = 0, taxeDue = 0, loyEnc = 0;
     const loyHebdo = es.filter(e => e.actif === '1').reduce((t, e) => t + num(e.loyer), 0);
     const cartes = es.map(e => {
-      const st = etatEtab(e, sem), r = retardsEtab(e), actif = e.actif === '1' && sem >= debutDe(e.depuis);
+      const st = etatEtab(e, sem), r = retardsEtab(e), dep = thanerieDe(e), actif = e.actif === '1' && sem >= debutDe(e.depuis) && !dep;
       if (st.d) decl++;
       if (st.pt) taxeEnc += num(st.pt.montant); else if (st.d) taxeDue += num(st.d.taxe);
       if (st.pl) loyEnc += num(st.pl.montant);
@@ -516,18 +518,21 @@
           return '<div class="fe-gens"><span title="Propriétaire">👑 ' + (proprioDe(e) ? esc(proprioDe(e)) : '<i>propriétaire non renseigné</i>') + '</span>' +
             '<span title="' + esc(sl.map(c => c.nom).join(', ')) + '">👥 ' + (sl.length ? sl.length + ' salarié' + (sl.length > 1 ? 's' : '') + ' : ' + esc(sl.slice(0, 3).map(c => c.nom).join(', ')) + (sl.length > 3 ? '…' : '') : 'aucun salarié') + '</span></div>';
         })() : '') +
+        (dep ? '<div class="fe-taxe fe-dep"><small>Taxes</small><b>⚜ ' + esc(dep.nom) + '</b><span class="fe-etat">Dépend de cette thanerie : ses taxes sont gérées par la thanerie</span></div>' :
         '<div class="fe-taxe"><small>Taxe de la semaine</small><b>' + (mt === null ? '—' : esc(fmtS(mt))) + '</b>' +
           '<span class="fe-etat">' + etat + (st.d ? ' · ' + esc(fmtS(st.d.recettes)) + (estThanerie(e) ? ' déclarés' : ' de recettes') : '') + '</span>' +
-          (st.pt && st.d && num(st.pt.montant) !== num(st.d.taxe) ? '<span class="fe-etat">calculée : ' + esc(fmtS(st.d.taxe)) + '</span>' : '') + '</div>' +
+          (st.pt && st.d && num(st.pt.montant) !== num(st.d.taxe) ? '<span class="fe-etat">calculée : ' + esc(fmtS(st.d.taxe)) + '</span>' : '') + '</div>') +
         (estThanerie(e) ? (() => {
           const det = detailDe(st.d), ents = entsActives(e);
-          return '<div class="fe-ents"><small>Entreprises rattachées' + (ents.length ? ' (' + ents.length + ')' : '') + '</small>' +
-            (ents.length ? ents.map(r => { const x = ligneDe(det, r), pr = r.proprietaire_id && citoyen(r.proprietaire_id);
+          const deps = (S.d.etablissements || []).filter(x => x.actif === '1' && x.thanerie === e.id);
+          return '<div class="fe-ents"><small>Entreprises rattachées' + (ents.length + deps.length ? ' (' + (ents.length + deps.length) + ')' : '') + '</small>' +
+            deps.map(x => '<button class="fe-ent" data-act="aller" data-p="entreprises" title="Entreprise de la Châtellerie qui dépend de cette thanerie"><span>🏪 ' + esc(x.nom) + (proprioDe(x) ? ' <small>👑 ' + esc(proprioDe(x)) + '</small>' : '') + '</span><b></b></button>').join('') +
+            (ents.length || deps.length ? ents.map(r => { const x = ligneDe(det, r), pr = r.proprietaire_id && citoyen(r.proprietaire_id);
               return '<button class="fe-ent" data-act="entThan" data-id="' + id + '" data-e="' + esc(r.id) + '" title="Fiche de l\'entreprise"><span>' + esc(r.nom) + (pr ? ' <small>👑 ' + esc(pr.nom) + '</small>' : '') + '</span><b>' + (x ? esc(fmtS(x.montant)) : st.d ? '—' : '') + '</b></button>'; }).join('')
               : '<div class="fe-ent vide">Aucune entreprise rattachée</div>') +
             (ed ? '<button class="btn lien fe-ajout" data-act="entThan" data-id="' + id + '" data-e="">+ Rattacher une entreprise</button>' : '') + '</div>';
         })() : '') +
-        '<div class="fe-infos"><span>Taux ' + tx + ' %' + (e.taux === '' ? ' (défaut)' : '') + '</span>' + (num(e.loyer) > 0 ? '<span>Loyer ' + esc(fmtS(e.loyer)) + ' · ' + (st.pl ? (num(st.pl.montant) > 0 ? 'prélevé ✓' : 'annulé') : 'auto') + '</span>' : '') + '</div>' +
+        '<div class="fe-infos">' + (dep ? '' : '<span>Taux ' + tx + ' %' + (e.taux === '' ? ' (défaut)' : '') + '</span>') + (num(e.loyer) > 0 ? '<span>Loyer ' + esc(fmtS(e.loyer)) + ' · ' + (st.pl ? (num(st.pl.montant) > 0 ? 'prélevé ✓' : 'annulé') : 'auto') + '</span>' : '') + '</div>' +
         (nR ? '<button class="btn lien fe-retard" data-act="retardsEtab" data-id="' + id + '">⚠ ' + nR + ' semaine' + (nR > 1 ? 's' : '') + ' en retard</button>' : '') +
         (btns ? '<div class="fe-act">' + btns + '</div>' : '') +
         '<span class="fe-voir">Historique →</span></article>';
@@ -535,7 +540,7 @@
     const nomP = cat === 'thanerie' ? 'Thaneries' : 'Entreprises', un = cat === 'thanerie' ? 'une thanerie' : 'une entreprise';
     $('page').innerHTML = entete(nomP, cat === 'thanerie' ? '' : 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
       selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>' + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
-      '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1').length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
+      '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1' && !thanerieDe(e)).length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
       (es.length ? '<div class="fiches-etab">' + cartes.join('') + '</div>' : vide('Aucun établissement pour l\'instant.'));
   }
   RENDUS.entreprises = () => rendreEtabs('entreprises', 'entreprise');
@@ -555,8 +560,14 @@
       '<div class="rang">' + entree('et-taux', 'Taux de taxe (%)', e ? e.taux : '', 'type="number" min="0" max="100" step="0.5" placeholder="' + esc(S.d.reglages.taux_defaut) + ' (défaut)"') + entree('et-loyer', 'Loyer hebdomadaire (prélevé automatiquement)', e ? e.loyer : 0, 'type="number" min="0" step="1"') +
         entree('et-depuis', 'Redevable depuis', e ? e.depuis : semCour(), 'type="date"') + '</div>' +
       (ent ? champ('', 'Salariés (citoyens)', '<input class="recherche" id="et-sal-q" placeholder="Filtrer les citoyens…" style="width:100%;margin-bottom:6px"><div class="coches" id="et-sal">' + (cits.length ? cits.map(c => '<label class="' + (sal.indexOf(c.id) >= 0 ? 'on' : '') + '" data-n="' + esc(normal(c.nom + ' ' + (c.fonction || ''))) + '"><input type="checkbox" value="' + esc(c.id) + '"' + (sal.indexOf(c.id) >= 0 ? ' checked' : '') + '> ' + esc(c.nom) + (c.fonction ? ' <small style="color:var(--doux)">' + esc(c.fonction) + '</small>' : '') + '</label>').join('') : '<small class="aide">Aucun citoyen inscrit : inscrivez-les d\'abord dans Citoyenneté.</small>') + '</div><small class="aide" id="et-sal-nb"></small>') : '') +
+      (ent ? (() => {
+        const ths = (S.d.etablissements || []).filter(x => x.categorie === 'thanerie' && (x.actif === '1' || (e && e.thanerie === x.id))).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+        return '<div class="dep-than">' + caseC('et-dep', 'Dépend d\'une thanerie (ses taxes sont gérées par la thanerie, pas par la Châtellerie)', !!(e && e.thanerie)) +
+          '<div id="et-than-z"' + (e && e.thanerie ? '' : ' hidden') + '>' + choix('et-than', 'Thanerie', [['', '— choisir la thanerie —']].concat(ths.map(x => [x.id, x.nom])), e ? e.thanerie || '' : '') + '</div></div>';
+      })() : '') +
       zone('et-note', 'Note', e && e.note, 'maxlength="1000"') + caseC('et-actif', 'En activité (décochez si l\'établissement a fermé)', e ? e.actif === '1' : true),
       ouvert: () => {
+        if (ent && $('et-dep')) $('et-dep').addEventListener('change', () => { $('et-than-z').hidden = !val('et-dep'); });
         if (!ent || !$('et-sal')) return;
         const nb = () => { $('et-sal-nb').textContent = $('et-sal').querySelectorAll('input:checked').length + ' salarié(s) coché(s)'; };
         $('et-sal').addEventListener('change', ev => { ev.target.closest('label').classList.toggle('on', ev.target.checked); nb(); });
@@ -564,7 +575,7 @@
         nb();
       },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        maj(await api('enregistrerEtablissement', { id: e ? e.id : '', categorie: cat, nom: val('et-nom'), type: val('et-type'), proprietaire: e ? e.proprietaire : '', proprietaire_id: val('et-prop-id'), salaries: ent && $('et-sal') ? [...$('et-sal').querySelectorAll('input:checked')].map(i => i.value) : undefined, adresse: val('et-adresse'), taux: val('et-taux'), loyer: val('et-loyer'), depuis: val('et-depuis'), note: val('et-note'), actif: val('et-actif') }));
+        maj(await api('enregistrerEtablissement', { id: e ? e.id : '', categorie: cat, nom: val('et-nom'), type: val('et-type'), proprietaire: e ? e.proprietaire : '', proprietaire_id: val('et-prop-id'), salaries: ent && $('et-sal') ? [...$('et-sal').querySelectorAll('input:checked')].map(i => i.value) : undefined, adresse: val('et-adresse'), taux: val('et-taux'), loyer: val('et-loyer'), depuis: val('et-depuis'), note: val('et-note'), actif: val('et-actif'), thanerie: ent ? (val('et-dep') ? val('et-than') || '?' : '') : undefined }));
         toast('Enregistré.'); } }] });
   }
   /** Historique de toutes les taxes d'un établissement, semaine par semaine. */
@@ -695,7 +706,8 @@
   }
   /** Salariés rattachés à un établissement (pour une thanerie : ceux de ses entreprises), sans doublon. */
   const salariesRattaches = e => {
-    const ids = estThanerie(e) ? entsDe(e).filter(x => x.actif !== '') .reduce((t, x) => t.concat((x.salaries || []).map(String)), salariesDe(e)) : salariesDe(e);
+    const ids = estThanerie(e) ? entsDe(e).filter(x => x.actif !== '').reduce((t, x) => t.concat((x.salaries || []).map(String)), salariesDe(e))
+        .concat((S.d.etablissements || []).filter(x => x.actif === '1' && x.thanerie === e.id).reduce((t, x) => t.concat(salariesDe(x)), [])) : salariesDe(e);
     return [...new Set(ids)].map(citoyen).filter(c => c && c.actif === '1').sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
   };
   /** Déclaration (taxe de la semaine S) : payer en même temps la citoyenneté des salariés rattachés pour la semaine suivante (S+1), payée d'avance. */

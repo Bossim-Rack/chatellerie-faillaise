@@ -23,7 +23,7 @@ const TABLES = {
   Grades: ['id', 'nom', 'rang', 'salaire', 'garde', 'couleur', 'droits', 'systeme', 'modifie_par', 'modifie_le', 'echelons'],
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
-  Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries'],
+  Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries', 'thanerie'],   // thanerie : entreprise dépendant d'une thanerie (pas de taxe à la Châtellerie)
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux'],
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
@@ -839,6 +839,12 @@ function enregistrerEtablissement_(qui, a) {
   const o = ex || { id: uid_('e'), categorie: cat };
   Object.assign(o, { nom, type: texte_(a.type, 40), proprietaire: texte_(a.proprietaire, 60), adresse: texte_(a.adresse, 120), taux, loyer: montant_(a.loyer || 0, 'Loyer'),
     depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
+  // entreprise dépendant d'une thanerie : ses taxes sont gérées par la thanerie
+  if (cat === 'entreprise' && a.thanerie !== undefined) {
+    const th = String(a.thanerie || '') && tous.find(x => x.id === String(a.thanerie) && x.categorie === 'thanerie');
+    if (a.thanerie && !th) throw new Error('Choisissez la thanerie dont dépend l\'entreprise.');
+    o.thanerie = th ? th.id : '';
+  }
   // propriétaire et salariés : des citoyens inscrits
   if (a.proprietaire_id !== undefined || Array.isArray(a.salaries)) {
     const cits = lire_('Citoyens');
@@ -907,6 +913,7 @@ function retenirEntreprises_(e, det) {
 function declarer_(qui, a) {
   const e = lire_('Etablissements').find(x => x.id === String(a.etablissement));
   if (!e) throw new Error('Établissement introuvable.');
+  if (e.thanerie) { const th = lire_('Etablissements').find(x => x.id === e.thanerie); throw new Error(e.nom + ' dépend de la thanerie ' + (th ? th.nom : '') + ' : ses taxes sont gérées par la thanerie.'); }
   const det = detail_(a.detail), semaine = semaine_(a.semaine), recettes = montant_(a.recettes, 'Recettes');   // le détail par entreprise est informatif
   retenirEntreprises_(e, det);
   if (lire_('Paiements').some(p => p.type === 'taxe' && p.cible === e.id && p.semaine === semaine)) throw new Error('La taxe de cette semaine est déjà encaissée : utilisez « Corriger la taxe ».');
