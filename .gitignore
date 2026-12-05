@@ -11,3 +11,5 @@ api/import.sql
 api/.wrangler/
 # exports du Google Sheets (contiennent les empreintes de mots de passe) : ne jamais les publier
 *.xlsx
+fusion.json
+outils/registre-import.json

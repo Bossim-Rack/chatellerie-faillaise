@@ -16,7 +16,8 @@
     "serveur:creer": "node outils/creer-serveur.mjs",
     "serveur:envoyer": "clasp push -f",
     "serveur:publier": "node outils/publier-serveur.mjs",
-    "site:publier": "node outils/publier-site.mjs"
+    "site:publier": "node outils/publier-site.mjs",
+    "registre": "node outils/fusionner-registre.mjs"
   },
   "devDependencies": {
     "@google/clasp": "2.4.2",
