@@ -927,3 +927,33 @@ tr.hab-libre td { color: var(--doux); }
 .td-bascule { white-space: nowrap; }
 .ban-valider:disabled { cursor: not-allowed; opacity: .6; filter: grayscale(.4); transform: none; box-shadow: none; }
 .ban-valider:disabled .ban-sceau { background: #5a5560; }
+.btn-prime.on { border-color: var(--or); color: var(--or); }
+.prime-sem { color: var(--or); }
+td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: nowrap; }
+
+/* Nos stocks : mise à jour depuis une capture d'écran */
+.mc-zone { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 110px; margin: 12px 0 8px;
+  padding: 16px; text-align: center; cursor: pointer; border: 2px dashed var(--trait); border-radius: 10px; color: var(--doux); transition: background .15s, border-color .15s; }
+.mc-zone strong { color: var(--texte); }
+.mc-zone:hover, .mc-zone.survol { border-color: var(--or); background: rgba(255, 255, 255, .03); }
+.mc-zone input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.mc-liste { list-style: none; margin: 0 0 10px; padding: 0; max-height: 120px; overflow: auto; font-size: .88rem; }
+.mc-liste li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--trait); }
+.mc-liste li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-liste button { background: none; border: 0; color: var(--doux); cursor: pointer; font-size: 1.1rem; line-height: 1; padding: 0 6px; }
+.mc-liste button:hover { color: var(--rouge); }
+.mc-mode { display: inline-flex; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; margin: 4px 0; }
+.mc-mode button { background: none; border: 0; padding: 6px 12px; color: var(--doux); cursor: pointer; font: inherit; }
+.mc-mode button.on { background: var(--or); color: #1d160c; font-weight: 700; }
+.mc-actions { margin: 6px 0; }
+.mc-barre { height: 8px; border-radius: 4px; background: var(--trait); overflow: hidden; margin-top: 10px; }
+.mc-barre i { display: block; height: 100%; width: 0; background: var(--or); transition: width .2s; }
+#mc-table td { vertical-align: middle; }
+#mc-table input[type=number] { width: 74px; text-align: right; }
+#mc-table select { max-width: 240px; }
+#mc-table .mc-nom { width: 100%; min-width: 140px; }
+#mc-table tr.douteux td:nth-child(2) { color: var(--orange); }
+#mc-table tr.ignore td:not(:first-child):not(:nth-child(4)) { opacity: .45; }
+.mc-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 5px; font-size: .72rem; border: 1px solid currentColor; }
+.mc-ecart { white-space: nowrap; }
+.mc-famille { max-width: 320px; }

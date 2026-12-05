@@ -41,6 +41,7 @@ const TABLES = {
   Planning: ['id', 'semaine', 'jour', 'creneau', 'poste', 'membres', 'note', 'modifie_par', 'modifie_le'],
   Lois: ['id', 'numero', 'titre', 'categories', 'texte', 'mots_cles', 'infractions', 'statut', 'date', 'modifie_par', 'modifie_le', 'type'],
   Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
+  Primes: ['id', 'membre', 'semaine', 'montant', 'motif', 'par', 'le'],   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail']
 };
@@ -90,6 +91,7 @@ const ACTIONS = {
   enregistrerMission: ['missions', 2, (c, a) => enregistrerMission_(c, a)],
   supprimerMission: ['missions', 2, (c, a) => supprimerMission_(c, a)],
   payerSalaires: ['salaires', 2, (c, a) => payerSalaires_(c, a)],
+  primeSemaine: ['salaires', 2, (c, a) => primeSemaine_(c, a)],
   enregistrerGrille: ['salaires', 2, (c, a) => enregistrerGrille_(c, a)],
   changerEchelon: ['salaires', 2, (c, a) => changerEchelon_(c, a)],
   enregistrerEtablissement: [(a) => categorie_(a && a.categorie), 2, (c, a) => enregistrerEtablissement_(c, a)],
@@ -137,6 +139,7 @@ const ACTIONS = {
   enregistrerEquipement: ['armurerie', 2, (c, a) => enregistrerEquipement_(c, a, false)],
   supprimerEquipement: ['armurerie', 2, (c, a) => supprimerEquipement_(c, a, false)],
   enregistrerProduit: ['stocks', 2, (c, a) => enregistrerEquipement_(c, a, true)],
+  ajusterStocks: ['stocks', 2, (c, a) => ajusterStocks_(c, a)],
   supprimerProduit: ['stocks', 2, (c, a) => supprimerEquipement_(c, a, true)],
   preter: ['armurerie', 2, (c, a) => preter_(c, a)],
   retourPret: ['armurerie', 2, (c, a) => retourPret_(c, a)],
@@ -423,6 +426,7 @@ function donnees_(c) {
   const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil, taxe_empire: voit('tresor') || bil };
   // loyers des entreprises installées sur un lieu du plan : visibles depuis la page Maisons (carte « Loyers perçus »)
   const entsLieux = {}; if (voit('maisons')) lire_('Maisons').forEach(h => { if (h.etab) entsLieux[h.etab] = true; });
+  if (voit('salaires')) d.primes = lire_('Primes').map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 }));
   d.paiements = lire_('Paiements').filter(p => typesVus[p.type] || (p.type === 'salaire' && p.cible === c.id) || (p.type === 'loyer_etab' && entsLieux[p.cible])).map(sans_);
   if (voit('tresor') || voit('bilan')) d.tresor = lire_('Tresor').map(sans_);
   donneesPlus_(c, d, voit);
@@ -639,6 +643,7 @@ function purgerHistorique_() {
   }
   effacer('Paiements', p => p.semaine < debut);
   effacer('Declarations', x => x.semaine < debut);
+  effacer('Primes', x => x.semaine < debut);
   effacer('Planning', x => x.semaine < debut);
   effacer('Prets', x => x.etat !== 'prete' && (dateValide_(x.retour) || dateValide_(x.sortie) || debut) < debut);
   effacer('Missions', x => (x.statut === 'terminee' || x.statut === 'annulee') && (dateValide_(x.fin) || dateValide_(x.debut) || debut) < debut);
@@ -751,21 +756,38 @@ function ajouterMouvement_(qui, a) {
 
 // ---------- Salaires ----------
 /** Paie les membres demandés (ou tous ceux qui sont payables) pour une semaine. */
+/** Prime ponctuelle d'un membre pour une semaine (0 = la retirer). Possible tant que le salaire de la semaine n'est pas versé. */
+function primeSemaine_(qui, a) {
+  const c = lire_('Comptes').find(x => x.id === String(a.membre || ''));
+  if (!c) throw new Error('Membre introuvable.');
+  const semaine = semaine_(a.semaine);
+  if (lire_('Paiements').some(p => p.type === 'salaire' && p.cible === c.id && p.semaine === semaine)) throw new Error('Le salaire de cette semaine est déjà versé : annulez le versement pour ajouter une prime.');
+  const montant = montant_(a.montant || 0, 'Prime');
+  const ex = lire_('Primes').find(x => x.membre === c.id && x.semaine === semaine);
+  if (!montant) { if (ex) supprimer_('Primes', [ex._ligne]); journal_(qui.nom, 'Prime retirée', c.nom + ' (semaine du ' + semaine + ')'); return donnees_(qui); }
+  const o = ex || { id: uid_('b'), membre: c.id, semaine };
+  Object.assign(o, { montant: String(montant), motif: texte_(a.motif, 120), par: qui.nom, le: maintenant_() });
+  ecrire_('Primes', o);
+  journal_(qui.nom, 'Prime', c.nom + ' : ' + montant + ' septimes, semaine du ' + semaine + (o.motif ? ' — ' + o.motif : ''));
+  return donnees_(qui);
+}
 function payerSalaires_(qui, a) {
   const semaine = semaine_(a.semaine), gs = grades_(), sts = statuts_();
   const cibles = Array.isArray(a.membres) && a.membres.length ? a.membres.map(String) : null;
   const deja = {}; lire_('Paiements').filter(p => p.type === 'salaire' && p.semaine === semaine).forEach(p => { deja[p.cible] = true; });
+  const primes = lire_('Primes').filter(x => x.semaine === semaine);
   let n = 0, total = 0;
   lire_('Comptes').filter(c => c.actif === '1' && (!cibles || cibles.indexOf(c.id) >= 0)).forEach(c => {
     const g = gs.find(x => x.id === c.grade), s = sts.find(x => x.id === c.statut);
     if (!g || !s || !s.paye || deja[c.id]) return;   // tout grade qui a un salaire est payé (garde ou cour)
-    const m = Math.round((salaireEchelon_(g, c.echelon) + (Number(c.prime) || 0)) * 100) / 100;
+    const ps = primes.filter(x => x.membre === c.id).reduce((t, x) => t + (Number(x.montant) || 0), 0);
+    const m = Math.round((salaireEchelon_(g, c.echelon) + (Number(c.prime) || 0) + ps) * 100) / 100;
     if (!m) return;
     // retenues sur solde (équipement perdu ou abîmé) : prélevées tant qu'elles tiennent dans le solde
     let r = 0; const appliquees = [];
     lire_('Prets').filter(x => x.membre === c.id && Number(x.retenue) > 0 && !x.retenue_paiement).forEach(x => { const v = Number(x.retenue); if (r + v <= m) { r += v; appliquees.push(x); } });
     const net = Math.round((m - r) * 100) / 100;
-    const p = payer_(qui, 'salaire', c.id, semaine, net, 'Salaire de ' + c.nom + ' (' + g.nom + ')' + (r ? ' — retenue de ' + r + ' pour équipement' : ''));
+    const p = payer_(qui, 'salaire', c.id, semaine, net, 'Salaire de ' + c.nom + ' (' + g.nom + ')' + (ps ? ' + prime de ' + ps : '') + (r ? ' — retenue de ' + r + ' pour équipement' : ''));
     appliquees.forEach(x => { x.retenue_paiement = p.id; ecrire_('Prets', x); });
     n++; total += net;
   });
@@ -1641,6 +1663,39 @@ function enregistrerEquipement_(qui, a, stocks) {
   if (a.rachat !== undefined) o.rachat = String(montant_(a.rachat || 0, 'Prix de rachat'));
   ecrire_('Equipements', o);
   journal_(qui.nom, (stocks ? 'Stocks : ' : 'Armurerie : ') + (ex ? 'produit modifié' : 'produit ajouté'), nom + ' × ' + q + ' (' + famille + ')');
+  return donnees_(qui);
+}
+/** Mise à jour de plusieurs produits d'un coup (lecture d'une capture d'écran) : lignes = [{ id, quantite }] ou [{ nom, famille, quantite }] pour un nouveau produit. */
+function ajusterStocks_(qui, a) {
+  const lignes = Array.isArray(a.lignes) ? a.lignes : [];
+  if (!lignes.length) throw new Error('Aucune ligne à enregistrer.');
+  if (lignes.length > 400) throw new Error('Trop de lignes en une fois (400 au maximum).');
+  const eqs = lire_('Equipements'), vus = {};
+  let modifies = 0, crees = 0;
+  lignes.forEach(l => {
+    const q = entier_(l && l.quantite, 0, 100000);
+    let e = l && l.id ? eqs.find(x => x.id === String(l.id)) : null;
+    if (l && l.id && !e) throw new Error('Un produit n\'existe plus dans les stocks : rechargez la page.');
+    if (!e) {
+      const nom = texte_(l && l.nom, 80);
+      if (!nom) throw new Error('Un produit à créer n\'a pas de nom.');
+      e = eqs.find(x => normal_(x.nom) === normal_(nom));
+      if (!e) {
+        e = { id: uid_('q'), nom, famille: texte_(l.famille, 40) || 'Divers', categorie: '', quantite: '0', valeur: '0', rachat: '0', note: '' };
+        eqs.push(e); crees++; e._nouveau = true;
+      }
+    }
+    if (vus[e.id]) throw new Error('« ' + e.nom + ' » apparaît deux fois.');
+    vus[e.id] = true;
+    const pr = enPret_(e.id);
+    if (q < pr) throw new Error('« ' + e.nom + ' » : ' + pr + ' en prêt, le stock ne peut pas descendre à ' + q + '.');
+    if (String(q) === String(e.quantite) && e._ligne) return;
+    Object.assign(e, { quantite: String(q), modifie_par: qui.nom, modifie_le: maintenant_() });
+    const nouveau = e._nouveau; delete e._nouveau;
+    ecrire_('Equipements', e);
+    if (!nouveau) modifies++;
+  });
+  journal_(qui.nom, 'Stocks : capture d\'écran', (a.mode === 'ajouter' ? 'ajout' : 'inventaire') + ' — ' + modifies + ' produit(s) mis à jour' + (crees ? ', ' + crees + ' créé(s)' : ''));
   return donnees_(qui);
 }
 function supprimerEquipement_(qui, a, stocks) {

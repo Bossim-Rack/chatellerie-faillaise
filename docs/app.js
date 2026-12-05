@@ -52,6 +52,8 @@
   const salaireDe = m => Math.round((baseDe(m) + num(m.prime)) * 100) / 100;
   /** Reçoit un salaire : un grade de la garde, ou tout grade (cour…) qui a un montant. */
   const salarie = m => grade(m.grade).garde || salaireDe(m) > 0;
+  /** Prime ponctuelle d'un membre pour une semaine. */
+  const primeDe = (m, sem) => (S.d.primes || []).find(x => x.membre === m.id && x.semaine === sem);
   const paiement = (type, cible, sem) => (S.d.paiements || []).find(p => p.type === type && p.cible === cible && p.semaine === sem);
   const debutDe = depuis => { const l = S.d.reglages.lancement; return depuis && depuis > l ? lundi(depuis) : l; };
   const vide = t => '<div class="vide">' + esc(t) + '</div>';
@@ -432,6 +434,15 @@
   }
 
   // ---------- Salaires ----------
+  function ouvrirPrime(id) {
+    const m = membre(id), sem = S.sem.salaires || semCour(), pr = primeDe(m, sem);
+    fenetre({ titre: 'Prime — ' + m.nom, html:
+      '<p class="aide">S\'ajoute au salaire de la ' + esc(fmtSem(sem)) + ' uniquement (' + esc(fmtS(salaireDe(m))) + ' sans prime).</p>' +
+      '<div class="rang">' + entree('pr-m', 'Montant de la prime (septimes)', pr ? pr.montant : '', 'type="number" min="0" step="1" placeholder="Ex. : 100"') + entree('pr-motif', 'Motif (facultatif)', pr ? pr.motif : '', 'maxlength="120" placeholder="Ex. : arrestation du voleur"') + '</div>',
+      boutons: (pr ? [{ t: 'Retirer la prime', cls: 'danger gauche', f: async () => { maj(await api('primeSemaine', { membre: id, semaine: sem, montant: 0 })); toast('Prime retirée.'); } }] : [])
+        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('primeSemaine', { membre: id, semaine: sem, montant: val('pr-m'), motif: val('pr-motif') })); toast('Prime ajoutée au salaire de la semaine.'); } }]),
+      ouvert: () => $('pr-m').focus() });
+  }
   RENDUS.salaires = () => {
     const ed = niv('salaires') >= 2, ong = S.f.salOng || 'paie';
     const onglets = '<div class="onglets-s">' + [['paie', '💰 Versements'], ['grille', '📐 Grille salariale']].map(o => '<button class="' + (ong === o[0] ? 'on' : '') + '" data-act="onglet" data-k="salOng" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
@@ -440,14 +451,14 @@
     const ms = S.d.membres.filter(m => m.actif && salarie(m)).sort((a, b) => grade(b.grade).rang - grade(a.grade).rang || echelonDe(b) - echelonDe(a) || a.nom.localeCompare(b.nom, 'fr'));
     let du = 0, verse = 0;
     const lignes = ms.map(m => {
-      const p = paiement('salaire', m.id, sem), s = statut(m.statut), ret = p ? 0 : retenueDe(m), mt = salaireDe(m) - ret;
+      const p = paiement('salaire', m.id, sem), s = statut(m.statut), ret = p ? 0 : retenueDe(m), pr = primeDe(m, sem), mt = salaireDe(m) + (pr ? pr.montant : 0) - ret;
       const ech = echelonsDe(grade(m.grade)), peutEch = ed && (m.grade !== 'jarl' || S.d.moi.jarl);
       if (p) verse += num(p.montant); else if (s.paye && mt > 0) du += mt;
       const etat = p ? '<span class="etat ok">✓ Versé (' + esc(fmtS(p.montant)) + ')</span><br><small>par ' + esc(p.par) + ', ' + esc(p.le) + '</small>' : !s.paye ? '<span class="etat neutre">Non payé (' + esc(s.nom) + ')</span>' : mt > 0 ? '<span class="etat du">À verser</span>' : '<span class="etat neutre">Solde nul</span>';
       const selEch = peutEch && ech.length > 1 ? '<select class="mini" data-act="echelon" data-id="' + esc(m.id) + '" aria-label="Échelon de ' + esc(m.nom) + '">' + ech.map((v, i) => '<option value="' + (i + 1) + '"' + (echelonDe(m) === i + 1 ? ' selected' : '') + '>' + ROMAINS[i] + ' — ' + esc(fmtS(v)) + '</option>').join('') + '</select>' : '<span class="echelon">' + ROMAINS[echelonDe(m) - 1] + '</span>';
       return '<tr><td>' + esc(m.nom) + '</td><td>' + badgeGrade(m.grade) + '</td><td>' + selEch + '</td><td>' + badgeStatut(m.statut) + '</td>' +
-        '<td class="num">' + esc(fmtS(baseDe(m))) + (num(m.prime) ? '<br><small>+ ' + esc(fmtS(m.prime)) + ' de prime</small>' : '') + '</td>' +
-        '<td class="num"><b>' + esc(fmtS(mt)) + '</b>' + (ret ? '<br><small class="etat retard">− ' + esc(fmtS(ret)) + ' de retenue</small>' : '') + '</td><td>' + etat + '</td><td class="act">' + (ed && !p && s.paye && mt > 0 ? '<button class="btn petit" data-act="payer" data-id="' + esc(m.id) + '">Verser</button>' : '') + (p && niv('tresor') >= 2 ? '<button class="btn petit" data-act="annulerP" data-id="' + esc(p.id) + '" title="Annuler ce versement">↺</button>' : '') + '</td></tr>';
+        '<td class="num">' + esc(fmtS(baseDe(m))) + (num(m.prime) ? '<br><small>+ ' + esc(fmtS(m.prime)) + ' de prime</small>' : '') + (pr ? '<br><small class="prime-sem" title="' + esc(pr.motif || 'Prime de la semaine') + '">🎁 + ' + esc(fmtS(pr.montant)) + ' cette semaine</small>' : '') + '</td>' +
+        '<td class="num"><b>' + esc(fmtS(mt)) + '</b>' + (ret ? '<br><small class="etat retard">− ' + esc(fmtS(ret)) + ' de retenue</small>' : '') + '</td><td>' + etat + '</td><td class="act">' + (ed && !p ? '<button class="btn petit btn-prime' + (pr ? ' on' : '') + '" data-act="prime" data-id="' + esc(m.id) + '" title="Prime pour cette semaine uniquement">🎁 Prime</button>' : '') + (ed && !p && s.paye && mt > 0 ? '<button class="btn petit" data-act="payer" data-id="' + esc(m.id) + '">Verser</button>' : '') + (p && niv('tresor') >= 2 ? '<button class="btn petit" data-act="annulerP" data-id="' + esc(p.id) + '" title="Annuler ce versement">↺</button>' : '') + '</td></tr>';
     });
     $('page').innerHTML = entete('Salaires', 'Solde = salaire de l\'échelon du grade (voir la grille salariale) + prime, versé chaque semaine aux membres dont le statut est payé. Chaque versement est inscrit au trésor.', selSemaine('salaires') + (ed && du > 0 ? '<button class="btn or" data-act="payerTous">Verser tous les soldes (' + esc(fmtS(du)) + ')</button>' : '')) + onglets +
       (ms.length ? tableau([['Nom'], ['Grade'], ['Échelon'], ['Statut'], ['Base', 'num'], ['Solde', 'num'], ['État'], ['', 'act']], lignes, '<tr><td colspan="5">Versé : ' + esc(fmtS(verse)) + '</td><td class="num">Reste : ' + esc(fmtS(du)) + '</td><td colspan="2"></td></tr>') : vide('Aucun membre de la garde.'));
@@ -1634,13 +1645,316 @@
       });
     });
     $('page').innerHTML = entete('Nos stocks', 'Tout ce que contiennent les coffres de la Châtellerie. La page Armurerie ne montre que les produits de la catégorie « Armurerie » (et gère leurs prêts).',
-      '<input class="recherche" data-f="stq" placeholder="Chercher un produit…" value="' + esc(S.f.stq || '') + '"><button class="btn" data-act="exportStocks">⬇ PDF</button>' + (ed ? '<button class="btn or" data-act="produit">+ Ajouter un produit</button>' : '')) +
+      '<input class="recherche" data-f="stq" placeholder="Chercher un produit…" value="' + esc(S.f.stq || '') + '"><button class="btn" data-act="exportStocks">⬇ PDF</button>' + (ed ? '<button class="btn" data-act="captureStocks" title="Lire une capture d\'écran de l\'inventaire (F12) et mettre les stocks à jour">📷 Depuis une capture</button><button class="btn or" data-act="produit">+ Ajouter un produit</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + tous.length + '</b><small>produits différents</small></div><div class="chiffre"><b>' + pieces + '</b><small>pièces dans les coffres</small></div>' +
       '<div class="chiffre"><b>' + esc(fmtS(valeur)) + '</b><small>valeur des stocks</small></div><div class="chiffre' + (tous.some(e => !e.quantite) ? ' alerte' : '') + '"><b>' + tous.filter(e => !e.quantite).length + '</b><small>produits épuisés</small></div></div>' +
       (fams.length > 1 ? '<div class="onglets-s">' + [['', 'Tout', tous.length]].concat(fams.map(f => [f, f, parFam[f]])).map(o => '<button class="' + (fam === o[0] ? 'on' : '') + '" data-act="stockFam" data-v="' + esc(o[0]) + '">' + esc(o[1]) + ' <small>' + o[2] + '</small></button>').join('') + '</div>' : '') +
       (l.length ? tableau([['Produit'], ['Catégorie'], ['Type'], ['Quantité', 'num'], ['Valeur unitaire', 'num'], ['Prix de rachat', 'num'], ['Valeur', 'num']].concat(ed ? [['', 'act']] : []), lignes)
         : vide(tous.length ? 'Aucun produit ne correspond.' : 'Les coffres sont vides : ajoutez un premier produit.'));
   };
+  // ============================================================
+  //  NOS STOCKS : MISE À JOUR DEPUIS UNE CAPTURE D'ÉCRAN (repris de L'herbe à chat)
+  //  Lecture des captures F12 de l'inventaire de Skyrim dans le navigateur (Tesseract.js),
+  //  puis correspondance avec les produits de nos stocks et mise à jour en un seul envoi.
+  // ============================================================
+  const CAP = {
+    TESSERACT: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+    LANGUE: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/fra@1.0.0/4.0.0_best_int',
+    // Zones de l'interface (fractions de la largeur / hauteur), réglées sur une capture 16:9
+    TITRE: [0.020, 0.008, 0.280, 0.058],
+    LISTE: [0.038, 0.165, 0.310, 0.840],
+    SEUIL_DOUTE: 65,      // confiance (0-100) sous laquelle une ligne est « à vérifier »
+    SEUIL_PRODUIT: 0.75,  // ressemblance minimale pour proposer un produit automatiquement
+    NOUVEAU: '__nouveau__',
+    fichiers: [], lignes: null, mode: 'remplacer', famille: 'Divers', moteurs: null, occupe: false
+  };
+  const capSansAccents = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  function capSimilarite(a, b) {
+    if (a === b) return 1;
+    const n = a.length, m = b.length;
+    if (!n || !m) return 0;
+    let prec = Array.from({ length: m + 1 }, (_, j) => j);
+    for (let i = 1; i <= n; i++) {
+      const cour = [i];
+      for (let j = 1; j <= m; j++) cour[j] = Math.min(prec[j] + 1, cour[j - 1] + 1, prec[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prec = cour;
+    }
+    return 1 - prec[m] / Math.max(n, m);
+  }
+  const CAP_RE_QTE = /[\(\[\{]\s*([0-9OoIl|]{1,6})\s*[\)\]\}]/g;
+  const CAP_RE_BORDS = /^[\s\-_|.,:;~'"«»‘’]+|[\s\-_|.,:;~'"«»‘’]+$/g;
+  const CAP_RE_ROMAIN = /^(?:I{1,3}|IV|VI{0,3}|IX|X)$/;
+  /** « Ail (6) ♦ » → { nom: 'Ail', quantite: 6 } ; sans nombre entre parenthèses, quantité 1. */
+  function capParserLigne(brut) {
+    let quantite = 1, nom;
+    const trouves = [...String(brut).matchAll(CAP_RE_QTE)].filter(m => /\d/.test(m[1]));
+    if (trouves.length) {
+      const m = trouves[trouves.length - 1];
+      quantite = parseInt(m[1].replace(/[Oo]/g, '0').replace(/[Il|]/g, '1'), 10) || 1;
+      nom = brut.slice(0, m.index);
+    } else {
+      const jetons = String(brut).split(/\s+/).filter(Boolean);
+      while (jetons.length > 1 && jetons[jetons.length - 1].length <= 2 && !CAP_RE_ROMAIN.test(jetons[jetons.length - 1])) jetons.pop();
+      nom = jetons.join(' ');
+    }
+    nom = nom.replace(/\s+/g, ' ').replace(CAP_RE_BORDS, '').replace(/^[^\p{L}\p{N}]+/u, '');
+    if (nom.length < 2 || !/\p{L}{2,}/u.test(nom)) return null;
+    return { nom, quantite };
+  }
+  /** Lignes communes en fin de capture précédente / début de la suivante : comptées une seule fois. */
+  function capRetirerChevauchement(precedent, courant) {
+    const memes = (a, b) => capSimilarite(capSansAccents(a.nom), capSansAccents(b.nom)) >= 0.8;
+    for (let k = Math.min(precedent.length, courant.length); k >= 1; k--) {
+      const tolerees = k >= 4 ? 1 : 0;
+      let erreurs = 0;
+      for (let i = 0; i < k && erreurs <= tolerees; i++) if (!memes(precedent[precedent.length - k + i], courant[i])) erreurs++;
+      if (erreurs <= tolerees) return courant.slice(k);
+    }
+    return courant;
+  }
+  function capChargerTesseract() {
+    if (window.Tesseract) return Promise.resolve();
+    return new Promise((ok, ko) => {
+      const s = document.createElement('script');
+      s.src = CAP.TESSERACT;
+      s.onload = () => ok();
+      s.onerror = () => ko(new Error('Le moteur de lecture n\'a pas pu être chargé. Vérifiez votre connexion puis réessayez.'));
+      document.head.appendChild(s);
+    });
+  }
+  async function capObtenirMoteurs(statut) {
+    await capChargerTesseract();
+    if (!CAP.moteurs) {
+      const combien = Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+      const options = { langPath: CAP.LANGUE, logger: m => {
+        if (m.status === 'loading tesseract core') statut('Chargement du moteur de lecture…');
+        else if (m.status === 'loading language traineddata') statut('Chargement du français (la première fois seulement)…');
+      } };
+      CAP.moteurs = Promise.all(Array.from({ length: combien }, () => Tesseract.createWorker('fra', 1, options))).catch(e => { CAP.moteurs = null; throw e; });
+    }
+    return CAP.moteurs;
+  }
+  /** Découpe une zone, l'agrandit, et la passe en texte noir sur fond blanc bien contrasté. */
+  function capPreparer(bmp, zone, zoom, marge) {
+    const W = bmp.width, H = bmp.height;
+    const sx = Math.round(zone[0] * W), sy = Math.round(zone[1] * H), sw = Math.round((zone[2] - zone[0]) * W), sh = Math.round((zone[3] - zone[1]) * H);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(sw * zoom)); c.height = Math.max(1, Math.round(sh * zoom));
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    const img = ctx.getImageData(0, 0, c.width, c.height), px = img.data, n = px.length / 4, v = new Uint8Array(n);
+    let min = 255, max = 0;
+    for (let i = 0; i < n; i++) { const g = 255 - Math.round(0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2]); v[i] = g; if (g < min) min = g; if (g > max) max = g; }
+    const k = max > min ? 255 / (max - min) : 1;
+    for (let i = 0; i < n; i++) { const g = Math.round((v[i] - min) * k); px[4 * i] = px[4 * i + 1] = px[4 * i + 2] = g; px[4 * i + 3] = 255; }
+    if (!marge) { ctx.putImageData(img, 0, 0); return c; }
+    const c2 = document.createElement('canvas');
+    c2.width = c.width + 2 * marge; c2.height = c.height + 2 * marge;
+    const ctx2 = c2.getContext('2d');
+    ctx2.fillStyle = '#fff'; ctx2.fillRect(0, 0, c2.width, c2.height);
+    ctx2.putImageData(img, marge, marge);
+    return c2;
+  }
+  async function capLireImage(worker, fichier) {
+    const bmp = await createImageBitmap(fichier);
+    const echelle = 1080 / bmp.height, avertissements = [];
+    if (Math.abs(bmp.width / bmp.height - 16 / 9) > 0.05) avertissements.push('format ' + bmp.width + '×' + bmp.height + ' : prévu pour du 16:9');
+    await worker.setParameters({ tessedit_pageseg_mode: '7' });
+    const titre = (await worker.recognize(capPreparer(bmp, CAP.TITRE, 3 * echelle, 20))).data.text || '';
+    await worker.setParameters({ tessedit_pageseg_mode: '6' });
+    const liste = await worker.recognize(capPreparer(bmp, CAP.LISTE, 2 * echelle, 0));
+    if (bmp.close) bmp.close();
+    const objets = [];
+    (liste.data.lines || []).map(l => ({ brut: (l.text || '').trim(), y: (l.bbox.y0 + l.bbox.y1) / 2, conf: l.confidence == null ? 100 : l.confidence }))
+      .sort((a, b) => a.y - b.y)
+      .forEach(l => {
+        const p = capParserLigne(l.brut);
+        if (!p) return;
+        if (p.nom.length <= 3 && l.conf < 60 && p.nom !== 'Or') return;   // bruit court et incertain
+        p.douteux = l.conf < CAP.SEUIL_DOUTE;
+        objets.push(p);
+      });
+    return { titre: capSansAccents(titre.replace(/[^\p{L} ]/gu, '')), objets, avertissements };
+  }
+  // ---------- Correspondance avec nos produits ----------
+  const capProduits = () => (S.d.equipements || []);
+  const capProduit = id => capProduits().find(e => e.id === id);
+  const capAlias = () => { try { return JSON.parse(lireLocal('chat-capture-alias') || '{}') || {}; } catch (e) { return {}; } };
+  function capMemoriserAlias(lu, id) {
+    if (id === CAP.NOUVEAU) return;
+    const a = capAlias(); a[capSansAccents(lu)] = id || '-';
+    ecrireLocal('chat-capture-alias', JSON.stringify(a));
+  }
+  /** Produit le plus proche du nom lu (les mentions entre parenthèses sont ignorées). */
+  function capTrouverProduit(lu) {
+    const alias = capAlias()[capSansAccents(lu)];
+    if (alias === '-') return '';
+    if (alias && capProduit(alias)) return alias;
+    const variantes = [capSansAccents(lu), capSansAccents(lu.replace(/\s*\([^)]*\)/g, ''))];
+    let meilleur = '', score = 0;
+    capProduits().forEach(p => { const nom = capSansAccents(p.nom); variantes.forEach(v => { const s = capSimilarite(v, nom); if (s > score) { score = s; meilleur = p.id; } }); });
+    return score >= CAP.SEUIL_PRODUIT ? meilleur : '';
+  }
+  // ---------- Fenêtre ----------
+  function ouvrirCapture() {
+    CAP.fichiers = []; CAP.lignes = null;
+    fenetre({ titre: '📷 Mettre nos stocks à jour depuis une capture', large: true, html:
+      '<p class="aide">Captures de l\'inventaire ou d\'un coffre prises avec <b>F12</b>, en 16:9. Faites défiler la liste en gardant 2 ou 3 lignes communes entre deux captures : elles ne sont comptées qu\'une fois. Les images sont lues dans votre navigateur, rien n\'est envoyé.</p>' +
+      '<label class="mc-zone" id="mc-zone"><input type="file" id="mc-fichiers" multiple accept="image/*"><strong>Glissez vos captures ici</strong><span>ou cliquez pour les choisir</span></label>' +
+      '<ul class="mc-liste" id="mc-liste"></ul>' +
+      '<div class="mc-mode" id="mc-mode"><button type="button" data-mode="remplacer">Stock = quantité vue</button><button type="button" data-mode="ajouter">Ajouter au stock</button></div>' +
+      '<p class="aide" id="mc-aide-mode"></p>' +
+      '<div class="mc-actions"><button type="button" class="btn or" id="mc-lire" disabled>Lire les captures</button></div>' +
+      '<div id="mc-progression" hidden><div class="mc-barre"><i id="mc-barre"></i></div><p class="aide" id="mc-statut"></p></div>' +
+      '<div id="mc-resultat" hidden>' +
+        '<div class="rang mc-famille">' + champ('', 'Catégorie des produits créés', '<input id="mc-fam" list="mc-fams" maxlength="40" value="' + esc(CAP.famille) + '"><datalist id="mc-fams">' + famillesStock().map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
+        '<div class="tableau-b"><table class="t"><thead><tr><th></th><th>Lu sur la capture</th><th class="num">Qté</th><th>Produit de nos stocks</th><th class="num">Stock</th></tr></thead><tbody id="mc-table"></tbody></table></div>' +
+        '<p class="aide" id="mc-resume"></p>' +
+      '</div>',
+      boutons: [{ t: 'Fermer' }, { t: 'Appliquer', cls: 'or', f: capAppliquer }],
+      ouvert: () => {
+        $('mc-fichiers').onchange = e => { capAjouterFichiers(e.target.files); e.target.value = ''; };
+        const zone = $('mc-zone');
+        ['dragenter', 'dragover'].forEach(t => zone.addEventListener(t, e => { e.preventDefault(); zone.classList.add('survol'); }));
+        zone.addEventListener('dragleave', () => zone.classList.remove('survol'));
+        zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('survol'); if (!CAP.occupe) capAjouterFichiers(e.dataTransfer.files); });
+        $('mc-liste').onclick = e => { const b = e.target.closest('[data-mc-retirer]'); if (!b || CAP.occupe) return; CAP.fichiers.splice(+b.dataset.mcRetirer, 1); CAP.lignes = null; capAfficher(); };
+        $('mc-mode').onclick = e => { const b = e.target.closest('[data-mode]'); if (b) { CAP.mode = b.dataset.mode; capAfficher(); } };
+        $('mc-lire').onclick = capLire;
+        $('mc-fam').oninput = () => { CAP.famille = val('mc-fam'); };
+        capAfficher();
+      } });
+  }
+  const capOuverte = () => !!$('mc-zone');
+  function capAjouterFichiers(liste) {
+    const images = [...liste].filter(f => f.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(f.name));
+    images.forEach(f => { if (!CAP.fichiers.some(x => x.name === f.name && x.size === f.size)) CAP.fichiers.push(f); });
+    const tri = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+    CAP.fichiers.sort((a, b) => tri.compare(a.name, b.name));   // ordre de lecture = ordre des noms (captures Steam datées)
+    if (images.length < liste.length) toast((liste.length - images.length) + ' fichier(s) ignoré(s) : seules les images sont acceptées.');
+    CAP.lignes = null;
+    capAfficher();
+  }
+  function capAfficher() {
+    if (!capOuverte()) return;
+    $('mc-liste').innerHTML = CAP.fichiers.map((f, i) => '<li><span>' + esc(f.name) + '</span><button type="button" data-mc-retirer="' + i + '" title="Retirer" aria-label="Retirer ' + esc(f.name) + '">×</button></li>').join('');
+    $('mc-lire').disabled = CAP.occupe || !CAP.fichiers.length;
+    document.querySelectorAll('#mc-mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === CAP.mode));
+    $('mc-aide-mode').textContent = CAP.mode === 'remplacer'
+      ? 'Le stock de chaque produit lu devient la quantité vue sur les captures. Les produits absents des captures ne changent pas.'
+      : 'La quantité vue s\'ajoute au stock actuel (pratique pour verser un coffre dans nos stocks).';
+    capAfficherResultat();
+  }
+  function capAfficherResultat() {
+    const zone = $('mc-resultat');
+    if (!CAP.lignes) { zone.hidden = true; capMajBouton(0); return; }
+    zone.hidden = false;
+    const prods = capProduits().slice().sort((a, b) => familleDe(a).localeCompare(familleDe(b), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+    const options = '<option value="">— ignorer —</option><option value="' + CAP.NOUVEAU + '">➕ Créer ce produit</option>' +
+      famillesStock().filter(f => prods.some(e => familleDe(e) === f)).map(f => '<optgroup label="' + esc(f) + '">' + prods.filter(e => familleDe(e) === f).map(e => '<option value="' + esc(e.id) + '">' + esc(e.nom) + '</option>').join('') + '</optgroup>').join('');
+    $('mc-table').innerHTML = CAP.lignes.length ? CAP.lignes.map((l, i) =>
+      '<tr class="' + (l.douteux ? 'douteux ' : '') + (l.coche && l.produit ? '' : 'ignore') + '" data-i="' + i + '">' +
+      '<td><input type="checkbox" class="mc-coche" ' + (l.coche && l.produit ? 'checked' : '') + (l.produit ? '' : ' disabled') + ' aria-label="Appliquer cette ligne"></td>' +
+      '<td class="mc-lu">' + (l.produit === CAP.NOUVEAU ? '<input class="mc-nom" maxlength="80" value="' + esc(l.nom || l.lu) + '" aria-label="Nom du produit à créer">' : esc(l.lu)) + (l.douteux ? '<span class="mc-badge" title="Lu avec peu de certitude : vérifiez">à vérifier</span>' : '') + '</td>' +
+      '<td class="num"><input type="number" class="mc-qte" min="0" step="1" value="' + l.quantite + '" aria-label="Quantité lue"></td>' +
+      '<td><select class="mc-produit" aria-label="Produit de nos stocks">' + options + '</select></td>' +
+      '<td class="num mc-ecart"></td></tr>').join('')
+      : '<tr><td colspan="5" class="vide">Aucun objet lu : est-ce bien une capture de l\'inventaire (F12) ?</td></tr>';
+    $('mc-table').querySelectorAll('tr[data-i]').forEach(tr => {
+      const l = CAP.lignes[+tr.dataset.i];
+      const sel = tr.querySelector('.mc-produit'), coche = tr.querySelector('.mc-coche'), qte = tr.querySelector('.mc-qte'), nom = tr.querySelector('.mc-nom');
+      sel.value = l.produit || '';
+      sel.onchange = () => { l.produit = sel.value; l.coche = !!sel.value; capMemoriserAlias(l.lu, sel.value); capAfficherResultat(); };
+      coche.onchange = () => { l.coche = coche.checked; tr.classList.toggle('ignore', !l.coche); capMajEcarts(); };
+      qte.oninput = () => { l.quantite = Math.max(0, Math.floor(num(qte.value))); capMajEcarts(); };
+      if (nom) nom.oninput = () => { l.nom = nom.value; };
+    });
+    capMajEcarts();
+  }
+  /** Nouveau stock par produit (plusieurs lignes visant le même produit s'additionnent). */
+  function capNouveauxStocks() {
+    const vus = {};
+    (CAP.lignes || []).filter(l => l.coche && l.produit && l.produit !== CAP.NOUVEAU).forEach(l => { vus[l.produit] = (vus[l.produit] || 0) + l.quantite; });
+    const res = {};
+    Object.keys(vus).forEach(id => { const p = capProduit(id); if (p) res[id] = { avant: p.quantite, apres: CAP.mode === 'ajouter' ? p.quantite + vus[id] : vus[id] }; });
+    return res;
+  }
+  const capNouveaux = () => (CAP.lignes || []).filter(l => l.coche && l.produit === CAP.NOUVEAU && l.quantite > 0);
+  function capMajBouton(n) {
+    const b = [...$('mg-boutons').querySelectorAll('button')].find(x => x.classList.contains('or'));
+    if (b) { b.disabled = !n; b.textContent = n ? 'Appliquer ' + n + ' changement' + (n > 1 ? 's' : '') : 'Rien à appliquer'; }
+  }
+  function capMajEcarts() {
+    const stocks = capNouveauxStocks();
+    $('mc-table').querySelectorAll('tr[data-i]').forEach(tr => {
+      const l = CAP.lignes[+tr.dataset.i], td = tr.querySelector('.mc-ecart');
+      const s = l.coche && l.produit ? stocks[l.produit] : null;
+      td.innerHTML = l.produit === CAP.NOUVEAU ? (l.coche ? '<small>nouveau</small> → <b>' + l.quantite + '</b>' : '')
+        : s ? s.avant + ' → <b>' + s.apres + '</b>' : (l.produit && capProduit(l.produit) ? '<small>' + capProduit(l.produit).quantite + '</small>' : '');
+    });
+    const ids = Object.keys(stocks), changes = ids.filter(id => stocks[id].avant !== stocks[id].apres), crees = capNouveaux();
+    const ignores = (CAP.lignes || []).filter(l => !(l.coche && l.produit)).length, douteux = (CAP.lignes || []).filter(l => l.douteux).length;
+    $('mc-resume').textContent = (CAP.lignes || []).length + ' objet(s) lu(s) · ' + ids.length + ' produit(s) reconnu(s) · ' + changes.length + ' stock(s) à corriger' +
+      (crees.length ? ' · ' + crees.length + ' produit(s) à créer' : '') + (ignores ? ' · ' + ignores + ' ignoré(s)' : '') + (douteux ? ' · ' + douteux + ' à vérifier' : '');
+    capMajBouton(changes.length + crees.length);
+  }
+  async function capLire() {
+    if (CAP.occupe || !CAP.fichiers.length) return;
+    CAP.occupe = true; CAP.lignes = null;
+    capAfficher();
+    const statut = t => { if ($('mc-statut')) $('mc-statut').textContent = t; };
+    const barre = v => { if ($('mc-barre')) $('mc-barre').style.width = Math.round(v * 100) + '%'; };
+    if ($('mc-progression')) $('mc-progression').hidden = false;
+    barre(0);
+    try {
+      statut('Démarrage du moteur de lecture…');
+      const lecteurs = await capObtenirMoteurs(statut);
+      const taches = CAP.fichiers.map(f => ({ f, res: null }));
+      let suivante = 0, fait = 0;
+      await Promise.all(lecteurs.map(async w => {
+        while (suivante < taches.length) {
+          const t = taches[suivante++];
+          try { t.res = await capLireImage(w, t.f); } catch (e) { t.res = { titre: '', objets: [], avertissements: ['illisible'] }; }
+          fait++; barre(fait / taches.length); statut('Lecture ' + fait + '/' + taches.length + '…');
+        }
+      }));
+      // assemblage dans l'ordre : lignes communes retirées, piles d'un même objet additionnées
+      const lus = [], alertes = [];
+      let precTitre = null, precObjets = [];
+      taches.forEach(t => {
+        const { titre, objets, avertissements } = t.res;
+        avertissements.forEach(a => alertes.push(t.f.name + ' : ' + a));
+        const meme = precTitre !== null && capSimilarite(titre, precTitre) >= 0.7;
+        (meme ? capRetirerChevauchement(precObjets, objets) : objets).forEach(o => lus.push(o));
+        precTitre = titre; precObjets = objets;
+      });
+      const groupes = [];
+      lus.forEach(o => {
+        const g = groupes.find(x => capSimilarite(capSansAccents(x.lu), capSansAccents(o.nom)) >= 0.92);
+        if (g) { g.quantite += o.quantite; g.douteux = g.douteux || o.douteux; } else groupes.push({ lu: o.nom, quantite: o.quantite, douteux: !!o.douteux });
+      });
+      groupes.forEach(g => { g.produit = capTrouverProduit(g.lu); g.coche = !!g.produit; });
+      groupes.sort((a, b) => (b.produit ? 1 : 0) - (a.produit ? 1 : 0) || a.lu.localeCompare(b.lu, 'fr'));
+      CAP.lignes = groupes;
+      if (alertes.length) toast(alertes.join(' · '));
+    } catch (e) {
+      toast(msg(e));
+    } finally {
+      CAP.occupe = false;
+      if ($('mc-progression')) $('mc-progression').hidden = true;
+      capAfficher();
+    }
+  }
+  async function capAppliquer() {
+    const stocks = capNouveauxStocks();
+    const lignes = Object.keys(stocks).filter(id => stocks[id].avant !== stocks[id].apres).map(id => ({ id, quantite: stocks[id].apres }))
+      .concat(capNouveaux().map(l => ({ nom: String(l.nom || l.lu).trim(), famille: val('mc-fam') || 'Divers', quantite: l.quantite })));
+    if (!lignes.length) return false;
+    maj(await api('ajusterStocks', { lignes, mode: CAP.mode }));
+    toast(lignes.length + ' changement(s) appliqué(s) à nos stocks.');
+    CAP.fichiers = []; CAP.lignes = null;
+  }
   function ouvrirProduit(id) {
     const e = id ? (S.d.equipements || []).find(x => x.id === id) : null;
     const types = [...new Set((S.d.equipements || []).map(x => x.categorie).filter(Boolean).concat(['Armes', 'Protections', 'Matériel', 'Montures']))];
@@ -1892,7 +2206,8 @@
       else if (a === 'quitter') deconnecter('À bientôt.');
       else if (a === 'membre') ouvrirMembre(id);
       else if (a === 'mission') ouvrirMission(id);
-      else if (a === 'payer') { const m = membre(id); if (confirm('Verser ' + fmtS(salaireDe(m) - retenueDe(m)) + (retenueDe(m) ? ' (retenue de ' + fmtS(retenueDe(m)) + ' déduite)' : '') + ' à ' + m.nom + ' (' + fmtSem(S.sem.salaires || semCour()) + ') ?')) { maj(await api('payerSalaires', { semaine: S.sem.salaires || semCour(), membres: [id] })); toast('Solde versé à ' + m.nom + '.'); } }
+      else if (a === 'prime') ouvrirPrime(id);
+      else if (a === 'payer') { const m = membre(id), pr = primeDe(m, S.sem.salaires || semCour()); if (confirm('Verser ' + fmtS(salaireDe(m) + (pr ? pr.montant : 0) - retenueDe(m)) + (pr ? ' (dont ' + fmtS(pr.montant) + ' de prime)' : '') + (retenueDe(m) ? ' (retenue de ' + fmtS(retenueDe(m)) + ' déduite)' : '') + ' à ' + m.nom + ' (' + fmtSem(S.sem.salaires || semCour()) + ') ?')) { maj(await api('payerSalaires', { semaine: S.sem.salaires || semCour(), membres: [id] })); toast('Solde versé à ' + m.nom + '.'); } }
       else if (a === 'payerTous') { if (confirm('Verser tous les soldes de la ' + fmtSem(S.sem.salaires || semCour()) + ' ?')) { maj(await api('payerSalaires', { semaine: S.sem.salaires || semCour() })); toast('Soldes versés.'); } }
       else if (a === 'grEch') { const l = S.grille[id]; if (Number(b.dataset.d) > 0) l.push(l.length ? l[l.length - 1] : 0); else l.pop(); dessiner(); }
       else if (a === 'grAnnuler') { S.grille = null; dessiner(); }
@@ -1951,6 +2266,7 @@
       else if (a === 'validerCmp') validerCommande(id);
       else if (a === 'stockFam') { S.f.stfam = b.dataset.v; dessiner(); }
       else if (a === 'exportStocks') exporterStocks();
+      else if (a === 'captureStocks') ouvrirCapture();
       else if (a === 'preter') ouvrirPret(id);
       else if (a === 'retour') retourPret(id, b.dataset.e);
       else if (a === 'exportTresor') exporterTresor();
