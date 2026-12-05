@@ -50,6 +50,8 @@
   const echelonDe = m => Math.min(Math.max(1, num(m.echelon) || 1), echelonsDe(grade(m.grade)).length);
   const baseDe = m => num(echelonsDe(grade(m.grade))[echelonDe(m) - 1]);
   const salaireDe = m => Math.round((baseDe(m) + num(m.prime)) * 100) / 100;
+  /** Reçoit un salaire : un grade de la garde, ou tout grade (cour…) qui a un montant. */
+  const salarie = m => grade(m.grade).garde || salaireDe(m) > 0;
   const paiement = (type, cible, sem) => (S.d.paiements || []).find(p => p.type === type && p.cible === cible && p.semaine === sem);
   const debutDe = depuis => { const l = S.d.reglages.lancement; return depuis && depuis > l ? lundi(depuis) : l; };
   const vide = t => '<div class="vide">' + esc(t) + '</div>';
@@ -336,7 +338,7 @@
     if (S.d.avis && niv('recherches')) chiffres.push(['Avis de recherche actifs', String(S.d.avis.filter(x => x.statut === 'recherche').length)]);
     const paye = paiement('salaire', m.id, sc);
     const afaire = [];
-    if (niv('salaires') >= 2) { const n = S.d.membres.filter(x => x.actif && grade(x.grade).garde && statut(x.statut).paye && !paiement('salaire', x.id, sc) && salaireDe(x) > 0).length; if (n) afaire.push(['salaires', n + ' salaire(s) à verser cette semaine']); }
+    if (niv('salaires') >= 2) { const n = S.d.membres.filter(x => x.actif && salarie(x) && statut(x.statut).paye && !paiement('salaire', x.id, sc) && salaireDe(x) > 0).length; if (n) afaire.push(['salaires', n + ' salaire(s) à verser cette semaine']); }
     ['entreprises', 'thaneries'].forEach(p => { if (niv(p) >= 2 && S.d.etablissements) { const n = S.d.etablissements.filter(e => e.actif === '1' && (e.categorie === 'thanerie') === (p === 'thaneries') && !etatEtab(e, sc).d).length; if (n) afaire.push([p, n + ' ' + (p === 'thaneries' ? 'thanerie(s)' : 'entreprise(s)') + ' sans déclaration cette semaine']); } });
     if (niv('citoyennete') >= 2 && S.d.citoyens) { const n = S.d.citoyens.filter(c => c.actif === '1' && etatCit(c).retard.length).length; if (n) afaire.push(['citoyennete', n + ' citoyen(s) en retard de paiement']); }
     if (niv('prison') >= 2 && S.d.detentions) { const n = S.d.detentions.filter(x => x.statut === 'detenu' && x.sortie_prevue <= auj).length; if (n) afaire.push(['prison', n + ' détenu(s) à libérer']); }
@@ -374,14 +376,14 @@
         return '<article class="soldat' + (statut(m.statut).paye ? '' : ' repos') + '"><svg class="ecu" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 3 8v13c0 12 8 20 17 23 9-3 17-11 17-23V8z" fill="' + esc(g.couleur) + '" stroke="rgba(0,0,0,.45)" stroke-width="1.5"/>' +
           [0, 1, 2, 3].slice(0, ch).map(i => '<path d="M9 ' + (16 + i * 6) + ' 20 ' + (10 + i * 6) + ' 31 ' + (16 + i * 6) + '" fill="none" stroke="rgba(255,245,220,.85)" stroke-width="2.6" stroke-linejoin="round"/>').join('') + '</svg>' +
           '<div class="fiche-s"><h3>' + esc(m.nom) + '</h3><div>' + badgeGrade(m.grade) + ' ' + badgeStatut(m.statut) + '</div>' +
-          '<p class="meta">' + (g.garde ? 'Solde : <b>' + esc(fmtS(salaireDe(m))) + '</b>' + (num(m.prime) ? ' <small>(dont ' + esc(fmtS(m.prime)) + ' de prime)</small>' : '') : 'Hors solde') + (retiree('missions') ? '' : ' · ' + enCours(m.id) + ' mission(s) en cours') + '</p>' +
+          '<p class="meta">' + (salarie(m) ? 'Solde : <b>' + esc(fmtS(salaireDe(m))) + '</b>' + (num(m.prime) ? ' <small>(dont ' + esc(fmtS(m.prime)) + ' de prime)</small>' : '') : 'Hors solde') + (retiree('missions') ? '' : ' · ' + enCours(m.id) + ' mission(s) en cours') + '</p>' +
           (ed ? '<button class="btn petit" data-act="membre" data-id="' + esc(m.id) + '">Modifier</button>' : '') + '</div></article>'; }).join('') + '</div>' +
         '<p class="aide" style="margin-top:12px">' + ms.length + ' membre(s) · soldes à verser chaque semaine : <b>' + esc(fmtS(total)) + '</b> · les chevrons indiquent le rang.</p>' : vide('Aucun membre.'));
   };
   function ouvrirMembre(id) {
     const m = membre(id); if (!m) return;
     fenetre({ titre: 'Modifier ' + m.nom, html:
-      choix('mb-grade', 'Grade', S.d.grades.filter(g => g.id !== 'jarl' || S.d.moi.jarl || m.grade === 'jarl').map(g => [g.id, g.nom + (g.garde ? ' — ' + (echelonsDe(g).length > 1 ? 'de ' + fmtS(Math.min(...echelonsDe(g))) + ' à ' + fmtS(Math.max(...echelonsDe(g))) : fmtS(g.salaire)) + '/sem.' : '')]), m.grade) +
+      choix('mb-grade', 'Grade', S.d.grades.filter(g => g.id !== 'jarl' || S.d.moi.jarl || m.grade === 'jarl').map(g => [g.id, g.nom + (g.garde || g.salaire > 0 ? ' — ' + (echelonsDe(g).length > 1 ? 'de ' + fmtS(Math.min(...echelonsDe(g))) + ' à ' + fmtS(Math.max(...echelonsDe(g))) : fmtS(g.salaire)) + '/sem.' : '')]), m.grade) +
       choix('mb-statut', 'Statut', S.d.statuts.map(s => [s.id, s.nom + (s.paye ? '' : ' (non payé)')]), m.statut) +
       entree('mb-prime', 'Prime hebdomadaire (septimes)', m.prime || 0, 'type="number" min="0" step="1"') +
       (niv('salaires') >= 2 ? entree('mb-ech', 'Échelon (1 = I, 2 = II…) — voir la grille salariale', echelonDe(m), 'type="number" min="1" max="10" step="1"') : ''),
@@ -435,7 +437,7 @@
     const onglets = '<div class="onglets-s">' + [['paie', '💰 Versements'], ['grille', '📐 Grille salariale']].map(o => '<button class="' + (ong === o[0] ? 'on' : '') + '" data-act="onglet" data-k="salOng" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
     if (ong === 'grille') return rendreGrille(ed, onglets);
     const sem = S.sem.salaires || semCour();
-    const ms = S.d.membres.filter(m => m.actif && grade(m.grade).garde).sort((a, b) => grade(b.grade).rang - grade(a.grade).rang || echelonDe(b) - echelonDe(a) || a.nom.localeCompare(b.nom, 'fr'));
+    const ms = S.d.membres.filter(m => m.actif && salarie(m)).sort((a, b) => grade(b.grade).rang - grade(a.grade).rang || echelonDe(b) - echelonDe(a) || a.nom.localeCompare(b.nom, 'fr'));
     let du = 0, verse = 0;
     const lignes = ms.map(m => {
       const p = paiement('salaire', m.id, sem), s = statut(m.statut), ret = p ? 0 : retenueDe(m), mt = salaireDe(m) - ret;
@@ -452,7 +454,7 @@
   };
   /** Grille salariale : une ligne par grade de la garde, une colonne par échelon. */
   function rendreGrille(ed, onglets) {
-    const gs = S.d.grades.filter(g => g.garde || echelonsDe(g).length > 1);
+    const gs = S.d.grades.filter(g => g.garde || g.salaire > 0 || echelonsDe(g).length > 1);
     if (!S.grille) S.grille = {};
     gs.forEach(g => { if (!S.grille[g.id]) S.grille[g.id] = echelonsDe(g).slice(); });
     const n = Math.max(1, ...gs.map(g => S.grille[g.id].length));
@@ -520,7 +522,7 @@
         '<span class="fe-voir">Historique →</span></article>';
     });
     const nomP = cat === 'thanerie' ? 'Thaneries' : 'Entreprises', un = cat === 'thanerie' ? 'une thanerie' : 'une entreprise';
-    $('page').innerHTML = entete(nomP, (cat === 'thanerie' ? 'Chaque thanerie a ses propres entreprises rattachées (cliquez sur un nom pour son aperçu) ; ce que chacune verse à la thanerie est noté à titre informatif. Chaque semaine, la thanerie déclare le montant total de ses revenus : la taxe de la Châtellerie est calculée sur ce montant (' : 'Chaque semaine, les recettes déclarées donnent la taxe (') + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
+    $('page').innerHTML = entete(nomP, cat === 'thanerie' ? '' : 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
       selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>' + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1').length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
       (es.length ? '<div class="fiches-etab">' + cartes.join('') + '</div>' : vide('Aucun établissement pour l\'instant.'));
@@ -1146,7 +1148,7 @@
     const g = id ? S.d.grades.find(x => x.id === id) : null, sys = g && g.systeme;
     fenetre({ titre: g ? 'Grade : ' + g.nom : 'Nouveau grade', large: true, html:
       '<div class="rang">' + entree('gr-nom', 'Nom', g && g.nom, 'maxlength="40"') + entree('gr-rang', 'Rang (plus haut = plus élevé)', g ? g.rang : 10, 'type="number" min="0" max="99"' + (sys ? ' disabled' : '')) + entree('gr-sal', 'Solde hebdomadaire', g ? g.salaire : 0, 'type="number" min="0" step="1"') + champ('', 'Couleur', '<input id="gr-coul" type="color" value="' + esc(g ? g.couleur : '#7f8c8d') + '" style="height:38px;padding:2px">') + '</div>' +
-      caseC('gr-garde', 'Fait partie de la garde (apparaît dans le personnel et reçoit un solde)', g ? g.garde : true) +
+      caseC('gr-garde', 'Fait partie de la garde (apparaît dans la page Garde)', g ? g.garde : true) +
       (sys ? '<p class="aide">Le Jarl a toujours tous les droits.</p>' : '<h3>Droits par page</h3><div class="tableau-b"><table class="t droits"><tbody>' + Object.keys(NOMS_DROITS).filter(p => PAGES_RETIREES.indexOf(p) < 0).map(p => '<tr><td>' + esc(NOMS_DROITS[p]) + '</td><td><select data-droit="' + p + '"><option value="0">Invisible</option><option value="1"' + (g && g.droits[p] === 1 ? ' selected' : '') + '>👁 Lecture seule</option><option value="2"' + (g && g.droits[p] === 2 ? ' selected' : '') + '>✎ Modification</option></select></td></tr>').join('') + '</tbody></table></div>'),
       boutons: (g && !sys ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer le grade « ' + g.nom + ' » ?', f: async () => { maj(await api('supprimerGrade', { id: g.id })); toast('Grade supprimé.'); } }] : []).concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         const droits = {}; $('mg-corps').querySelectorAll('[data-droit]').forEach(s => { droits[s.dataset.droit] = Number(s.value); });
@@ -1596,7 +1598,7 @@
             : '<td>' + esc(fmtJ(p.retour)) + '</td><td>' + badge(ETATS_PRET[p.etat][0], ETATS_PRET[p.etat][1]) + (p.note ? '<br><small>' + esc(p.note) + '</small>' : '') + '</td><td class="num">' + (p.retenue ? esc(fmtS(p.retenue)) + '<br><small>' + (p.retenue_paiement ? 'prélevée' : 'à prélever') + '</small>' : '—') + '</td>') + '</tr>';
       })) : vide(tab === 'prets' ? 'Aucun équipement en prêt.' : 'Aucun retour enregistré.');
     }
-    $('page').innerHTML = entete('Armurerie', 'Le stock d\'équipement de la garde et ce qui est prêté à qui. Un équipement perdu ou abîmé peut entraîner une retenue, prélevée automatiquement sur le prochain solde.',
+    $('page').innerHTML = entete('Armurerie', 'Le stock d\'équipement de la garde et ce qui est prêté à qui.',
       '<input class="recherche" data-f="arq" placeholder="Chercher…" value="' + esc(S.f.arq || '') + '">' + (ed ? '<button class="btn or" data-act="equipement">+ Ajouter un équipement</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + eqs.reduce((t, e) => t + e.quantite, 0) + '</b><small>pièces en stock</small></div><div class="chiffre"><b>' + encours.reduce((t, p) => t + p.quantite, 0) + '</b><small>pièces en prêt</small></div>' +
       '<div class="chiffre' + (encours.some(p => ecart(p.sortie, auj) > 14) ? ' alerte' : '') + '"><b>' + encours.filter(p => ecart(p.sortie, auj) > 14).length + '</b><small>prêts de plus de 2 semaines</small></div><div class="chiffre"><b>' + esc(fmtS(prets.filter(p => p.retenue && !p.retenue_paiement).reduce((t, p) => t + p.retenue, 0))) + '</b><small>de retenues à prélever</small></div></div>' +
@@ -1784,24 +1786,24 @@
           '</div>' +
           '<footer class="ban-pied">' + (pret ? '<small>✓ Commande prête</small>' : '') + (c.montant ? septims(c.montant) : '— Septims') + '</footer>' +
         '</article><div class="ban-bas">' +
-        (ed && lignes.length && c.montant > 0 ? '<button class="ban-valider' + (pret ? ' pret' : '') + '" data-act="validerCmp" data-id="' + id + '"><span class="ban-sceau">✓</span> Commande validée</button>' : '') +
+        (ed && lignes.length && c.montant > 0 ? '<button class="ban-valider' + (pret ? ' pret' : '') + '" data-act="validerCmp" data-id="' + id + '"' + (pret ? '' : ' disabled title="Stock insuffisant : complétez nos stocks pour valider"') + '><span class="ban-sceau">' + (pret ? '✓' : '🔒') + '</span> ' + (pret ? 'Commande validée' : 'Stock insuffisant') + '</button>' : '') +
         (c.derniere ? '<small class="ban-derniere" title="Par ' + esc(c.derniere.par) + '">Dernière livraison : ' + esc(septims(c.derniere.montant)) + '<br>' + esc(String(c.derniere.le || '').split(' ')[0]) + ' · ' + esc(c.derniere.par) + '</small>' : '') +
         '</div></div>';
     }).join('');
-    $('page').innerHTML = entete('Compagnie Orientale', 'Les commandes des six compagnies. Chaque carte compare nos stocks (à gauche) à la quantité demandée (à droite) ; le montant en bas est ce que la compagnie nous accorde si la commande est complétée.') +
+    $('page').innerHTML = entete('Compagnie Orientale', '') +
       '<div class="bannieres">' + cartes + '</div>';
   };
   function validerCommande(id) {
     const c = commande(id), nom = (COMPAGNIES.find(x => x[0] === id) || [])[1];
     const lignes = c.lignes.map(l => ({ l, e: produitStock(l.produit) }));
     const pret = lignes.length > 0 && lignes.every(x => x.e && x.e.quantite >= x.l.quantite);
+    if (!pret) return toast('Stock insuffisant : la commande ne peut pas encore être validée.');
     fenetre({ titre: 'Valider la commande — ' + nom, html:
       '<p><b>' + esc(septims(c.montant)) + '</b> seront inscrits au coffre (trésor, catégorie « Compagnie Orientale »). La carte sera ensuite remise à vide pour une nouvelle commande.</p>' +
       '<ul class="cv-liste">' + lignes.map(({ l, e }) => '<li>' + esc(e ? e.nom : 'Produit retiré des stocks') + ' : <b>' + l.quantite + '</b> <small>(' + (e ? e.quantite : 0) + ' en stock)</small></li>').join('') + '</ul>' +
-      caseC('cv-stock', 'Retirer ces quantités de nos stocks', pret) +
-      (pret ? '' : '<p class="aide">⚠ Le stock ne couvre pas toute la commande : décochez la case pour valider sans toucher aux stocks.</p>'),
+      '<p class="aide">Ces quantités seront retirées de nos stocks.</p>',
       boutons: [{ t: 'Annuler' }, { t: '✓ Valider et encaisser', cls: 'or', f: async () => {
-        maj(await api('validerCompagnie', { id, retirer: val('cv-stock') })); toast(septims(c.montant) + ' inscrits au coffre.');
+        maj(await api('validerCompagnie', { id })); toast(septims(c.montant) + ' inscrits au coffre.');
       } }] });
   }
   function ouvrirCompagnie(id) {

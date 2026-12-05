@@ -114,6 +114,10 @@ function journal_(qui, action, detail) {
   // le journal garde ses 4 000 dernières lignes (ménage de temps en temps)
   if (Math.random() < 0.02) CTX.ops.push({ sql: 'DELETE FROM "Journal" WHERE rid < (SELECT rid FROM "Journal" ORDER BY rid DESC LIMIT 1 OFFSET 4000)', params: [] });
 }
+/** Journal : retire les lignes d'avant `debut` (aaaa-mm-jj ; les dates du journal sont au format jj/mm/aaaa hh:mm). */
+function purgerJournal_(debut) {
+  CTX.ops.push({ sql: 'DELETE FROM "Journal" WHERE (substr("date", 7, 4) || \'-\' || substr("date", 4, 2) || \'-\' || substr("date", 1, 2)) < ?', params: [debut] });
+}
 function journalListe_() {
   return (CTX.tables.Journal || []).map(r => ({ date: r.date, par: r.par, action: r.action, detail: r.detail })).filter(x => x.action);   // déjà du plus récent au plus ancien
 }

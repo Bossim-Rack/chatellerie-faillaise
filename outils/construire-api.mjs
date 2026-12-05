@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const racine = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let code = fs.readFileSync(path.join(racine, 'serveur/Code.gs'), 'utf8');
 // fonctions de Code.gs remplacées par leur version D1 (les originales sont renommées et ne servent plus)
-for (const nom of ['classeur_', 'lire_', 'ecrire_', 'supprimer_', 'ajouterLignes_', 'journal_', 'journalListe_']) {
+for (const nom of ['classeur_', 'lire_', 'ecrire_', 'supprimer_', 'ajouterLignes_', 'journal_', 'journalListe_', 'purgerJournal_']) {
   const re = new RegExp('^function ' + nom.replace(/\$/g, '\\$') + '\\(', 'm');
   if (!re.test(code)) throw new Error('Fonction « ' + nom + ' » introuvable dans serveur/Code.gs');
   code = code.replace(re, 'function ' + nom + '_gs(');

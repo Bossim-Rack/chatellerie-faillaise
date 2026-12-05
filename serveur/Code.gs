@@ -533,7 +533,7 @@ function validerCompagnie_(qui, a) {
   const montant = Number(o.montant) || 0;
   if (!lignes.length) throw new Error('La commande est vide.');
   if (!(montant > 0)) throw new Error('Indiquez d\'abord le montant accordé (bouton Modifier).');
-  if (a.retirer) {
+  {   // la commande n'est validée que si nos stocks la couvrent entièrement : les produits livrés en sortent
     const eqs = lire_('Equipements');
     const modifs = lignes.map(l => {
       const e = eqs.find(x => x.id === l.produit);
@@ -547,9 +547,9 @@ function validerCompagnie_(qui, a) {
   const nom = NOMS_COMPAGNIES_[id] || id;
   mouvement_(qui, 'entree', 'Compagnie Orientale', montant, 'Commande livrée — ' + nom + (o.realise_par ? ' (réalisée par ' + o.realise_par + ')' : ''), '', 'cmp-' + id);
   Object.assign(o, { lignes: '[]', montant: '0', realise_par: '', modifie_par: qui.nom, modifie_le: maintenant_(),
-    derniere: JSON.stringify({ montant, par: qui.nom, le: maintenant_(), produits: lignes.length, stocks: !!a.retirer }) });
+    derniere: JSON.stringify({ montant, par: qui.nom, le: maintenant_(), produits: lignes.length, stocks: true }) });
   ecrire_('Compagnie', o);
-  journal_(qui.nom, 'Compagnie Orientale : commande validée', nom + ' — ' + montant + ' septimes au coffre' + (a.retirer ? ', produits retirés des stocks' : ''));
+  journal_(qui.nom, 'Compagnie Orientale : commande validée', nom + ' — ' + montant + ' septimes au coffre, produits retirés des stocks');
   return donnees_(qui);
 }
 function enregistrerCompagnie_(qui, a) {
@@ -615,7 +615,51 @@ function supprimerMission_(qui, a) {
 // ---------- Loyers : prélevés automatiquement chaque semaine ----------
 /** Inscrit au trésor le loyer de chaque maison louée et de chaque établissement actif, pour chaque semaine
  *  (semaine en cours comprise) depuis la mise en route des loyers automatiques. */
+// ---------- Historique : on ne garde que les 6 dernières semaines ----------
+const SEMAINES_HISTORIQUE_ = 6;
+/** Efface tout ce qui date d'avant les 6 dernières semaines (semaine en cours comprise). Le solde du trésor est conservé
+ *  par une écriture de report ; les retards plus anciens sont oubliés (la date de lancement avance avec la fenêtre). */
+function purgerHistorique_() {
+  const d = new Date(lundi_(aujourdhui_()) + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 7 * (SEMAINES_HISTORIQUE_ - 1));
+  const debut = d.toISOString().slice(0, 10);
+  const r = reglages_();
+  if (r.purge === debut) return;          // une fois par semaine suffit
+  let n = 0;
+  const effacer = (table, test) => { const l = lire_(table).filter(test); if (l.length) { supprimer_(table, l.map(x => x._ligne)); n += l.length; } return l; };
+  // trésor : les vieilles écritures sont remplacées par un report du solde (le coffre ne change pas)
+  const vieux = effacer('Tresor', t => (t.semaine || lundi_(dateValide_(t.date) || debut)) < debut);
+  const net = Math.round(vieux.reduce((t, x) => t + (x.sens === 'sortie' ? -1 : 1) * (Number(x.montant) || 0), 0) * 100) / 100;
+  if (net) {
+    const v = new Date(debut + 'T12:00:00Z'); v.setUTCDate(v.getUTCDate() - 1);
+    const veille = v.toISOString().slice(0, 10);
+    ecrire_('Tresor', { id: uid_('t'), date: veille, semaine: lundi_(veille), sens: net >= 0 ? 'entree' : 'sortie', categorie: 'Ajustement du coffre', montant: String(Math.abs(net)),
+      libelle: 'Report du solde (historique de plus de ' + SEMAINES_HISTORIQUE_ + ' semaines effacé)', ref: 'report', par: 'Automatique', le: maintenant_() });
+    n--;
+  }
+  effacer('Paiements', p => p.semaine < debut);
+  effacer('Declarations', x => x.semaine < debut);
+  effacer('Planning', x => x.semaine < debut);
+  effacer('Prets', x => x.etat !== 'prete' && (dateValide_(x.retour) || dateValide_(x.sortie) || debut) < debut);
+  effacer('Missions', x => (x.statut === 'terminee' || x.statut === 'annulee') && (dateValide_(x.fin) || dateValide_(x.debut) || debut) < debut);
+  purgerJournal_(debut);
+  const regler = (id, valeur) => { const o = lire_('Reglages').find(x => x.id === id) || { id }; o.valeur = valeur; ecrire_('Reglages', o); };
+  if (!r.lancement || r.lancement < debut) regler('lancement', debut);
+  regler('purge', debut);
+  if (n > 0) journal_('Automatique', 'Historique', n + ' ligne(s) d\'avant le ' + debut.split('-').reverse().join('/') + ' effacée(s)');
+}
+/** Journal (Google Sheets) : les lignes sont dans l'ordre ; on retire celles d'avant `debut` (aaaa-mm-jj). */
+function purgerJournal_(debut) {
+  const sh = classeur_().getSheetByName('Journal'), n = sh.getLastRow() - 1;
+  if (n < 1) return;
+  const cle = v => { const m = String(v).match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
+  const dates = sh.getRange(2, 1, n, 1).getValues().map(x => cle(x[0]));
+  let k = 0; while (k < dates.length && dates[k] && dates[k] < debut) k++;
+  if (k) sh.deleteRows(2, k);
+}
+
 function loyersAuto_() {
+  purgerHistorique_();
   const r = reglages_(), fin = lundi_(aujourdhui_());
   let depart = r.loyers_auto;
   if (!depart) { depart = fin; ecrire_('Reglages', { id: 'loyers_auto', valeur: depart }); }
@@ -714,7 +758,7 @@ function payerSalaires_(qui, a) {
   let n = 0, total = 0;
   lire_('Comptes').filter(c => c.actif === '1' && (!cibles || cibles.indexOf(c.id) >= 0)).forEach(c => {
     const g = gs.find(x => x.id === c.grade), s = sts.find(x => x.id === c.statut);
-    if (!g || !g.garde || !s || !s.paye || deja[c.id]) return;
+    if (!g || !s || !s.paye || deja[c.id]) return;   // tout grade qui a un salaire est payé (garde ou cour)
     const m = Math.round((salaireEchelon_(g, c.echelon) + (Number(c.prime) || 0)) * 100) / 100;
     if (!m) return;
     // retenues sur solde (équipement perdu ou abîmé) : prélevées tant qu'elles tiennent dans le solde
@@ -725,7 +769,7 @@ function payerSalaires_(qui, a) {
     appliquees.forEach(x => { x.retenue_paiement = p.id; ecrire_('Prets', x); });
     n++; total += net;
   });
-  if (!n) throw new Error('Personne à payer pour cette semaine (déjà payés, en congé ou hors de la garde).');
+  if (!n) throw new Error('Personne à payer pour cette semaine (déjà payés, en congé ou sans salaire).');
   journal_(qui.nom, 'Salaires', n + ' membre(s), ' + total + ' septimes, semaine du ' + semaine);
   return donnees_(qui);
 }
