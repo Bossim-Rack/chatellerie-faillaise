@@ -1036,3 +1036,56 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 }
 
 .sal-groupe td { background: rgba(212, 167, 58, .08); color: var(--or); font-family: 'Cinzel', Georgia, serif; font-size: .92rem; padding-top: 10px !important; }
+
+/* ---------- Échange commercial (rachat / vente) ---------- */
+.ec-sens { margin-bottom: 12px; }
+.ec-tete, .ec-ligne { display: grid; grid-template-columns: minmax(180px, 1fr) 80px 14px 90px 110px 34px; gap: 6px; align-items: center; }
+.ec-tete { font-size: .82rem; color: var(--doux); margin: 10px 0 4px; }
+.ec-ligne { padding: 6px 0; border-top: 1px solid rgba(74, 59, 40, .6); }
+.ec-ligne .ec-fam { grid-column: 1; grid-row: 2; }
+.ec-ligne .ec-info { grid-column: 2 / 6; grid-row: 2; color: var(--doux); }
+.ec-ligne .ec-info.alerte { color: #f0b3aa; }
+.ec-ligne .ec-suppr { grid-column: 6; grid-row: 1; }
+.ec-x { color: var(--doux); text-align: center; }
+.ec-tot { text-align: right; font-weight: 600; }
+.ec-total { text-align: right; font-size: 1.1rem; margin: 12px 0 6px; }
+.ec-total small { color: var(--doux); font-size: .85rem; }
+.ec-acheter { margin-top: 10px; }
+@media (max-width: 640px) {
+  .ec-tete { display: none; }
+  .ec-ligne { grid-template-columns: 1fr 70px 12px 80px 34px; }
+  .ec-ligne .ec-tot { display: none; }
+  .ec-ligne .ec-suppr { grid-column: 5; }
+  .ec-ligne .ec-info { grid-column: 2 / 5; }
+}
+.ec-ligne input { width: 100%; min-width: 0; background: #120e0a; border: 1px solid var(--trait); border-radius: 8px; padding: 7px 9px; color: var(--texte); font: inherit; font-size: .95rem; }
+.ec-ligne input:focus { outline: 2px solid var(--or-fonce); outline-offset: 1px; }
+
+/* ---------- Frappe de monnaie (page Compagnie Orientale) ---------- */
+.frappe { margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--trait); }
+.fr-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.fr-tete h2 { margin: 0; font-family: 'Cinzel', Georgia, serif; font-size: 1.25rem; color: var(--or); }
+.fr-carte {
+  display: grid; grid-template-columns: 84px minmax(0, 1.6fr) 40px minmax(0, 1fr) minmax(190px, .9fr); align-items: center; gap: 18px;
+  padding: 18px 22px; border: 2px solid #8a6414; border-radius: 10px;
+  background: radial-gradient(ellipse at 10% 50%, rgba(226, 120, 40, .16), transparent 45%), linear-gradient(180deg, #2b2724, #1d1a17);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 8px 20px rgba(0, 0, 0, .4);
+}
+.fr-piece { width: 76px; height: 76px; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .55)); }
+.fr-donne, .fr-recoit { display: flex; flex-direction: column; gap: 6px; }
+.fr-donne > small, .fr-recoit > small:first-child { color: var(--doux); font-size: .8rem; }
+.fr-ligne { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: baseline; padding: 3px 0; border-bottom: 1px dashed rgba(138, 100, 20, .4); }
+.fr-ligne small { grid-column: 1 / -1; color: var(--doux); font-size: .76rem; }
+.fr-ligne .ban-q.ok { color: #8fd18f; }
+.fr-ligne .ban-q.manque { color: #f0a090; }
+.fr-fleche { font-size: 1.7rem; color: #d9a521; text-align: center; }
+.fr-recoit b { font: 600 1.5rem 'EB Garamond', serif; color: #e2b23b; }
+.fr-recoit small.ok { color: #8fd18f; font-size: .8rem; }
+.fr-recoit small.manque { color: #f0a090; font-size: .8rem; }
+.fr-act { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 900px) {
+  .fr-carte { grid-template-columns: 64px 1fr; }
+  .fr-piece { width: 58px; height: 58px; }
+  .fr-fleche { display: none; }
+  .fr-recoit, .fr-act { grid-column: 1 / -1; }
+}

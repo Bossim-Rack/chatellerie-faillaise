@@ -145,6 +145,7 @@ const ACTIONS = {
   supprimerEquipement: ['armurerie', 2, (c, a) => supprimerEquipement_(c, a, false)],
   enregistrerProduit: ['stocks', 2, (c, a) => enregistrerEquipement_(c, a, true)],
   ajusterStocks: ['stocks', 2, (c, a) => ajusterStocks_(c, a)],
+  echangeStocks: ['stocks', 2, (c, a) => echangeStocks_(c, a)],
   supprimerProduit: ['stocks', 2, (c, a) => supprimerEquipement_(c, a, true)],
   preter: ['armurerie', 2, (c, a) => preter_(c, a)],
   retourPret: ['armurerie', 2, (c, a) => retourPret_(c, a)],
@@ -451,6 +452,7 @@ function donnees_(c) {
     })
   };
   if (voit('garde') || voit('salaires')) d.gardes = lire_('Gardes').map(sans_);
+  if (voit('salaires')) d.gardesDepuis = lundiFr_((lire_('Reglages').find(r => r.id === 'gardes_import') || {}).valeur);
   if (voit('missions')) d.missions = lire_('Missions').map(m => Object.assign(sans_(m), { membres: m.membres ? m.membres.split(',') : [] }));
   else d.missions = lire_('Missions').filter(m => (m.membres || '').split(',').indexOf(c.id) >= 0).map(m => Object.assign(sans_(m), { membres: m.membres.split(',') }));
   // la page Bilan a besoin de tout ce qui rapporte ou coûte
@@ -572,17 +574,19 @@ function enregistrerReglages_(qui, a) {
 }
 
 // ---------- Compagnie Orientale : les commandes des six compagnies ----------
-const COMPAGNIES_ = ['cote-dor', 'tourbevase', 'senchal', 'elegance', 'acier', 'daguefilante'];
+const COMPAGNIES_ = ['cote-dor', 'tourbevase', 'senchal', 'elegance', 'acier', 'daguefilante', 'frappe'];   // frappe : la frappe de monnaie (même principe, carte à part)
 const NOMS_COMPAGNIES_ = { 'cote-dor': 'Compagnie commerciale de la côte d\'Or', tourbevase: 'Comptoir Tourbevase', senchal: 'Consortium des Sucreries de Senchal',
-  elegance: 'Élégance Divine, Tailleur Impérial', acier: 'Confrérie de l\'Acier de Cyrodiil', daguefilante: 'Guilde des Armuriers de Daguefilante' };
+  elegance: 'Élégance Divine, Tailleur Impérial', acier: 'Confrérie de l\'Acier de Cyrodiil', daguefilante: 'Guilde des Armuriers de Daguefilante', frappe: 'Frappe de monnaie' };
 /** Commande livrée : le montant accordé entre au coffre, les produits sortent des stocks (si demandé), la carte repart à vide. */
 function validerCompagnie_(qui, a) {
   const id = String(a.id || '');
   const o = lire_('Compagnie').find(x => x.id === id);
   if (!o) throw new Error('Aucune commande pour cette compagnie.');
   let lignes = []; try { lignes = JSON.parse(o.lignes || '[]'); } catch (e) { lignes = []; }
-  const montant = Number(o.montant) || 0;
-  if (!lignes.length) throw new Error('La commande est vide.');
+  const frappe = id === 'frappe', fois = frappe ? entier_(a.fois || 1, 1, 10000) : 1;   // la frappe peut être répétée plusieurs fois d'un coup
+  const base = Number(o.montant) || 0, montant = Math.round(base * fois * 100) / 100;
+  lignes = lignes.map(l => ({ produit: l.produit, quantite: (Number(l.quantite) || 0) * fois }));
+  if (!lignes.length) throw new Error(frappe ? 'Indiquez d\'abord les ressources à fournir (bouton Modifier).' : 'La commande est vide.');
   if (!(montant > 0)) throw new Error('Indiquez d\'abord le montant accordé (bouton Modifier).');
   {   // la commande n'est validée que si nos stocks la couvrent entièrement : les produits livrés en sortent
     const eqs = lire_('Equipements');
@@ -596,6 +600,14 @@ function validerCompagnie_(qui, a) {
     modifs.forEach(([e, reste]) => { e.quantite = String(reste); e.modifie_par = qui.nom; e.modifie_le = maintenant_(); ecrire_('Equipements', e); });
   }
   const nom = NOMS_COMPAGNIES_[id] || id;
+  if (frappe) {   // la carte de frappe garde ses ressources et son montant : c'est un barème, pas une commande
+    const eqs = lire_('Equipements'), detail = lignes.map(l => l.quantite + ' × ' + ((eqs.find(x => x.id === l.produit) || {}).nom || '?')).join(', ');
+    mouvement_(qui, 'entree', 'Frappe de monnaie', montant, 'Frappe de monnaie' + (fois > 1 ? ' (× ' + fois + ')' : '') + ' contre ' + detail + (o.realise_par ? ' — réalisée par ' + o.realise_par : ''), '', 'cmp-frappe');
+    Object.assign(o, { derniere: JSON.stringify({ montant, fois, par: qui.nom, le: maintenant_(), produits: lignes.length, stocks: true }) });
+    ecrire_('Compagnie', o);
+    journal_(qui.nom, 'Frappe de monnaie', montant + ' septimes au coffre' + (fois > 1 ? ' (' + fois + ' frappes)' : '') + ', ressources retirées des stocks : ' + detail);
+    return donnees_(qui);
+  }
   mouvement_(qui, 'entree', 'Compagnie Orientale', montant, 'Commande livrée — ' + nom + (o.realise_par ? ' (réalisée par ' + o.realise_par + ')' : ''), '', 'cmp-' + id);
   Object.assign(o, { lignes: '[]', montant: '0', realise_par: '', modifie_par: qui.nom, modifie_le: maintenant_(),
     derniere: JSON.stringify({ montant, par: qui.nom, le: maintenant_(), produits: lignes.length, stocks: true }) });
@@ -617,7 +629,7 @@ function enregistrerCompagnie_(qui, a) {
   const o = lire_('Compagnie').find(x => x.id === id) || { id };
   Object.assign(o, { lignes: JSON.stringify(lignes), montant: String(montant_(a.montant || 0, 'Montant')), realise_par: texte_(a.realise_par, 80), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Compagnie', o);
-  journal_(qui.nom, 'Compagnie Orientale : commande modifiée', id + ' — ' + lignes.length + ' produit(s), ' + o.montant + ' septimes');
+  journal_(qui.nom, id === 'frappe' ? 'Frappe de monnaie : barème modifié' : 'Compagnie Orientale : commande modifiée', id + ' — ' + lignes.length + ' produit(s), ' + o.montant + ' septimes');
   return donnees_(qui);
 }
 
@@ -849,42 +861,61 @@ function primeSemaine_(qui, a) {
   journal_(qui.nom, 'Prime', c.nom + ' : ' + montant + ' septimes, semaine du ' + semaine + (o.motif ? ' — ' + o.motif : ''));
   return donnees_(qui);
 }
+/** Semaine (lundi) d'une date « jj/mm/aaaa hh:mm ». */
+const lundiFr_ = t => { const m = String(t || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? lundi_(m[3] + '-' + m[2] + '-' + m[1]) : ''; };
+/** Première semaine où un salaire est dû : départ de l'historique, création du compte, ou incorporation / import de la fiche de garde. */
+function debutSalaire_(x, fiche) {
+  const cands = [lundi_(reglages_().lancement)];
+  if (fiche) { cands.push(lundiFr_((lire_('Reglages').find(r => r.id === 'gardes_import') || {}).valeur)); if (dateValide_(x.incorporation)) cands.push(lundi_(x.incorporation)); }
+  else cands.push(lundiFr_(x.cree_le));
+  return cands.filter(Boolean).sort().pop();
+}
+/** Semaines non payées, du début jusqu'à la semaine choisie (incluse). */
+function semainesDues_(debut, semaine, payee) {
+  const out = [];
+  for (let d = new Date(debut + 'T12:00:00Z'); out.length < 60; d.setUTCDate(d.getUTCDate() + 7)) {
+    const s = d.toISOString().slice(0, 10);
+    if (s > semaine) break;
+    if (!payee(s)) out.push(s);
+  }
+  return out;
+}
+/** Verse les salaires de la semaine choisie et ceux des semaines passées restés impayés (retards), aux membres demandés ou à tous. */
 function payerSalaires_(qui, a) {
   const semaine = semaine_(a.semaine), gs = grades_(), sts = statuts_();
   const cibles = Array.isArray(a.membres) && a.membres.length ? a.membres.map(String) : null;
-  const deja = {}; lire_('Paiements').filter(p => p.type === 'salaire' && p.semaine === semaine).forEach(p => { deja[p.cible] = true; });
-  const primes = lire_('Primes').filter(x => x.semaine === semaine);
+  const paye = {}; lire_('Paiements').filter(p => p.type === 'salaire').forEach(p => { paye[p.cible + '|' + p.semaine] = true; });
+  const primes = lire_('Primes');
+  const prime = (id, s) => primes.filter(x => x.membre === id && x.semaine === s).reduce((t, x) => t + (Number(x.montant) || 0), 0);
   let n = 0, total = 0;
+  // verse chaque semaine due ; les retenues sur solde (équipement) sont prélevées une fois, sur le premier versement où elles tiennent
+  const verser = (id, nom, titre, base, semaines, compteRetenues) => {
+    let retenuesFaites = false;
+    semaines.forEach(s => {
+      const ps = prime(id, s), m = Math.round((base + ps) * 100) / 100;
+      if (!m) return;
+      let r = 0; const appliquees = [];
+      if (!retenuesFaites && compteRetenues) lire_('Prets').filter(x => x.membre === compteRetenues && Number(x.retenue) > 0 && !x.retenue_paiement).forEach(x => { const v = Number(x.retenue); if (r + v <= m) { r += v; appliquees.push(x); } });
+      if (appliquees.length) retenuesFaites = true;
+      const net = Math.round((m - r) * 100) / 100;
+      const p = payer_(qui, 'salaire', id, s, net, 'Salaire de ' + nom + ' (' + titre + ')' + (s !== semaine ? ' — retard, semaine du ' + s.split('-').reverse().join('/') : '') + (ps ? ' + prime de ' + ps : '') + (r ? ' — retenue de ' + r + ' pour équipement' : ''));
+      appliquees.forEach(x => { x.retenue_paiement = p.id; ecrire_('Prets', x); });
+      n++; total += net;
+    });
+  };
   const lies = {}; lire_('Gardes').forEach(g => { if (g.compte && g.statut !== 'parti') lies[g.compte] = true; });   // payés par leur fiche de garde
   lire_('Comptes').filter(c => c.actif === '1' && !lies[c.id] && (!cibles || cibles.indexOf(c.id) >= 0)).forEach(c => {
-    const g = gs.find(x => x.id === c.grade), s = sts.find(x => x.id === c.statut);
-    if (!g || !s || !s.paye || deja[c.id]) return;   // tout grade qui a un salaire est payé (garde ou cour)
-    const ps = primes.filter(x => x.membre === c.id).reduce((t, x) => t + (Number(x.montant) || 0), 0);
-    const m = Math.round((salaireEchelon_(g, c.echelon) + (Number(c.prime) || 0) + ps) * 100) / 100;
-    if (!m) return;
-    // retenues sur solde (équipement perdu ou abîmé) : prélevées tant qu'elles tiennent dans le solde
-    let r = 0; const appliquees = [];
-    lire_('Prets').filter(x => x.membre === c.id && Number(x.retenue) > 0 && !x.retenue_paiement).forEach(x => { const v = Number(x.retenue); if (r + v <= m) { r += v; appliquees.push(x); } });
-    const net = Math.round((m - r) * 100) / 100;
-    const p = payer_(qui, 'salaire', c.id, semaine, net, 'Salaire de ' + c.nom + ' (' + g.nom + ')' + (ps ? ' + prime de ' + ps : '') + (r ? ' — retenue de ' + r + ' pour équipement' : ''));
-    appliquees.forEach(x => { x.retenue_paiement = p.id; ecrire_('Prets', x); });
-    n++; total += net;
+    const g = gs.find(x => x.id === c.grade), st = sts.find(x => x.id === c.statut);
+    if (!g || !st || !st.paye) return;   // tout grade qui a un salaire est payé (garde ou cour)
+    const base = salaireEchelon_(g, c.echelon) + (Number(c.prime) || 0);
+    verser(c.id, c.nom, g.nom, base, semainesDues_(debutSalaire_(c, false), semaine, s => paye[c.id + '|' + s]), c.id);
   });
   // fiches de la garde : solde de la fiche (le compte associé n'est pas payé une deuxième fois)
   lire_('Gardes').filter(g => g.statut === 'actif' && (!cibles || cibles.indexOf(g.id) >= 0)).forEach(g => {
-    if (deja[g.id] || (g.compte && deja[g.compte])) return;
-    const ps = primes.filter(x => x.membre === g.id).reduce((t, x) => t + (Number(x.montant) || 0), 0);
-    const m = Math.round(((Number(g.salaire) || 0) + ps) * 100) / 100;
-    if (!m) return;
-    let r = 0; const appliquees = [];
-    if (g.compte) lire_('Prets').filter(x => x.membre === g.compte && Number(x.retenue) > 0 && !x.retenue_paiement).forEach(x => { const v = Number(x.retenue); if (r + v <= m) { r += v; appliquees.push(x); } });
-    const net = Math.round((m - r) * 100) / 100;
-    const p = payer_(qui, 'salaire', g.id, semaine, net, 'Salaire de ' + g.nom + ' (' + g.grade + ')' + (ps ? ' + prime de ' + ps : '') + (r ? ' — retenue de ' + r + ' pour équipement' : ''));
-    appliquees.forEach(x => { x.retenue_paiement = p.id; ecrire_('Prets', x); });
-    n++; total += net;
+    verser(g.id, g.nom, g.grade, Number(g.salaire) || 0, semainesDues_(debutSalaire_(g, true), semaine, s => paye[g.id + '|' + s] || (g.compte && paye[g.compte + '|' + s])), g.compte);
   });
   if (!n) throw new Error('Personne à payer pour cette semaine (déjà payés, en congé ou sans salaire).');
-  journal_(qui.nom, 'Salaires', n + ' membre(s), ' + total + ' septimes, semaine du ' + semaine);
+  journal_(qui.nom, 'Salaires', n + ' versement(s), ' + total + ' septimes, jusqu\'à la semaine du ' + semaine);
   return donnees_(qui);
 }
 /** Grille salariale : a.grilles = { idGrade: [salaire échelon I, II, …] } (1 à 10 échelons). */
@@ -1856,6 +1887,47 @@ function enregistrerEquipement_(qui, a, stocks) {
   if (a.rachat !== undefined) o.rachat = String(montant_(a.rachat || 0, 'Prix de rachat'));
   ecrire_('Equipements', o);
   journal_(qui.nom, (stocks ? 'Stocks : ' : 'Armurerie : ') + (ex ? 'produit modifié' : 'produit ajouté'), nom + ' × ' + q + ' (' + famille + ')');
+  return donnees_(qui);
+}
+/** Échange commercial : rachat (les stocks montent, le coffre paie) ou vente (les stocks baissent, le coffre encaisse).
+ *  lignes = [{ id, quantite, prix }] ou [{ nom, famille, quantite, prix }] pour un produit nouveau (rachat seulement). */
+function echangeStocks_(qui, a) {
+  const vente = a.sens === 'vente', tiers = texte_(a.tiers, 80);
+  const lignes = Array.isArray(a.lignes) ? a.lignes : [];
+  if (!lignes.length) throw new Error('Ajoutez au moins un produit.');
+  if (lignes.length > 100) throw new Error('Trop de lignes en une fois (100 au maximum).');
+  const eqs = lire_('Equipements'), vus = {}, faits = [];
+  let total = 0;
+  lignes.forEach(l => {
+    const q = entier_(l && l.quantite, 1, 100000), prix = montant_(l && l.prix || 0, 'Prix');
+    let e = l && l.id ? eqs.find(x => x.id === String(l.id)) : null;
+    if (l && l.id && !e) throw new Error('Un produit n\'existe plus dans les stocks : rechargez la page.');
+    if (!e) {
+      const nom = texte_(l && l.nom, 80);
+      if (!nom) throw new Error('Choisissez un produit sur chaque ligne.');
+      e = eqs.find(x => normal_(x.nom) === normal_(nom));
+      if (!e) {
+        if (vente) throw new Error('« ' + nom + ' » n\'est pas dans nos stocks : impossible de le vendre.');
+        e = { id: uid_('q'), nom, famille: texte_(l.famille, 40) || 'Divers', categorie: '', quantite: '0', valeur: '0', rachat: '0', note: '' };
+        eqs.push(e);
+      }
+    }
+    if (vus[e.id]) throw new Error('« ' + e.nom + ' » apparaît deux fois : regroupez les quantités.');
+    vus[e.id] = true;
+    const avant = Number(e.quantite) || 0;
+    if (vente && avant - enPret_(e.id) < q) throw new Error('« ' + e.nom + ' » : seulement ' + Math.max(0, avant - enPret_(e.id)) + ' disponible(s) dans les coffres.');
+    e.quantite = String(vente ? avant - q : avant + q);
+    if (!vente && prix && (a.majPrix || !Number(e.rachat))) e.rachat = String(prix);   // retient le prix payé comme prix de rachat
+    e.modifie_par = qui.nom; e.modifie_le = maintenant_();
+    faits.push({ e, q, prix });
+    total += q * prix;
+  });
+  total = Math.round(total * 100) / 100;
+  faits.forEach(f => ecrire_('Equipements', f.e));
+  const detail = faits.map(f => f.q + ' × ' + f.e.nom + (f.prix ? ' à ' + f.prix : '')).join(', ');
+  if (total > 0) mouvement_(qui, vente ? 'entree' : 'sortie', vente ? 'Ventes de marchandises' : 'Rachat de marchandises', total,
+    (vente ? 'Vente' + (tiers ? ' à ' + tiers : '') : 'Rachat' + (tiers ? ' auprès de ' + tiers : '')) + ' : ' + detail, '', '');
+  journal_(qui.nom, vente ? 'Stocks : vente' : 'Stocks : rachat', (tiers ? tiers + ' — ' : '') + detail + ' (' + total + ' septimes)');
   return donnees_(qui);
 }
 /** Mise à jour de plusieurs produits d'un coup (lecture d'une capture d'écran) : lignes = [{ id, quantite }] ou [{ nom, famille, quantite }] pour un nouveau produit. */
