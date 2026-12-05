@@ -975,3 +975,64 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 .fe-tete .fe-ouvert { margin: 10px 0 0 auto; flex: none; }
 .fe-tete .fe-ouvert + .fe-fiche { margin-left: 0; }
 .fe-fermee { margin: 4px 0 2px; padding: 4px 8px; border-radius: 6px; background: rgba(192, 57, 43, .12); color: #e7a59c; font-size: .82rem; }
+
+/* Droits : admins / membres */
+.etiq-admin { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--or); color: #1d160c; font-weight: 700; font-size: .78rem; }
+.droits-cat p { margin: 0 0 10px; }
+.droits-cat .btn { margin-top: 10px; }
+.co-admin { margin: 10px 0; padding: 8px 10px; border: 1px dashed var(--or-fonce); border-radius: 8px; }
+
+/* ---------- Garde : effectifs et organigramme ---------- */
+.g-vues { margin-right: 6px; }
+.g-groupe { margin: 22px 0 10px; font-size: 1.05rem; color: var(--or); display: flex; align-items: baseline; gap: 8px; }
+.g-groupe small { color: var(--doux); font-family: 'EB Garamond', Georgia, serif; font-size: .9rem; }
+.g-fiche .fiche-s { flex: 1; }
+.g-serment { color: var(--or); font-size: .9rem; }
+.g-bat { display: inline-block; padding: 0 7px; border: 1px solid var(--trait); border-radius: 9px; font-size: .78rem; color: var(--doux); }
+.g-abs { display: inline-block; padding: 0 7px; border-radius: 9px; background: rgba(192, 57, 43, .25); color: #f0b3aa; font-size: .78rem; }
+.g-compte { color: #9cc3e6; }
+.g-note { font-style: italic; }
+.g-act { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.orga { --fil: rgba(212, 167, 58, .55); display: flex; flex-direction: column; align-items: center; gap: 0; padding: 8px 0 20px; }
+.o-chaine { display: flex; flex-direction: column; align-items: center; }
+.o-fil { display: block; width: 2px; height: 18px; background: var(--fil); }
+.o-poste { min-width: 190px; text-align: center; padding: 8px 16px; border: 1px solid var(--or-fonce); border-radius: 8px; background: var(--panneau2); box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+.o-poste > b { font-family: 'Cinzel', Georgia, serif; color: var(--or); letter-spacing: .03em; }
+.o-poste.jarl { border-width: 2px; background: linear-gradient(180deg, rgba(212,167,58,.18), var(--panneau2)); }
+.o-poste.marechal { border-width: 2px; }
+.o-noms { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 6px; margin-top: 3px; }
+.o-nom { font-size: .92rem; }
+.o-nom:not(:last-child)::after { content: ','; color: var(--doux); }
+.o-nom.abs { color: var(--doux); font-style: italic; }
+.o-nom.abs::after { content: ' (absent)'; font-size: .8em; }
+.o-nom.abs:not(:last-child)::after { content: ' (absent),'; }
+.o-vacant { color: var(--doux); font-style: italic; font-size: .88rem; }
+.o-branches { position: relative; display: grid; grid-template-columns: 3fr 1.25fr; gap: 18px; width: 100%; padding-top: 22px; margin-top: 18px; }
+.o-branches::before { content: ''; position: absolute; top: -18px; left: 50%; width: 2px; height: 18px; background: var(--fil); }
+.o-branches::after { content: ''; position: absolute; top: 0; left: 30%; right: 14%; height: 2px; background: var(--fil); }
+.o-branche { position: relative; border: 1px solid var(--trait); border-radius: var(--rayon); padding: 14px; background: rgba(0,0,0,.15); }
+.o-branche::before { content: ''; position: absolute; top: -22px; left: 50%; width: 2px; height: 22px; background: var(--fil); }
+.o-branche.thanes { border-style: dashed; }
+.o-titre-b { display: flex; flex-direction: column; align-items: center; margin-bottom: 12px; }
+.o-titre-b p { margin: 4px 0 0; color: var(--doux); font-size: .9rem; }
+.o-unites { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.thanes .o-unites { grid-template-columns: 1fr; }
+.o-unite { border: 1px solid var(--trait); border-top: 3px solid var(--or-fonce); border-radius: 8px; background: var(--panneau); padding: 8px 10px; }
+.o-unite.aux { border-top-color: #6d7b8a; }
+.o-unite.than { border-top-color: #8d6e4a; }
+.o-tete { display: flex; flex-direction: column; margin-bottom: 4px; }
+.o-tete small { color: var(--doux); font-size: .78rem; }
+.o-tete b { font-family: 'Cinzel', Georgia, serif; font-size: .98rem; }
+.o-ech { display: grid; grid-template-columns: 92px 1fr; gap: 6px; padding: 4px 0; border-top: 1px solid rgba(74, 59, 40, .6); font-size: .9rem; }
+.o-ech > span { color: var(--doux); font-size: .84rem; }
+.o-ech em { font-style: normal; color: var(--or); }
+.o-ech .o-noms { justify-content: flex-start; margin: 0; }
+.o-clan { display: inline-block; padding: 0 7px; border: 1px solid var(--trait); border-radius: 9px; font-size: .8rem; }
+.o-hors { margin: 10px 0 0; color: var(--doux); font-size: .9rem; }
+@media (max-width: 900px) {
+  .o-branches { grid-template-columns: 1fr; }
+  .o-branches::after, .o-branche::before { display: none; }
+}
+
+.sal-groupe td { background: rgba(212, 167, 58, .08); color: var(--or); font-family: 'Cinzel', Georgia, serif; font-size: .92rem; padding-top: 10px !important; }
