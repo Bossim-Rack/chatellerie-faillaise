@@ -23,7 +23,7 @@ const TABLES = {
   Grades: ['id', 'nom', 'rang', 'salaire', 'garde', 'couleur', 'droits', 'systeme', 'modifie_par', 'modifie_le', 'echelons'],
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
-  Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries', 'thanerie'],   // thanerie : entreprise dépendant d'une thanerie (pas de taxe à la Châtellerie)
+  Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries', 'thanerie', 'ferme_le'],   // thanerie : entreprise dépendant d'une thanerie (pas de taxe à la Châtellerie)
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux'],
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
@@ -95,6 +95,7 @@ const ACTIONS = {
   enregistrerGrille: ['salaires', 2, (c, a) => enregistrerGrille_(c, a)],
   changerEchelon: ['salaires', 2, (c, a) => changerEchelon_(c, a)],
   enregistrerEtablissement: [(a) => categorie_(a && a.categorie), 2, (c, a) => enregistrerEtablissement_(c, a)],
+  ouvrirFermerEntreprise: ['entreprises', 2, (c, a) => ouvrirFermerEntreprise_(c, a)],
   enregistrerEntThanerie: [(a) => pageEtab_(a), 2, (c, a) => enregistrerEntThanerie_(c, a)],
   declarer: [(a) => pageEtab_(a), 2, (c, a) => declarer_(c, a)],
   encaisserEtablissement: [(a) => pageEtab_(a), 2, (c, a) => encaisserEtablissement_(c, a)],
@@ -663,8 +664,38 @@ function purgerJournal_(debut) {
   if (k) sh.deleteRows(2, k);
 }
 
+// ---------- Entreprises fermées : supprimées (carte et historique) au bout de 4 semaines ----------
+const JOURS_AVANT_SUPPRESSION_ = 28;
+/** Interrupteur de la carte : ouverte / fermée. La date de fermeture lance le compte à rebours de la suppression. */
+function ouvrirFermerEntreprise_(qui, a) {
+  const e = lire_('Etablissements').find(x => x.id === String(a.id) && x.categorie === 'entreprise');
+  if (!e) throw new Error('Entreprise introuvable.');
+  const ouvrir = !!a.ouvert;
+  Object.assign(e, { actif: ouvrir ? '1' : '', ferme_le: ouvrir ? '' : aujourdhui_(), modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Etablissements', e);
+  journal_(qui.nom, ouvrir ? 'Entreprise rouverte' : 'Entreprise fermée', e.nom + (ouvrir ? '' : ' (supprimée dans ' + JOURS_AVANT_SUPPRESSION_ + ' jours si elle reste fermée)'));
+  return donnees_(qui);
+}
+/** Supprime les entreprises fermées depuis 4 semaines : leur fiche, leurs déclarations et leurs paiements (le trésor garde ses écritures). */
+function supprimerFermees_() {
+  const auj = aujourdhui_(), limite = new Date(auj + 'T12:00:00Z');
+  limite.setUTCDate(limite.getUTCDate() - JOURS_AVANT_SUPPRESSION_);
+  const lim = limite.toISOString().slice(0, 10);
+  const fermees = lire_('Etablissements').filter(e => e.categorie === 'entreprise' && e.actif !== '1');
+  fermees.filter(e => !dateValide_(e.ferme_le)).forEach(e => { e.ferme_le = auj; ecrire_('Etablissements', e); });   // fermées avant cette fonction : le compte part d'aujourd'hui
+  const aSuppr = fermees.filter(e => dateValide_(e.ferme_le) && e.ferme_le <= lim);
+  if (!aSuppr.length) return;
+  const ids = {}; aSuppr.forEach(e => { ids[e.id] = true; });
+  supprimer_('Declarations', lire_('Declarations').filter(d => ids[d.etablissement]).map(d => d._ligne));
+  supprimer_('Paiements', lire_('Paiements').filter(p => (p.type === 'taxe' || p.type === 'loyer_etab') && ids[p.cible]).map(p => p._ligne));
+  lire_('Maisons').filter(h => ids[h.etab]).forEach(h => { Object.assign(h, { etab: '', proprio_type: '', proprio_id: '', occupant: '', actif: '' }); ecrire_('Maisons', h); });   // le local redevient libre
+  supprimer_('Etablissements', aSuppr.map(e => e._ligne));
+  journal_('Automatique', 'Entreprises supprimées', aSuppr.map(e => e.nom).join(', ') + ' (fermées depuis ' + JOURS_AVANT_SUPPRESSION_ + ' jours)');
+}
+
 function loyersAuto_() {
   purgerHistorique_();
+  supprimerFermees_();
   const r = reglages_(), fin = lundi_(aujourdhui_());
   let depart = r.loyers_auto;
   if (!depart) { depart = fin; ecrire_('Reglages', { id: 'loyers_auto', valeur: depart }); }
@@ -839,6 +870,7 @@ function enregistrerEtablissement_(qui, a) {
   const o = ex || { id: uid_('e'), categorie: cat };
   Object.assign(o, { nom, type: texte_(a.type, 40), proprietaire: texte_(a.proprietaire, 60), adresse: texte_(a.adresse, 120), taux, loyer: montant_(a.loyer || 0, 'Loyer'),
     depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
+  o.ferme_le = o.actif === '1' ? '' : (dateValide_(o.ferme_le) || aujourdhui_());
   // entreprise dépendant d'une thanerie : ses taxes sont gérées par la thanerie
   if (cat === 'entreprise' && a.thanerie !== undefined) {
     const th = String(a.thanerie || '') && tous.find(x => x.id === String(a.thanerie) && x.categorie === 'thanerie');

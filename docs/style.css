@@ -970,3 +970,8 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 .dep-than { margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--trait); border-radius: 8px; }
 .dep-than .champ { margin-top: 8px; }
 .fe-taxe.fe-dep b { font-size: 1rem; }
+
+/* Entreprises : interrupteur ouverte / fermée */
+.fe-tete .fe-ouvert { margin: 10px 0 0 auto; flex: none; }
+.fe-tete .fe-ouvert + .fe-fiche { margin-left: 0; }
+.fe-fermee { margin: 4px 0 2px; padding: 4px 8px; border-radius: 6px; background: rgba(192, 57, 43, .12); color: #e7a59c; font-size: .82rem; }

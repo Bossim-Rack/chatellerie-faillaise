@@ -488,7 +488,7 @@
 
   // ---------- Entreprises et thaneries ----------
   function rendreEtabs(page, cat) {
-    const sem = S.sem[page] || semCour(), ed = niv(page) >= 2, q = normal(S.f[page] || ''), inactifs = !!S.f[page + 'In'];
+    const sem = S.sem[page] || semCour(), ed = niv(page) >= 2, q = normal(S.f[page] || ''), inactifs = cat === 'entreprise' || !!S.f[page + 'In'];   // les entreprises fermées restent visibles (avec leur compte à rebours)
     const taux = num(S.d.reglages.taux_defaut);
     const es = (S.d.etablissements || []).filter(e => e.categorie === cat && (inactifs || e.actif === '1') && (!q || normal(e.nom + ' ' + e.type + ' ' + proprioDe(e) + ' ' + e.adresse + ' ' + entsDe(e).map(r => r.nom).join(' ') + ' ' + salariesDe(e).map(citoyen).filter(Boolean).map(c => c.nom).join(' ')).indexOf(q) >= 0))
       .sort((a, b) => (b.actif === '1') - (a.actif === '1') || a.nom.localeCompare(b.nom, 'fr'));
@@ -510,7 +510,13 @@
         (st.d && !st.pt ? '<button class="btn or" data-act="encTaxe"' + ds + '>Encaisser</button><button class="btn" data-act="declarer"' + ds + '>Corriger</button>' : '') +
         (st.pt ? '<button class="btn" data-act="corrTaxe"' + ds + '>Corriger la taxe</button>' : '');
       return '<article class="fiche-etab fe-' + k + (e.actif === '1' ? '' : ' inactif') + '" data-act="histEtab" data-id="' + id + '" tabindex="0" title="Voir l\'historique des taxes">' +
-        '<div class="fe-tete"><span class="enseigne">' + esc(e.nom) + '</span>' + (ed ? '<button class="btn petit fe-fiche" data-act="etab" data-id="' + id + '" title="Modifier la fiche" aria-label="Modifier la fiche">✎</button>' : '') + '</div>' +
+        '<div class="fe-tete"><span class="enseigne">' + esc(e.nom) + '</span>' +
+          (ed && !estThanerie(e) ? '<button class="bascule fe-ouvert' + (e.actif === '1' ? ' on' : '') + '" role="switch" aria-checked="' + (e.actif === '1') + '" data-act="etabOuvert" data-id="' + id + '" title="' + (e.actif === '1' ? 'Ouverte — cliquer pour la fermer' : 'Fermée — cliquer pour la rouvrir') + '"><span></span></button>' : '') +
+          (ed ? '<button class="btn petit fe-fiche" data-act="etab" data-id="' + id + '" title="Modifier la fiche" aria-label="Modifier la fiche">✎</button>' : '') + '</div>' +
+        (!estThanerie(e) && e.actif !== '1' ? (() => {
+          const f = e.ferme_le || semCour(), sup = ajout(f, 28), j = Math.max(0, Math.round((dateUTC(sup) - dateUTC(S.d.aujourdhui)) / 86400000));
+          return '<div class="fe-fermee">Fermée le ' + esc(fmtCourt(f)) + ' · supprimée ' + (j ? 'dans ' + j + ' jour' + (j > 1 ? 's' : '') : 'aujourd\'hui') + ' si elle reste fermée</div>';
+        })() : '') +
         '<div class="fe-lieu">📍 ' + esc(e.adresse || 'Lieu non renseigné') + '</div>' +
         '<div class="fe-meta">' + esc(e.type || '') + (estThanerie(e) ? (e.type ? ' · ' : '') + '⚜ ' + (proprioDe(e) ? esc(proprioDe(e)) : '<i>thane non renseigné</i>') : '') + '</div>' +
         (!estThanerie(e) ? (() => {
@@ -539,7 +545,7 @@
     });
     const nomP = cat === 'thanerie' ? 'Thaneries' : 'Entreprises', un = cat === 'thanerie' ? 'une thanerie' : 'une entreprise';
     $('page').innerHTML = entete(nomP, cat === 'thanerie' ? '' : 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
-      selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>' + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
+      selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '">' + (cat === 'entreprise' ? '' : '<label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>') + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1' && !thanerieDe(e)).length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
       (es.length ? '<div class="fiches-etab">' + cartes.join('') + '</div>' : vide('Aucun établissement pour l\'instant.'));
   }
@@ -2265,6 +2271,11 @@
       else if (a === 'etab') ouvrirEtab(id, b.dataset.cat);
       else if (a === 'declarer') ouvrirDeclaration(id, b.dataset.s);
       else if (a === 'encTaxe') encaisserEtab(id, b.dataset.s, 'taxe');
+      else if (a === 'etabOuvert') {
+        const e = etab(id), ouvrir = e.actif !== '1';
+        if (!ouvrir && !confirm('Fermer « ' + e.nom + ' » ?\nSi elle reste fermée 4 semaines, sa carte et tout son historique (déclarations, taxes, loyers) seront supprimés.')) return;
+        maj(await api('ouvrirFermerEntreprise', { id, ouvert: ouvrir })); toast(ouvrir ? '« ' + e.nom + ' » est rouverte.' : '« ' + e.nom + ' » est fermée.');
+      }
       else if (a === 'corrTaxe') ouvrirCorrTaxe(id, b.dataset.s);
       else if (a === 'histEtab') ouvrirHistEtab(id);
       else if (a === 'entThan') { if (b.dataset.e) apercuEntThan(id, b.dataset.e); else ouvrirEntThan(id, ''); }
