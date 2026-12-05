@@ -831,60 +831,97 @@ button.fe-ent small { color: var(--doux); font-size: .78rem; margin-left: 4px; }
 /* =====================================================================
    Compagnie Orientale : bannières des six compagnies
    ===================================================================== */
-.bannieres { display: grid; grid-template-columns: 1fr; gap: 22px 18px; align-items: start; }
-@media (min-width: 640px) { .bannieres { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 1100px) { .bannieres { grid-template-columns: repeat(3, 1fr); } }
-@media (min-width: 1800px) { .bannieres { grid-template-columns: repeat(6, 1fr); } }
-.ban-col { display: flex; flex-direction: column; gap: 8px; }
+.bannieres { display: grid; grid-template-columns: 1fr; gap: 16px 12px; align-items: stretch; }
+@media (min-width: 560px) { .bannieres { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1100px) { .bannieres { grid-template-columns: repeat(6, 1fr); } }
+.ban-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ban-modif { align-self: center; }
 .banniere {
   --nuit: #2f2e3b; --or-b: #d9a521; --or-b2: #8a6414; --parch: #f6dc9e; --encre-b: #1f1408;
-  position: relative; display: flex; flex-direction: column; min-height: 580px;
-  border: 3px solid var(--or-b); outline: 1px solid var(--or-b2); outline-offset: 2px;
-  background: var(--parch); color: var(--encre-b); box-shadow: 0 10px 26px rgba(0, 0, 0, .45);
+  position: relative; flex: 1; display: flex; flex-direction: column; min-height: 420px;
+  border: 2px solid var(--or-b); outline: 1px solid var(--or-b2); outline-offset: 2px;
+  background: var(--parch); color: var(--encre-b); box-shadow: 0 8px 20px rgba(0, 0, 0, .45);
 }
 /* tête bleu nuit en pointe, bordée d'or */
 .ban-tete {
-  position: relative; height: 300px; padding: 22px 12px 0; text-align: center;
-  background: var(--or-b); clip-path: polygon(0 0, 100% 0, 100% 238px, 50% 300px, 0 238px);
+  position: relative; height: 200px; padding: 12px 8px 0; text-align: center;
+  background: var(--or-b); clip-path: polygon(0 0, 100% 0, 100% 160px, 50% 200px, 0 160px);
 }
 .ban-tete::before {
   content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 30%, #3b3a49, var(--nuit) 70%);
-  clip-path: polygon(0 0, 100% 0, 100% 230px, 50% 291px, 0 230px);
+  clip-path: polygon(0 0, 100% 0, 100% 155px, 50% 194px, 0 155px);
 }
 .ban-tete h3 {
-  position: relative; margin: 0; font: 400 1.55rem/1.05 'UnifrakturMaguntia', 'Cinzel', serif; color: #e7b52f;
-  text-shadow: 0 2px 0 #6e4f0e, 0 3px 6px rgba(0, 0, 0, .5); min-height: 3.2em; display: flex; align-items: center; justify-content: center;
+  position: relative; margin: 0; font: 400 1.02rem/1.08 'UnifrakturMaguntia', 'Cinzel', serif; color: #e7b52f;
+  text-shadow: 0 1px 0 #6e4f0e, 0 2px 4px rgba(0, 0, 0, .5); min-height: 3.3em; display: flex; align-items: center; justify-content: center;
 }
 .ban-blason {
-  position: absolute; left: 50%; top: 112px; transform: translateX(-50%); width: 62%; max-width: 165px; max-height: 165px; object-fit: contain;
-  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .55)); pointer-events: none;
+  position: absolute; left: 50%; top: 74px; transform: translateX(-50%); width: 58%; max-width: 104px; max-height: 98px; object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .55)); pointer-events: none;
 }
 /* corps parchemin */
 .ban-corps {
-  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 26px 14px 12px; text-align: center;
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 16px 8px 8px; text-align: center;
   background: radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, .35), transparent 60%), radial-gradient(ellipse at 80% 90%, rgba(150, 100, 30, .18), transparent 55%), var(--parch);
 }
-.ban-ligne { display: flex; flex-direction: column; align-items: center; line-height: 1.15; font-family: 'EB Garamond', serif; }
-.ban-ligne b { font-size: 1.12rem; }
-.ban-x { font-size: .85rem; font-weight: 600; }
-.ban-q { font-size: 1.15rem; font-weight: 700; letter-spacing: .02em; }
+.ban-ligne { display: flex; flex-direction: column; align-items: center; line-height: 1.12; font-family: 'EB Garamond', serif; max-width: 100%; }
+.ban-ligne b { font-size: .92rem; overflow-wrap: anywhere; }
+.ban-x { font-size: .72rem; font-weight: 600; }
+.ban-q { font-size: .95rem; font-weight: 700; letter-spacing: .02em; }
 .ban-q.ok { color: #2f6b2a; }
 .ban-q.manque { color: #9a2a1a; }
-.ban-vide { margin: 20px 0; font-style: italic; color: #6b4d2a; }
-.ban-realise { margin-top: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 10px; }
+.ban-vide { margin: 12px 0; font-style: italic; font-size: .85rem; color: #6b4d2a; }
+.ban-realise { margin-top: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 3px; padding-top: 6px; }
 .ban-realise span {
-  width: 100%; padding-top: 8px; border-top: 3px solid #7a4a1e; border-radius: 2px;
-  font: 700 1.05rem 'Cinzel', serif; color: #6b3a1a; letter-spacing: .02em; text-transform: uppercase;
+  width: 100%; padding-top: 6px; border-top: 2px solid #7a4a1e; border-radius: 2px;
+  font: 700 .74rem 'Cinzel', serif; color: #6b3a1a; letter-spacing: .02em; text-transform: uppercase;
 }
-.ban-realise b { min-height: 1.4em; font: 600 1.2rem 'Caveat', cursive; color: #3b2814; }
+.ban-realise b { min-height: 1.3em; font: 600 1rem 'Caveat', cursive; color: #3b2814; }
 /* pied bleu nuit avec le montant */
 .ban-pied {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 64px; padding: 8px;
-  background: #27242b; border-top: 3px solid var(--or-b); color: #e2b23b; font: 500 1.35rem 'EB Garamond', serif; letter-spacing: .03em;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 46px; padding: 6px;
+  background: #27242b; border-top: 2px solid var(--or-b); color: #e2b23b; font: 500 1.02rem 'EB Garamond', serif; letter-spacing: .02em;
 }
-.ban-pied small { font-size: .75rem; color: #8fd18f; letter-spacing: 0; }
+.ban-pied small { font-size: .68rem; color: #8fd18f; letter-spacing: 0; }
 .banniere.prete { box-shadow: 0 0 0 2px #3f9b5a, 0 10px 26px rgba(0, 0, 0, .45); }
 .cmp-ligne { align-items: flex-end; }
 .cmp-ligne .champ:first-child { flex: 2; }
 .cmp-ligne .cmp-suppr { margin-bottom: 6px; }
+
+/* bouton « Commande validée » : sceau de cire sous la bannière */
+.ban-valider {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 2px; padding: 8px 6px;
+  border: 1px solid #8a6414; border-radius: 4px; cursor: pointer;
+  background: linear-gradient(#3a3746, #26232d); color: #e2b23b; font: 600 .86rem 'Cinzel', serif; letter-spacing: .02em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 3px 8px rgba(0, 0, 0, .35); transition: transform .12s, box-shadow .12s, filter .12s;
+}
+.ban-valider .ban-sceau {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; flex: none;
+  background: radial-gradient(circle at 35% 30%, #c43a2c, #8e1b12 70%); color: #f6dc9e; font-size: .8rem;
+  box-shadow: 0 0 0 2px rgba(142, 27, 18, .35), inset 0 -2px 3px rgba(0, 0, 0, .35);
+}
+.ban-valider:hover { filter: brightness(1.12); transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 6px 12px rgba(0, 0, 0, .4); }
+.ban-valider:focus-visible { outline: 2px solid #e2b23b; outline-offset: 2px; }
+.ban-valider.pret { background: linear-gradient(#e2b54a, #b8862e); color: #1d160c; border-color: #f0cd6e; }
+.ban-bas { min-height: 84px; display: flex; flex-direction: column; gap: 4px; }
+.ban-derniere { text-align: center; font-size: .72rem; line-height: 1.3; color: var(--doux); }
+.cv-liste { margin: 6px 0 12px; padding-left: 18px; }
+
+/* accueil : produits à acheter pour la Compagnie Orientale */
+.carte.achats { grid-column: 1 / -1; }
+.achats .tete { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.achats-t { width: 100%; }
+.achats-t td small { color: var(--doux); }
+.achats-t tfoot td { border-top: 1px solid var(--trait); padding-top: 8px; }
+.sans-prix { color: var(--orange) !important; font-style: italic; }
+
+/* Maisons : interrupteur « Louée » */
+.bascule { position: relative; width: 40px; height: 22px; border-radius: 11px; border: 1px solid var(--trait); background: #3a3127; cursor: pointer; vertical-align: middle; padding: 0; transition: background .15s, border-color .15s; }
+.bascule span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--doux); transition: transform .15s, background .15s; }
+.bascule.on { background: #2f5a35; border-color: var(--vert); }
+.bascule.on span { transform: translateX(18px); background: #dff3dc; }
+.bascule:disabled { cursor: default; opacity: .7; }
+.bascule:focus-visible { outline: 2px solid var(--or); outline-offset: 2px; }
+tr.hab-libre td { color: var(--doux); }
+.type-pr { font-size: .95em; }
+.td-bascule { white-space: nowrap; }

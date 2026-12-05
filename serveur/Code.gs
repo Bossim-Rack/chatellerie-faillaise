@@ -24,7 +24,7 @@ const TABLES = {
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries'],
-  Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes'],
+  Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux'],
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
@@ -36,11 +36,11 @@ const TABLES = {
   Avis: ['id', 'personne', 'signalement', 'motif', 'prime', 'danger', 'statut', 'depuis', 'note', 'modifie_par', 'modifie_le'],
   Annonces: ['id', 'titre', 'texte', 'epingle', 'grades', 'expire', 'par', 'le', 'modifie_le'],
   Rapports: ['id', 'mission', 'auteur', 'texte', 'statut', 'remarque', 'valide_par', 'le', 'modifie_le'],
-  Equipements: ['id', 'nom', 'categorie', 'quantite', 'valeur', 'note', 'modifie_par', 'modifie_le', 'famille'],   // famille : catégorie de « Nos stocks » (vide = Armurerie)
+  Equipements: ['id', 'nom', 'categorie', 'quantite', 'valeur', 'note', 'modifie_par', 'modifie_le', 'famille', 'rachat'],   // rachat : prix de rachat à l'unité   // famille : catégorie de « Nos stocks » (vide = Armurerie)
   Prets: ['id', 'equipement', 'membre', 'quantite', 'sortie', 'retour', 'etat', 'retenue', 'retenue_paiement', 'note', 'par', 'le'],
   Planning: ['id', 'semaine', 'jour', 'creneau', 'poste', 'membres', 'note', 'modifie_par', 'modifie_le'],
   Lois: ['id', 'numero', 'titre', 'categories', 'texte', 'mots_cles', 'infractions', 'statut', 'date', 'modifie_par', 'modifie_le', 'type'],
-  Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
+  Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail']
 };
@@ -98,6 +98,7 @@ const ACTIONS = {
   encaisserEtablissement: [(a) => pageEtab_(a), 2, (c, a) => encaisserEtablissement_(c, a)],
   corrigerTaxe: [(a) => pageEtab_(a), 2, (c, a) => corrigerTaxe_(c, a)],
   enregistrerMaison: ['maisons', 2, (c, a) => enregistrerMaison_(c, a)],
+  supprimerMaison: ['maisons', 2, (c, a) => supprimerMaison_(c, a)],
   zoneMaison: ['maisons', 2, (c, a) => zoneMaison_(c, a)],
   planMaison: ['maisons', 2, (c, a) => planMaison_(c, a)],
   lirePlan: ['maisons', 1, (c, a) => lirePlan_(a)],
@@ -108,6 +109,7 @@ const ACTIONS = {
   payerEmpire: ['tresor', 2, (c, a) => payerEmpire_(c, a)],
   tauxEmpire: ['tresor', 2, (c, a) => tauxEmpire_(c, a)],
   enregistrerCompagnie: ['compagnie', 2, (c, a) => enregistrerCompagnie_(c, a)],
+  validerCompagnie: ['compagnie', 2, (c, a) => validerCompagnie_(c, a)],
   ajusterSolde: ['tresor', 2, (c, a) => ajusterSolde_(c, a)],
   annulerPaiement: ['tresor', 2, (c, a) => annulerPaiement_(c, a)],
   journal: ['journal', 1, () => journalListe_()],
@@ -417,7 +419,7 @@ function donnees_(c) {
       .map(e => ({ id: e.id, nom: e.nom, type: e.type, proprietaire: cits[e.proprietaire_id] || e.proprietaire || '', adresse: e.adresse, actif: e.actif, loyer: e.loyer, depuis: e.depuis }));
   }
   if (voit('citoyennete') || bil) d.citoyens = lire_('Citoyens').map(sans_);
-  else if (voit('entreprises') || voit('thaneries')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
+  else if (voit('entreprises') || voit('thaneries') || voit('maisons')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
   const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil, taxe_empire: voit('tresor') || bil };
   // loyers des entreprises installées sur un lieu du plan : visibles depuis la page Maisons (carte « Loyers perçus »)
   const entsLieux = {}; if (voit('maisons')) lire_('Maisons').forEach(h => { if (h.etab) entsLieux[h.etab] = true; });
@@ -520,6 +522,36 @@ function enregistrerReglages_(qui, a) {
 
 // ---------- Compagnie Orientale : les commandes des six compagnies ----------
 const COMPAGNIES_ = ['cote-dor', 'tourbevase', 'senchal', 'elegance', 'acier', 'daguefilante'];
+const NOMS_COMPAGNIES_ = { 'cote-dor': 'Compagnie commerciale de la côte d\'Or', tourbevase: 'Comptoir Tourbevase', senchal: 'Consortium des Sucreries de Senchal',
+  elegance: 'Élégance Divine, Tailleur Impérial', acier: 'Confrérie de l\'Acier de Cyrodiil', daguefilante: 'Guilde des Armuriers de Daguefilante' };
+/** Commande livrée : le montant accordé entre au coffre, les produits sortent des stocks (si demandé), la carte repart à vide. */
+function validerCompagnie_(qui, a) {
+  const id = String(a.id || '');
+  const o = lire_('Compagnie').find(x => x.id === id);
+  if (!o) throw new Error('Aucune commande pour cette compagnie.');
+  let lignes = []; try { lignes = JSON.parse(o.lignes || '[]'); } catch (e) { lignes = []; }
+  const montant = Number(o.montant) || 0;
+  if (!lignes.length) throw new Error('La commande est vide.');
+  if (!(montant > 0)) throw new Error('Indiquez d\'abord le montant accordé (bouton Modifier).');
+  if (a.retirer) {
+    const eqs = lire_('Equipements');
+    const modifs = lignes.map(l => {
+      const e = eqs.find(x => x.id === l.produit);
+      if (!e) throw new Error('Un produit de la commande n\'existe plus dans les stocks.');
+      const reste = (Number(e.quantite) || 0) - (Number(l.quantite) || 0);
+      if (reste < 0) throw new Error('Stock insuffisant : « ' + e.nom + ' » (' + (Number(e.quantite) || 0) + ' / ' + l.quantite + ').');
+      return [e, reste];
+    });
+    modifs.forEach(([e, reste]) => { e.quantite = String(reste); e.modifie_par = qui.nom; e.modifie_le = maintenant_(); ecrire_('Equipements', e); });
+  }
+  const nom = NOMS_COMPAGNIES_[id] || id;
+  mouvement_(qui, 'entree', 'Compagnie Orientale', montant, 'Commande livrée — ' + nom + (o.realise_par ? ' (réalisée par ' + o.realise_par + ')' : ''), '', 'cmp-' + id);
+  Object.assign(o, { lignes: '[]', montant: '0', realise_par: '', modifie_par: qui.nom, modifie_le: maintenant_(),
+    derniere: JSON.stringify({ montant, par: qui.nom, le: maintenant_(), produits: lignes.length, stocks: !!a.retirer }) });
+  ecrire_('Compagnie', o);
+  journal_(qui.nom, 'Compagnie Orientale : commande validée', nom + ' — ' + montant + ' septimes au coffre' + (a.retirer ? ', produits retirés des stocks' : ''));
+  return donnees_(qui);
+}
 function enregistrerCompagnie_(qui, a) {
   const id = String(a.id || '');
   if (COMPAGNIES_.indexOf(id) < 0) throw new Error('Compagnie inconnue.');
@@ -868,18 +900,44 @@ function encaisserEtablissement_(qui, a) {
 function enregistrerMaison_(qui, a) {
   const tous = lire_('Maisons');
   const ex = a.id ? tous.find(x => x.id === String(a.id)) : null;
-  if (a.id && !ex) throw new Error('Maison introuvable.');
-  const o = ex || { id: uid_('h') };
-  const etab = String(a.etab || '');
-  const ent = etab ? lire_('Etablissements').find(e => e.id === etab && e.categorie === 'entreprise') : null;
-  if (etab && !ent) throw new Error('Entreprise introuvable.');
-  const nom = ent ? texte_(ent.nom, 80) : texte_(a.nom, 80);   // un lieu occupé par une entreprise porte son nom
-  if (!nom) throw new Error('Donnez un nom à la maison.');
-  // entreprise rattachée : propriétaire et loyer sont ceux de l'entreprise (le lieu n'a pas de loyer propre)
-  Object.assign(o, { nom, adresse: texte_(a.adresse, 120), occupant: etab ? '' : texte_(a.occupant, 60), loyer: etab ? 0 : montant_(a.loyer || 0, 'Loyer'), depuis: lundi_(dateValide_(a.depuis) || reglages_().lancement), etab,
-    actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
+  if (a.id && !ex) throw new Error('Habitation introuvable.');
+  const nom = texte_(a.nom, 80);
+  if (!nom) throw new Error('Donnez un nom à l\'habitation.');
+  const o = ex || { id: uid_('h'), adresse: '', note: '', zone: '', plan: '', reperes: '' };
+  const etabs = lire_('Etablissements'), loyer = montant_(a.loyer || 0, 'Loyer');
+  const ancienne = o.etab ? etabs.find(e => e.id === o.etab) : null;
+  const louee = a.louee === true || a.louee === '1';
+  let ent = null;
+  if (louee) {
+    const type = ['citoyen', 'entreprise', 'clan'].indexOf(a.proprio_type) >= 0 ? a.proprio_type : 'citoyen';
+    if (type === 'entreprise') {
+      ent = etabs.find(e => e.id === String(a.etab || '') && e.categorie === 'entreprise');
+      if (!ent) throw new Error('Choisissez l\'entreprise propriétaire.');
+      Object.assign(o, { proprio_type: 'entreprise', proprio_id: ent.id, etab: ent.id, occupant: '', loyer: '0' });
+    } else {
+      const proprio = texte_(a.proprietaire, 60);
+      if (!proprio) throw new Error(type === 'clan' ? 'Indiquez le nom du clan.' : 'Indiquez le nom du propriétaire.');
+      const cit = type === 'citoyen' ? lire_('Citoyens').find(c => normal_(c.nom) === normal_(proprio)) : null;
+      Object.assign(o, { proprio_type: type, proprio_id: cit ? cit.id : '', etab: '', occupant: cit ? cit.nom : proprio, loyer: String(loyer) });
+    }
+    if (o.actif !== '1') o.depuis = lundi_(aujourdhui_());   // le prélèvement démarre cette semaine
+    o.actif = '1';
+  } else Object.assign(o, { actif: '', proprio_type: '', proprio_id: '', etab: '', occupant: '', loyer: String(loyer) });
+  Object.assign(o, { nom, portes: String(entier_(a.portes, 0, 999)), tonneaux: String(entier_(a.tonneaux, 0, 999)), modifie_par: qui.nom, modifie_le: maintenant_() });
+  // le loyer d'une habitation louée par une entreprise est celui de l'entreprise (un seul prélèvement)
+  if (ent) { ent.loyer = String(loyer); ent.modifie_par = qui.nom; ent.modifie_le = maintenant_(); ecrire_('Etablissements', ent); }
+  if (ancienne && (!ent || ancienne.id !== ent.id)) { ancienne.loyer = '0'; ancienne.modifie_par = qui.nom; ancienne.modifie_le = maintenant_(); ecrire_('Etablissements', ancienne); }
   ecrire_('Maisons', o);
-  journal_(qui.nom, ex ? 'Maison modifiée' : 'Maison ajoutée', nom);
+  journal_(qui.nom, ex ? 'Habitation modifiée' : 'Habitation ajoutée', nom + (louee ? ' — louée à ' + (ent ? ent.nom : o.occupant) + ', ' + loyer + ' / semaine' : ' — libre'));
+  return donnees_(qui);
+}
+function supprimerMaison_(qui, a) {
+  const h = trouver_('Maisons', a.id, 'Habitation');
+  if (h.etab) { const e = lire_('Etablissements').find(x => x.id === h.etab); if (e) { e.loyer = '0'; ecrire_('Etablissements', e); } }
+  supprimer_('Maisons', [h._ligne]);
+  const plans = lire_('Plans').filter(p => p.maison === h.id).map(p => p._ligne);
+  if (plans.length) supprimer_('Plans', plans);
+  journal_(qui.nom, 'Habitation supprimée', h.nom);
   return donnees_(qui);
 }
 
@@ -1275,8 +1333,8 @@ function donneesPlus_(c, d, voit) {
   const eqs = lire_('Equipements');
   const prets = lire_('Prets').filter(p => voit('armurerie') || voit('salaires') || p.membre === c.id);
   d.prets = prets.map(p => Object.assign(sans_(p), { quantite: Number(p.quantite) || 0, retenue: Number(p.retenue) || 0, nomEquipement: (eqs.find(e => e.id === p.equipement) || {}).nom || '?' }));
-  if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, modifie_par: x.modifie_par, modifie_le: x.modifie_le }; });
-  if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0 }));
+  if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } let dn = null; try { dn = x.derniere ? JSON.parse(x.derniere) : null; } catch (e) { dn = null; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, modifie_par: x.modifie_par, modifie_le: x.modifie_le, derniere: dn }; });
+  if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0, rachat: Number(e.rachat) || 0 }));
   // Planning : tout pour ceux qui le voient, sinon seulement mes gardes
   d.planning = lire_('Planning').filter(p => voit('planning') || (p.membres || '').split(',').indexOf(c.id) >= 0)
     .map(p => Object.assign(sans_(p), { jour: Number(p.jour) || 0, membres: p.membres ? p.membres.split(',') : [] }));
@@ -1536,6 +1594,7 @@ function enregistrerEquipement_(qui, a, stocks) {
   if (ex && q < enPret_(ex.id)) throw new Error('Il y en a ' + enPret_(ex.id) + ' en prêt : la quantité ne peut pas être plus petite.');
   const o = ex || { id: uid_('q') };
   Object.assign(o, { nom, famille, categorie: a.categorie !== undefined ? texte_(a.categorie, 40) : (ex ? ex.categorie : ''), quantite: String(q), valeur: String(montant_(a.valeur || 0, 'Valeur')), note: texte_(a.note, 500), modifie_par: qui.nom, modifie_le: maintenant_() });
+  if (a.rachat !== undefined) o.rachat = String(montant_(a.rachat || 0, 'Prix de rachat'));
   ecrire_('Equipements', o);
   journal_(qui.nom, (stocks ? 'Stocks : ' : 'Armurerie : ') + (ex ? 'produit modifié' : 'produit ajouté'), nom + ' × ' + q + ' (' + famille + ')');
   return donnees_(qui);

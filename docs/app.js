@@ -287,6 +287,34 @@
   /** Mes missions où il manque mon rapport (ou un rapport à revoir). */
   const rapportsAFaire = id => (S.d.missions || []).filter(x => x.membres.indexOf(id) >= 0 && (x.statut === 'en_cours' || x.statut === 'terminee'))
     .filter(x => { const r = (S.d.rapports || []).filter(k => k.mission === x.id && k.auteur === id); return !r.length || r.some(k => k.statut === 'a_revoir'); });
+  /** Accueil : ce qu'il manque dans nos stocks pour honorer les commandes de la Compagnie Orientale. */
+  function carteAchats() {
+    if (!S.d.compagnie || !niv('compagnie')) return '';
+    const besoin = {};
+    S.d.compagnie.forEach(c => (c.lignes || []).forEach(l => {
+      const b = besoin[l.produit] || (besoin[l.produit] = { q: 0, pour: [] });
+      b.q += Number(l.quantite) || 0;
+      const nom = { 'cote-dor': 'Côte d\'Or', tourbevase: 'Tourbevase', senchal: 'Senchal', elegance: 'Élégance Divine', acier: 'Acier de Cyrodiil', daguefilante: 'Daguefilante' }[c.id] || c.id;
+      if (b.pour.indexOf(nom) < 0) b.pour.push(nom);
+    }));
+    const manques = Object.keys(besoin).map(id => {
+      const e = (S.d.equipements || []).find(x => x.id === id);
+      return { e, b: besoin[id], m: Math.max(0, besoin[id].q - (e ? e.quantite : 0)) };
+    }).filter(x => x.e && x.m > 0).sort((a, b) => a.e.nom.localeCompare(b.e.nom, 'fr'));
+    if (!Object.keys(besoin).length) return '';
+    const total = manques.reduce((t, x) => t + x.m * (x.e.rachat || 0), 0), sansPrix = manques.filter(x => !x.e.rachat).length;
+    return '<div class="carte achats"><div class="tete"><h3>🛒 Produits à acheter</h3><button class="btn lien" data-act="aller" data-p="compagnie">Compagnie Orientale</button></div>' +
+      (manques.length
+        ? '<table class="t achats-t"><thead><tr><th>Produit</th><th class="num">Manque</th><th class="num">Prix unit.</th><th class="num">Coût</th></tr></thead><tbody>' +
+          manques.map(x => '<tr><td><b>' + esc(x.e.nom) + '</b><br><small>' + esc(x.b.pour.join(', ')) + ' · ' + x.e.quantite + ' / ' + x.b.q + ' en stock</small></td>' +
+            '<td class="num">' + x.m.toLocaleString('fr-FR') + '</td>' +
+            '<td class="num">' + (x.e.rachat ? esc(fmtS(x.e.rachat)) : '<small class="sans-prix">à renseigner</small>') + '</td>' +
+            '<td class="num">' + (x.e.rachat ? esc(fmtS(x.m * x.e.rachat)) : '—') + '</td></tr>').join('') +
+          '</tbody><tfoot><tr><td colspan="3">Total à prévoir' + (sansPrix ? ' <small>(' + sansPrix + ' prix manquant' + (sansPrix > 1 ? 's' : '') + ')</small>' : '') + '</td><td class="num"><b>' + esc(fmtS(total)) + '</b></td></tr></tfoot></table>' +
+          (sansPrix && niv('stocks') ? '<p class="aide">Le prix de rachat se renseigne dans <button class="btn lien" data-act="aller" data-p="stocks">Nos stocks</button> (bouton Modifier du produit).</p>' : '')
+        : '<p class="aide">✓ Rien à acheter : nos stocks couvrent toutes les commandes en cours.</p>') +
+      '</div>';
+  }
   RENDUS.accueil = () => {
     const m = S.d.moi, g = grade(m.grade), sc = semCour(), auj = S.d.aujourdhui;
     const mesMissions = (S.d.missions || []).filter(x => x.membres.indexOf(m.id) >= 0 && (x.statut === 'prevue' || x.statut === 'en_cours'));
@@ -328,6 +356,7 @@
       (!retiree('planning') && (g.garde || mesGardes.length) ? '<div class="carte"><h3>Mes gardes cette semaine</h3>' + (mesGardes.length ? mesGardes.map(p => '<p><b>' + esc(JOURS[p.jour]) + '</b> ' + esc(fmtCourt(ajout(p.semaine, p.jour))) + ' · ' + esc(CRENEAUX[p.creneau]) + ' · ' + esc(p.poste) + '</p>').join('') : vide('Aucune garde prévue pour toi cette semaine.')) + '</div>' : '') +
       (retiree('missions') ? '' : '<div class="carte"><h3>Mes missions</h3>' + (mesMissions.length ? mesMissions.map(x => '<p>' + badge(STATUTS_MISSION[x.statut][0], STATUTS_MISSION[x.statut][1]) + ' <b>' + esc(x.titre) + '</b>' + (x.lieu ? ' <small>· ' + esc(x.lieu) + '</small>' : '') + (x.debut ? ' <small>· ' + esc(fmtJ(x.debut)) + '</small>' : '') + '</p>').join('') : vide('Aucune mission en cours pour toi.')) +
         (aRediger.length ? '<p style="margin-top:10px"><b>Rapports à rédiger</b></p>' + aRediger.map(x => '<p><button class="btn petit or" data-act="rapport" data-m="' + esc(x.id) + '">✍ ' + esc(x.titre) + '</button></p>').join('') : '') + '</div>') +
+      carteAchats() +
       (afaire.length ? '<div class="carte"><h3>À faire</h3>' + afaire.map(a => '<p><button class="btn lien" data-act="aller" data-p="' + a[0] + '">' + esc(a[1]) + '</button></p>').join('') + '</div>' : '') +
       '</div>';
   };
@@ -689,226 +718,94 @@
     $('mg-corps').onclick = ev => { const b = ev.target.closest('[data-act]'); if (b) { fermer(); actions(b); } };
   }
 
-  // ---------- Maisons : loyers perçus + plan de la ville ----------
-  const PLAN = { src: 'images/plan-faillaise.jpg', w: 1796, h: 1554 };   // vue aérienne de Faillaise
+  // ---------- Maisons : liste des habitations, louées ou libres ----------
+  const TYPES_PROPRIO = { citoyen: ['👤', 'Citoyen'], entreprise: ['🏪', 'Entreprise'], clan: ['⚔️', 'Clan'] };
   const entLieu = id => id ? (S.d.entreprisesLieux || []).find(e => e.id === id) : null;
-  /** Ce qu'on affiche d'un lieu : si une entreprise y est installée, son propriétaire et son loyer font foi. */
+  /** Ce qu'on affiche d'une habitation : si une entreprise y est installée, son nom et son loyer font foi. */
   const infoLieu = h => {
-    const e = entLieu(h.etab);
-    return e ? { nom: e.nom, louee: e.actif === '1', occupant: e.proprietaire, loyer: num(e.loyer), ent: e }
-      : { nom: h.nom, louee: h.actif === '1', occupant: h.occupant, loyer: num(h.loyer), ent: null };
+    const e = entLieu(h.etab), louee = h.actif === '1';
+    const type = e ? 'entreprise' : h.proprio_type || (louee && h.occupant ? 'citoyen' : '');
+    return { nom: h.nom, louee, type, proprio: e ? e.nom : h.occupant || '', loyer: e ? num(e.loyer) : num(h.loyer), ent: e,
+      portes: num(h.portes), tonneaux: num(h.tonneaux) };
   };
-  const zoneDe = h => { try { const z = JSON.parse(h.zone || ''); return z && (z.f === 'cercle' || z.f === 'rect') ? z : null; } catch (e) { return null; } };
-  /** Forme SVG d'une zone (coordonnées en % ; le rayon d'un cercle est en % de la largeur). */
-  function formeZone(z, attrs) {
-    if (z.f === 'cercle') return '<ellipse cx="' + z.x + '" cy="' + z.y + '" rx="' + z.r + '" ry="' + (z.r * PLAN.w / PLAN.h) + '" ' + attrs + '/>';
-    return '<rect x="' + z.x + '" y="' + z.y + '" width="' + z.w + '" height="' + z.h + '" ' + attrs + '/>';
-  }
+  const clansConnus = () => [...new Set((S.d.maisons || []).filter(h => h.proprio_type === 'clan' && h.occupant).map(h => h.occupant))].sort((a, b) => a.localeCompare(b, 'fr'));
   RENDUS.maisons = () => {
-    const ed = niv('maisons') >= 2, edition = ed && !!S.f.mEdit, forme = S.f.mForme || 'rect', sel = S.f.mSel || '', cible = S.f.mCible || '';
-    const toutes = (S.d.maisons || []).slice().sort((x, y) => infoLieu(x).nom.localeCompare(infoLieu(y).nom, 'fr'));
-    const louees = toutes.filter(h => infoLieu(h).louee);
-    // loyers perçus : ceux du lieu, ou ceux de l'entreprise qui y est installée
-    const cibles = {}; louees.forEach(h => { if (h.etab) cibles['loyer_etab|' + h.etab] = true; else cibles['loyer_maison|' + h.id] = true; });
-    const percu = (S.d.paiements || []).filter(p => cibles[p.type + '|' + p.cible]).reduce((t, p) => t + num(p.montant), 0);
-    // filtre et tri de la liste (les zones hors filtre sont estompées sur le plan)
-    const FILTRES = [['tous', 'Tous', () => true], ['occupes', 'Occupés', L => L.louee], ['inoccupes', 'Inoccupés', L => !L.louee], ['boutiques', 'Boutiques', L => !!L.ent], ['foyers', 'Foyers', L => !L.ent]];
-    const filtre = FILTRES.find(f => f[0] === S.f.mFiltre) || FILTRES[0], tri = S.f.mTri || 'nom';
-    const garde = h => filtre[2](infoLieu(h));
-    const TRIS = { nom: (x, y) => infoLieu(x).nom.localeCompare(infoLieu(y).nom, 'fr'), loyer: (x, y) => infoLieu(y).loyer - infoLieu(x).loyer || TRIS.nom(x, y), occupant: (x, y) => (infoLieu(x).occupant || '~').localeCompare(infoLieu(y).occupant || '~', 'fr') || TRIS.nom(x, y) };
-    const vus = toutes.filter(garde).sort(TRIS[tri] || TRIS.nom);
-    const barre = '<div class="pl-filtres">' + FILTRES.map(f => '<button class="pl-filtre' + (f === filtre ? ' on' : '') + '" data-act="mFiltre" data-v="' + f[0] + '">' + f[1] + ' <span>' + toutes.filter(h => f[2](infoLieu(h))).length + '</span></button>').join('') + '</div>' +
-      '<label class="pl-tri">Trier par <select class="mini" data-f="mTri"><option value="nom"' + (tri === 'nom' ? ' selected' : '') + '>nom</option><option value="loyer"' + (tri === 'loyer' ? ' selected' : '') + '>loyer</option><option value="occupant"' + (tri === 'occupant' ? ' selected' : '') + '>occupant / propriétaire</option></select></label>';
-    const zones = toutes.map(h => {
-      const z = zoneDe(h); if (!z) return '';
-      const cls = 'pz' + (garde(h) ? '' : ' hors') + (infoLieu(h).louee ? ' louee' : ' vide') + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '');
-      return '<g data-zone="' + esc(h.id) + '">' + formeZone(z, 'class="' + cls + '" vector-effect="non-scaling-stroke"') + '<title>' + esc(infoLieu(h).nom + (infoLieu(h).occupant ? ' — ' + infoLieu(h).occupant : '')) + '</title></g>';
-    }).join('');
-    const liste = vus.length ? vus.map(h => {
-      const z = zoneDe(h), L = infoLieu(h);
-      return '<li class="pl-item' + (h.id === sel ? ' sel' : '') + (h.id === cible ? ' cible' : '') + '" data-act="mSel" data-id="' + esc(h.id) + '">' +
-        '<div class="pl-nom"><span class="pl-point' + (L.louee ? ' louee' : '') + '"></span>' + esc(L.nom) + '</div>' +
-        '<small>' + (L.louee ? 'Louée' + (L.occupant ? ' · ' + esc(L.occupant) : '') + (L.loyer ? ' · ' + esc(fmtS(L.loyer)) + '/sem.' : '') : (L.ent ? 'Entreprise fermée' : 'Vide')) + (z ? '' : ' · <i>pas sur le plan</i>') + '</small>' +
-        (entLieu(h.etab) || h.plan === '1' ? '<small class="pl-ent">' + (entLieu(h.etab) ? '🏪 ' + esc(entLieu(h.etab).type || 'Entreprise') : '') + (h.plan === '1' ? (entLieu(h.etab) ? ' · ' : '') + '🗺 plan' : '') + '</small>' : '') +
-        (edition ? '<div class="pl-act"><button class="btn petit' + (h.id === cible ? ' or' : '') + '" data-act="mCible" data-id="' + esc(h.id) + '">' + (z ? 'Retracer' : 'Tracer') + '</button>' +
-          (z ? '<button class="btn petit danger" data-act="mEffacer" data-id="' + esc(h.id) + '">Effacer</button>' : '') +
-          '<button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '" title="Fiche">✎</button></div>' : '') +
-        '</li>';
-    }).join('') : '<li class="vide">' + (toutes.length ? 'Aucun lieu dans « ' + filtre[1] + ' ».' : 'Aucun bâtiment enregistré.') + '</li>';
-    const outils = edition
-      ? '<div class="pl-outils"><span>Forme :</span>' +
-        [['rect', '▭ Rectangle'], ['cercle', '◯ Cercle']].map(f => '<button class="btn petit' + (forme === f[0] ? ' or' : '') + '" data-act="mForme" data-v="' + f[0] + '">' + f[1] + '</button>').join('') +
-        '<span class="pl-consigne">' + (cible ? 'Tracez la zone de « ' + esc(toutes.find(h => h.id === cible) ? infoLieu(toutes.find(h => h.id === cible)).nom : '') + ' » : cliquez sur le plan et faites glisser.' : 'Choisissez « Tracer » sur un bâtiment de la liste, puis dessinez son contour sur le plan.') + '</span>' +
-        '<button class="btn petit" data-act="maison">+ Bâtiment</button><button class="btn or petit" data-act="mEdit">Terminer</button></div>'
-      : (ed ? '<div class="pl-outils"><button class="btn" data-act="mEdit">🖊 Modifier la carte</button></div>' : '');
-    $('page').innerHTML = entete('Maisons', '') +
-      '<div class="chiffres pl-chiffres"><div class="chiffre"><b>' + esc(fmtS(percu)) + '</b><small>Loyers perçus · ' + louees.length + ' maison' + (louees.length > 1 ? 's' : '') + ' louée' + (louees.length > 1 ? 's' : '') + '</small></div></div>' +
-      '<div class="pl-grille">' +
-        '<div class="pl-carte' + (edition ? ' edition' + (cible ? ' trace' : '') : '') + '"><img src="' + PLAN.src + '" alt="Plan de Faillaise" draggable="false">' +
-          '<svg id="pl-svg" viewBox="0 0 100 100" preserveAspectRatio="none">' + zones + '<g id="pl-apercu"></g></svg></div>' +
-        '<div class="pl-cote"><h3>Bâtiments</h3>' + barre + '<ul class="pl-liste">' + liste + '</ul></div>' +
-      '</div>' + outils;
-    // survol liste ↔ plan
-    $('page').querySelectorAll('[data-zone]').forEach(g => g.addEventListener('click', () => { if (!edition || !cible) { S.f.mSel = g.dataset.zone; dessiner(); const li = $('page').querySelector('.pl-item.sel'); if (li) li.scrollIntoView({ block: 'nearest' }); voirLieu(g.dataset.zone); } }));
-    if (edition && cible) tracerZone(cible, forme);
+    const ed = niv('maisons') >= 2, toutes = (S.d.maisons || []).map(h => ({ h, L: infoLieu(h) }));
+    const louees = toutes.filter(x => x.L.louee), q = normal(S.f.mq || '');
+    const F = { tous: ['Toutes', () => true], louees: ['Louées', x => x.L.louee], libres: ['Libres', x => !x.L.louee] };
+    const f = F[S.f.mFiltre] ? S.f.mFiltre : 'tous';
+    const liste = toutes.filter(F[f][1]).filter(x => !q || normal(x.L.nom + ' ' + x.L.proprio).indexOf(q) >= 0)
+      .sort((a, b) => a.L.nom.localeCompare(b.L.nom, 'fr', { numeric: true }));
+    const attendu = louees.reduce((t, x) => t + x.L.loyer, 0);
+    const lignes = liste.map(({ h, L }) => {
+      const t = TYPES_PROPRIO[L.type];
+      return '<tr' + (L.louee ? '' : ' class="hab-libre"') + '><td><b>' + esc(L.nom) + '</b></td>' +
+        '<td class="td-bascule"><button class="bascule' + (L.louee ? ' on' : '') + '" role="switch" aria-checked="' + L.louee + '"' + (ed ? '' : ' disabled') + ' data-act="mLouer" data-id="' + esc(h.id) + '" title="' + (L.louee ? 'Louée — cliquer pour la libérer' : 'Libre — cliquer pour la louer') + '"><span></span></button> <small>' + (L.louee ? 'Oui' : 'Non') + '</small></td>' +
+        '<td>' + (L.louee ? (t ? '<span class="type-pr" title="' + t[1] + '">' + t[0] + '</span> ' : '') + esc(L.proprio || '—') + (t ? ' <small>· ' + t[1] + '</small>' : '') : '<small>—</small>') + '</td>' +
+        '<td class="num">' + (L.loyer ? esc(fmtS(L.loyer)) : '—') + '</td>' +
+        '<td class="num">' + (L.portes || '—') + '</td><td class="num">' + (L.tonneaux || '—') + '</td>' +
+        (ed ? '<td class="act"><button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '">Modifier</button></td>' : '') + '</tr>';
+    });
+    $('page').innerHTML = entete('Maisons', 'Les habitations de la châtellerie. Le loyer des habitations louées est prélevé automatiquement chaque lundi.',
+        '<input id="mq" class="recherche" type="search" placeholder="Chercher une habitation, un propriétaire…" value="' + esc(S.f.mq || '') + '">' + (ed ? '<button class="btn or" data-act="maison">+ Ajouter une habitation</button>' : '')) +
+      '<div class="chiffres"><div class="chiffre"><b>' + louees.length + ' / ' + toutes.length + '</b><small>habitations louées</small></div>' +
+        '<div class="chiffre"><b>' + esc(fmtS(attendu)) + '</b><small>loyers prélevés chaque semaine</small></div>' +
+        '<div class="chiffre"><b>' + toutes.reduce((t, x) => t + x.L.portes, 0) + '</b><small>portes</small></div>' +
+        '<div class="chiffre"><b>' + toutes.reduce((t, x) => t + x.L.tonneaux, 0) + '</b><small>tonneaux</small></div></div>' +
+      '<div class="pl-filtres">' + Object.keys(F).map(k => '<button class="pl-filtre' + (k === f ? ' on' : '') + '" data-act="mFiltre" data-v="' + k + '">' + F[k][0] + ' <small>' + toutes.filter(F[k][1]).length + '</small></button>').join('') + '</div>' +
+      (lignes.length ? tableau([['Habitation'], ['Louée'], ['Propriétaire'], ['Loyer / sem.', 'num'], ['Portes', 'num'], ['Tonneaux', 'num']].concat(ed ? [['', 'act']] : []), lignes)
+        : vide('Aucune habitation' + (q ? ' ne correspond à la recherche.' : '.')));
+    const mq = $('mq');
+    if (mq) mq.addEventListener('input', () => { S.f.mq = mq.value; const p = mq.selectionStart; dessiner(); const n = $('mq'); if (n) { n.focus(); n.setSelectionRange(p, p); } });
   };
-  /** Dessin d'une zone à la souris (ou au doigt) sur le plan, puis enregistrement. */
-  function tracerZone(id, forme) {
-    const svg = $('pl-svg'), ap = $('pl-apercu');
-    const pos = ev => { const r = svg.getBoundingClientRect(); return { x: Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100)), y: Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100)) }; };
-    const zoneEntre = (a, b) => forme === 'cercle'
-      ? { f: 'cercle', x: a.x, y: a.y, r: Math.hypot(b.x - a.x, (b.y - a.y) * PLAN.h / PLAN.w) }
-      : { f: 'rect', x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
-    let debut = null;
-    svg.addEventListener('pointerdown', ev => { ev.preventDefault(); debut = pos(ev); svg.setPointerCapture(ev.pointerId); });
-    svg.addEventListener('pointermove', ev => { if (debut) ap.innerHTML = formeZone(zoneEntre(debut, pos(ev)), 'class="pz apercu" vector-effect="non-scaling-stroke"'); });
-    svg.addEventListener('pointerup', async ev => {
-      if (!debut) return;
-      const z = zoneEntre(debut, pos(ev)); debut = null;
-      if ((z.f === 'cercle' ? z.r : Math.min(z.w, z.h)) < 0.5) { ap.innerHTML = ''; toast(forme === 'cercle' ? 'Faites glisser depuis le centre pour donner un rayon au cercle.' : 'Faites glisser pour dessiner le rectangle.', true); return; }
-      try { maj(await api('zoneMaison', { id, zone: z })); S.f.mCible = ''; S.f.mSel = id; dessiner(); toast('Zone enregistrée.'); } catch (e) { ap.innerHTML = ''; toast(msg(e), true); }
-    });
-  }
-  /** Fiche d'un lieu du plan : occupant, entreprise rattachée et plan de la boutique. */
-  S.plans = S.plans || {};
-  /** Noms proposés pour « qui a les clés » : membres de la garde, citoyens, occupants. */
-  const nomsConnus = () => [...new Set([].concat((S.d.membres || []).map(m => m.nom), (S.d.citoyens || []).map(c => c.nom), (S.d.maisons || []).map(h => h.occupant)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
-  const ICONES_PLAN = { tonneau: ['🛢️', 'Tonneau'], porte: ['🚪', 'Porte'] };
-  const reperesDe = h => { try { const l = JSON.parse(h.reperes || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
-  function voirLieu(id, edition) {
-    const h = (S.d.maisons || []).find(x => x.id === id); if (!h) return;
-    const ed = niv('maisons') >= 2, e = entLieu(h.etab), L = infoLieu(h);
-    // édition des icônes : copie de travail, enregistrée d'un coup
-    const R = { l: reperesDe(h).map(r => Object.assign({}, r)), type: 'tonneau', sel: '' };
-    edition = !!(edition && ed && h.plan === '1');
-    const ligne = (t, v) => v ? '<div class="vl-l"><span>' + esc(t) + '</span><b>' + esc(v) + '</b></div>' : '';
-    const zonePlan = () => {
-      if (h.plan !== '1') return '<div class="vl-vide">Pas encore de plan pour ce lieu.' + (ed ? '<br>Ajoutez une image (JPG, PNG ou WebP) : capture du plan de la boutique, croquis…' : '') + '</div>';
-      const img = S.plans[id];
-      if (!img) return '<div class="vl-vide">Chargement du plan…</div>';
-      const icones = R.l.map(r => '<button type="button" class="vl-ico' + (r.id === R.sel ? ' sel' : '') + '" data-rep="' + esc(r.id) + '" style="left:' + r.x + '%;top:' + r.y + '%" title="' + esc(ICONES_PLAN[r.t][1] + (r.nom ? ' : ' + r.nom : '') + (r.cles ? ' — clés : ' + r.cles : '')) + '">' +
-        '<span class="vl-ico-i">' + ICONES_PLAN[r.t][0] + '</span>' + (r.nom ? '<span class="vl-ico-n">' + esc(r.nom) + '</span>' : '') + '</button>').join('');
-      const liste = R.l.length ? '<ul class="vl-reps">' + R.l.map(r => '<li class="' + (r.id === R.sel ? 'sel' : '') + '" data-rep="' + esc(r.id) + '"><span class="vl-reps-i">' + ICONES_PLAN[r.t][0] + '</span>' +
-        (edition
-          ? '<input class="mini" data-champ="nom" data-r="' + esc(r.id) + '" value="' + esc(r.nom) + '" placeholder="' + ICONES_PLAN[r.t][1] + ' : nom" maxlength="60">' +
-            '<input class="mini" data-champ="cles" data-r="' + esc(r.id) + '" value="' + esc(r.cles) + '" placeholder="Qui a les clés ?" maxlength="80" list="vl-noms">' +
-            '<button type="button" class="btn petit danger" data-vl="retirerRep" data-r="' + esc(r.id) + '" title="Retirer">✕</button>'
-          : '<b>' + esc(r.nom || ICONES_PLAN[r.t][1]) + '</b><small>' + (r.cles ? '🔑 ' + esc(r.cles) : 'clés : non renseigné') + '</small>') + '</li>').join('') + '</ul>'
-        : (edition ? '' : '<p class="aide">Aucune icône sur ce plan.</p>');
-      return '<div class="vl-cadre' + (edition ? ' edition' : '') + '"><img class="vl-img" src="' + img + '" alt="Plan de ' + esc(h.nom) + '"' + (edition ? '' : ' title="Cliquer pour l\'ouvrir en grand"') + ' draggable="false">' + icones + '</div>' +
-        (edition ? '<div class="vl-outils"><span>Icône à poser :</span>' + Object.keys(ICONES_PLAN).map(t => '<button type="button" class="btn petit' + (R.type === t ? ' or' : '') + '" data-vl="type" data-t="' + t + '">' + ICONES_PLAN[t][0] + ' ' + ICONES_PLAN[t][1] + '</button>').join('') +
-          '<span class="pl-consigne">Cliquez sur le plan pour poser l\'icône, faites-la glisser pour la déplacer.</span></div>' : '') + liste;
-    };
-    const corps = () =>
-      '<div class="vl-infos">' + ligne('Statut', L.louee ? 'Louée' : (L.ent ? 'Entreprise fermée' : 'Vide')) + ligne(L.ent ? 'Propriétaire' : 'Occupant', L.occupant) + ligne('Loyer', L.loyer ? fmtS(L.loyer) + ' / semaine' + (L.ent ? ' (celui de l\'entreprise)' : '') : '') + ligne('Adresse', h.adresse) + '</div>' +
-      (e ? '<div class="vl-ent"><div class="vl-ent-t">🏪 ' + esc(e.nom) + (e.actif === '1' ? '' : ' <small>(fermée)</small>') + '</div><small>' + esc([e.type, e.proprietaire ? 'propriétaire : ' + e.proprietaire : '', e.adresse].filter(Boolean).join(' · ')) + '</small>' +
-        (niv('entreprises') ? '<div><button class="btn petit" data-vl="ent">Voir dans Entreprises</button></div>' : '') + '</div>'
-        : '<div class="vl-ent vide-ent">Aucune entreprise rattachée' + (ed ? ' — choisissez-en une dans la fiche (✎).' : '.') + '</div>') +
-      (h.note ? '<p class="aide">' + esc(h.note) + '</p>' : '') +
-      '<h3 class="vl-h">Plan de la boutique</h3><div id="vl-plan">' + zonePlan() + '</div>' +
-      (edition ? '<datalist id="vl-noms">' + nomsConnus().map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
-          '<div class="vl-act"><button class="btn or" data-vl="enregRep">Enregistrer le plan</button><button class="btn" data-vl="annulerRep">Annuler</button></div>'
-        : ed ? '<div class="vl-act">' + (h.plan === '1' ? '<button class="btn or" data-vl="editer">🖊 Modifier le plan</button>' : '') +
-          '<label class="btn"><input type="file" id="vl-fichier" accept="image/jpeg,image/png,image/webp" hidden>' + (h.plan === '1' ? 'Remplacer l\'image' : '+ Ajouter un plan') + '</label>' +
-          (h.plan === '1' ? '<button class="btn danger" data-vl="suppr">Supprimer le plan</button>' : '') + '<button class="btn" data-vl="fiche">✎ Fiche du lieu</button></div>' : '');
-    fenetre({ titre: L.nom, large: true, html: corps(), boutons: [{ t: 'Fermer' }], ouvert: () => {
-      const brancher = () => {
-        const f = $('vl-fichier');
-        if (f) f.onchange = async () => {
-          const fic = f.files && f.files[0]; if (!fic) return;
-          try {
-            $('vl-plan').innerHTML = '<div class="vl-vide">Envoi du plan…</div>';
-            const img = await imageReduite(fic, 1800);
-            maj(await api('planMaison', { id, image: img }));
-            S.plans[id] = img; toast('Plan enregistré.'); voirLieu(id);
-          } catch (err) { toast(msg(err), true); voirLieu(id); }
-        };
-        const im = $('mg-corps').querySelector('.vl-img');
-        if (im && !edition) im.onclick = () => { fetch(im.src).then(r => r.blob()).then(b => window.open(URL.createObjectURL(b), '_blank')); };
-        const cadre = $('mg-corps').querySelector('.vl-cadre');
-        if (cadre && edition) {
-          const posDe = ev => { const r = im.getBoundingClientRect(); return { x: Math.round(Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100)) * 100) / 100, y: Math.round(Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100)) * 100) / 100 }; };
-          let glisse = null, bouge = false;
-          cadre.onpointerdown = ev => {
-            const ic = ev.target.closest('.vl-ico');
-            if (ic) { ev.preventDefault(); glisse = R.l.find(r => r.id === ic.dataset.rep); bouge = false; cadre.setPointerCapture(ev.pointerId); return; }
-            if (ev.target !== im) return;
-            ev.preventDefault();   // garde le focus sur le champ « nom » qu'on va ouvrir
-            const p = posDe(ev), r = { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: R.type, x: p.x, y: p.y, nom: '', cles: '' };
-            R.l.push(r); R.sel = r.id; redessinerPlan();
-            setTimeout(() => { const champ = $('mg-corps').querySelector('[data-champ="nom"][data-r="' + r.id + '"]'); if (champ) { champ.focus(); champ.scrollIntoView({ block: 'nearest' }); } }, 0);
-          };
-          cadre.onpointermove = ev => { if (!glisse) return; const p = posDe(ev); glisse.x = p.x; glisse.y = p.y; bouge = true; const el = cadre.querySelector('[data-rep="' + glisse.id + '"]'); if (el) { el.style.left = p.x + '%'; el.style.top = p.y + '%'; } };
-          cadre.onpointerup = () => { if (glisse) { R.sel = glisse.id; glisse = null; redessinerPlan(); } };
-        }
-        $('mg-corps').querySelectorAll('[data-champ]').forEach(i => { i.oninput = () => { const r = R.l.find(x => x.id === i.dataset.r); if (r) r[i.dataset.champ] = i.value; const ic = cadre && cadre.querySelector('.vl-ico[data-rep="' + i.dataset.r + '"] .vl-ico-n'); if (ic && i.dataset.champ === 'nom') ic.textContent = i.value; }; });
-        if (!edition) $('mg-corps').querySelectorAll('.vl-ico, .vl-reps li').forEach(el => { el.onclick = ev => { ev.stopPropagation(); R.sel = R.sel === el.dataset.rep ? '' : el.dataset.rep; redessinerPlan(); }; });
-      };
-      const redessinerPlan = () => { if ($('vl-plan')) { $('vl-plan').innerHTML = zonePlan(); brancher(); } };
-      $('mg-corps').onclick = async ev => {
-        const b = ev.target.closest('[data-vl]'); if (!b) return;
-        try {
-          if (b.dataset.vl === 'fiche') { ouvrirMaison(id); }
-          else if (b.dataset.vl === 'editer') { voirLieu(id, true); }
-          else if (b.dataset.vl === 'annulerRep') { voirLieu(id); }
-          else if (b.dataset.vl === 'type') { R.type = b.dataset.t; redessinerPlan(); }
-          else if (b.dataset.vl === 'retirerRep') { R.l = R.l.filter(r => r.id !== b.dataset.r); redessinerPlan(); }
-          else if (b.dataset.vl === 'enregRep') { maj(await api('reperesPlan', { id, reperes: R.l })); toast('Plan de la boutique enregistré.'); voirLieu(id); }
-          else if (b.dataset.vl === 'ent') { fermer(); S.page = 'entreprises'; ecrireLocal('chat-page', S.page); S.f.entreprises = e.nom; dessiner(); window.scrollTo(0, 0); }
-          else if (b.dataset.vl === 'suppr' && confirm('Supprimer le plan de « ' + L.nom + ' » ?')) { maj(await api('planMaison', { id, image: '' })); delete S.plans[id]; toast('Plan supprimé.'); voirLieu(id); }
-        } catch (err) { toast(msg(err), true); }
-      };
-      brancher();
-      if (h.plan === '1' && !S.plans[id]) api('lirePlan', { id }).then(r => { S.plans[id] = r.image; if (MG && $('vl-plan')) redessinerPlan(); }).catch(err => { if ($('vl-plan')) $('vl-plan').innerHTML = '<div class="vl-vide">' + esc(msg(err)) + '</div>'; });
-    } });
-  }
-  /** Lit une image, la réduit (côté le plus long ≤ max px) et la renvoie en JPEG (data URL), pour rester léger dans la base. */
-  function imageReduite(fichier, max) {
-    return new Promise((ok, ko) => {
-      if (!/^image\/(jpeg|png|webp)$/.test(fichier.type)) { ko(new Error('Choisissez une image JPG, PNG ou WebP.')); return; }
-      const lec = new FileReader();
-      lec.onerror = () => ko(new Error('Lecture du fichier impossible.'));
-      lec.onload = () => {
-        const im = new Image();
-        im.onerror = () => ko(new Error('Image illisible.'));
-        im.onload = () => {
-          const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas');
-          c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-          const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
-          let q = 0.85, out = c.toDataURL('image/jpeg', q);
-          while (out.length > 2800000 && q > 0.4) { q -= 0.15; out = c.toDataURL('image/jpeg', q); }
-          ok(out);
-        };
-        im.src = lec.result;
-      };
-      lec.readAsDataURL(fichier);
-    });
-  }
-  function ouvrirMaison(id) {
-    const h = id ? S.d.maisons.find(x => x.id === id) : null;
-    fenetre({ titre: h ? infoLieu(h).nom : 'Nouveau lieu', html:
-      '<div class="rang">' + entree('ho-nom', 'Nom', h && h.nom, 'maxlength="80" placeholder="Ex. : Maison du Pont"') + entree('ho-adresse', 'Adresse', h && h.adresse, 'maxlength="120"') + '</div>' +
-      choix('ho-etab', 'Entreprise installée ici', [['', '— Aucune —']].concat((S.d.entreprisesLieux || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr')).map(e => [e.id, e.nom + (e.type ? ' (' + e.type + ')' : '') + (e.actif === '1' ? '' : ' — fermée')])), h ? h.etab : '') + '<p class="aide" id="ho-info"></p>' +
-      '<div class="rang">' + entree('ho-occ', 'Occupant', h && h.occupant, 'maxlength="60"') + entree('ho-loyer', 'Loyer hebdomadaire', h ? h.loyer : 0, 'type="number" min="0" step="1"') + entree('ho-depuis', 'Loyer prélevé à partir du', h ? h.depuis : semCour(), 'type="date"') + '</div>' +
-      zone('ho-note', 'Note', h && h.note, 'maxlength="1000"') + caseC('ho-actif', 'Louée (décochez si la maison est vide ou retirée)', h ? h.actif === '1' : true),
-      boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        maj(await api('enregistrerMaison', { id: h ? h.id : '', nom: val('ho-nom'), adresse: val('ho-adresse'), occupant: val('ho-occ'), loyer: val('ho-loyer'), depuis: val('ho-depuis'), note: val('ho-note'), actif: val('ho-actif'), etab: val('ho-etab') }));
-        toast('Maison enregistrée.'); } }],
+  /** Fiche d'une habitation. `louer` : ouverte depuis l'interrupteur pour la mettre en location. */
+  function ouvrirMaison(id, louer) {
+    const h = id ? S.d.maisons.find(x => x.id === id) : null, L = h ? infoLieu(h) : null;
+    const louee = louer || (L ? L.louee : false), type = (L && L.type) || 'citoyen';
+    const ents = (S.d.entreprisesLieux || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
+    fenetre({ titre: h ? h.nom : 'Nouvelle habitation', html:
+      entree('ho-nom', 'Nom de l\'habitation', h && h.nom, 'maxlength="80" placeholder="Ex. : Maison de Bolli"') +
+      caseC('ho-louee', 'Louée', louee) +
+      '<div id="ho-loc">' +
+        choix('ho-type', 'Le propriétaire est', Object.keys(TYPES_PROPRIO).map(k => [k, TYPES_PROPRIO[k][0] + ' ' + TYPES_PROPRIO[k][1]]), type) +
+        '<div id="ho-p-citoyen">' + champ('', 'Nom du citoyen', '<input id="ho-cit" list="ho-cits" maxlength="60" value="' + esc(type === 'citoyen' && L ? L.proprio : '') + '" placeholder="Choisir dans la liste ou taper un nom"><datalist id="ho-cits">' + (S.d.citoyens || []).filter(c => c.actif === '1').map(c => '<option value="' + esc(c.nom) + '">').join('') + '</datalist>') + '</div>' +
+        '<div id="ho-p-entreprise">' + choix('ho-ent', 'Entreprise', [['', '— Choisir une entreprise —']].concat(ents.map(e => [e.id, e.nom + (e.type ? ' (' + e.type + ')' : '')])), L && L.ent ? L.ent.id : '') + '</div>' +
+        '<div id="ho-p-clan">' + champ('', 'Nom du clan', '<input id="ho-clan" list="ho-clans" maxlength="60" value="' + esc(type === 'clan' && L ? L.proprio : '') + '"><datalist id="ho-clans">' + clansConnus().map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
+      '</div>' +
+      '<div class="rang">' + entree('ho-loyer', 'Loyer par semaine (septimes)', L ? L.loyer : 0, 'type="number" min="0" step="1"') +
+        entree('ho-portes', 'Portes', L ? L.portes : 0, 'type="number" min="0" step="1"') + entree('ho-ton', 'Tonneaux', L ? L.tonneaux : 0, 'type="number" min="0" step="1"') + '</div>' +
+      '<p class="aide" id="ho-info"></p>',
+      boutons: (h ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer « ' + h.nom + ' » de la liste des habitations ?', f: async () => { maj(await api('supprimerMaison', { id: h.id })); toast('Habitation supprimée.'); } }] : [])
+        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
+          const t = val('ho-type'), lou = val('ho-louee');
+          maj(await api('enregistrerMaison', { id: h ? h.id : '', nom: val('ho-nom'), louee: lou, proprio_type: t,
+            proprietaire: t === 'citoyen' ? val('ho-cit') : t === 'clan' ? val('ho-clan') : '', etab: t === 'entreprise' ? val('ho-ent') : '',
+            loyer: val('ho-loyer'), portes: val('ho-portes'), tonneaux: val('ho-ton') }));
+          toast(lou ? 'Habitation louée enregistrée.' : 'Habitation enregistrée.');
+        } }]),
       ouvert: () => {
-        // une entreprise choisie : on reprend son propriétaire et son loyer (non modifiables ici)
-        const sauve = { nom: val('ho-nom'), occ: val('ho-occ'), loyer: val('ho-loyer') };
-        const appliquer = () => {
-          const e = entLieu(val('ho-etab')), nom = $('ho-nom'), occ = $('ho-occ'), loy = $('ho-loyer'), act = $('ho-actif'), dep = $('ho-depuis');
-          if (e) { nom.value = e.nom; occ.value = e.proprietaire || ''; loy.value = num(e.loyer); } else { nom.value = sauve.nom; occ.value = sauve.occ; loy.value = sauve.loyer; }
-          [nom, occ, loy, act, dep].forEach(x => { x.disabled = !!e; });
-          $('ho-info').innerHTML = e ? 'Nom, propriétaire et loyer repris de l\'entreprise <b>' + esc(e.nom) + '</b> (à modifier dans l\'onglet Entreprises). Le loyer est prélevé une seule fois, au nom de l\'entreprise.' : '';
+        const maj2 = () => {
+          const lou = val('ho-louee'), t = val('ho-type');
+          $('ho-loc').hidden = !lou;
+          Object.keys(TYPES_PROPRIO).forEach(k => { $('ho-p-' + k).hidden = k !== t; });
+          const e = lou && t === 'entreprise' ? entLieu(val('ho-ent')) : null;
+          $('ho-info').textContent = !lou ? 'Habitation libre : aucun loyer n\'est prélevé.'
+            : e ? 'Le loyer sera celui de l\'entreprise « ' + e.nom + ' » (sa carte dans l\'onglet Entreprises est mise à jour), prélevé chaque lundi.'
+            : 'Le loyer est prélevé automatiquement chaque lundi.';
         };
-        $('ho-etab').addEventListener('change', appliquer);
-        $('ho-occ').addEventListener('input', () => { if (!entLieu(val('ho-etab'))) sauve.occ = val('ho-occ'); });
-        $('ho-nom').addEventListener('input', () => { if (!entLieu(val('ho-etab'))) sauve.nom = val('ho-nom'); });
-        $('ho-loyer').addEventListener('input', () => { if (!entLieu(val('ho-etab'))) sauve.loyer = val('ho-loyer'); });
-        appliquer();
+        $('ho-ent').addEventListener('change', () => { const e = entLieu(val('ho-ent')); if (e && num(e.loyer)) $('ho-loyer').value = num(e.loyer); maj2(); });
+        ['ho-louee', 'ho-type'].forEach(k => $(k).addEventListener('change', maj2));
+        maj2();
+        if (louer) { const c = $(type === 'entreprise' ? 'ho-ent' : type === 'clan' ? 'ho-clan' : 'ho-cit'); if (c) c.focus(); }
       } });
+  }
+  /** Interrupteur « Louée » : libérer directement, ou ouvrir la fiche pour renseigner le propriétaire. */
+  async function basculerLocation(id) {
+    const h = S.d.maisons.find(x => x.id === id), L = infoLieu(h);
+    if (!L.louee) return ouvrirMaison(id, true);
+    if (!confirm('Libérer « ' + h.nom + ' » ?\nLe propriétaire (' + (L.proprio || '—') + ') est retiré et le loyer ne sera plus prélevé.')) return;
+    maj(await api('enregistrerMaison', { id, nom: h.nom, louee: false, loyer: L.loyer, portes: L.portes, tonneaux: L.tonneaux }));
+    toast('« ' + h.nom + ' » est libre.');
   }
   /** Choix des semaines à régler (passées en retard et à venir). */
   function choixSemaines(type, cible, debut, montant, suivantes) {
@@ -1726,11 +1623,11 @@
     const lignes = [];
     Object.keys(groupes).forEach(f => {
       const g = groupes[f];
-      lignes.push('<tr class="sem-livre"><td colspan="3">' + esc(f) + ' <small>· ' + g.length + ' produit' + (g.length > 1 ? 's' : '') + '</small></td><td class="num">' + g.reduce((t, e) => t + e.quantite, 0) + '</td><td></td><td class="num">' + esc(fmtS(g.reduce((t, e) => t + e.quantite * e.valeur, 0))) + '</td>' + (ed ? '<td></td>' : '') + '</tr>');
+      lignes.push('<tr class="sem-livre"><td colspan="3">' + esc(f) + ' <small>· ' + g.length + ' produit' + (g.length > 1 ? 's' : '') + '</small></td><td class="num">' + g.reduce((t, e) => t + e.quantite, 0) + '</td><td></td><td></td><td class="num">' + esc(fmtS(g.reduce((t, e) => t + e.quantite * e.valeur, 0))) + '</td>' + (ed ? '<td></td>' : '') + '</tr>');
       g.forEach(e => {
         const pr = estArmurerie(e) ? enPret(e.id) : 0;
         lignes.push('<tr' + (e.quantite ? '' : ' class="inactif"') + '><td><b>' + esc(e.nom) + '</b>' + (e.note ? '<br><small>' + esc(e.note) + '</small>' : '') + '</td><td>' + esc(f) + '</td><td>' + esc(e.categorie || '') + '</td>' +
-          '<td class="num">' + e.quantite + (pr ? '<br><small>dont ' + pr + ' en prêt</small>' : '') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.valeur)) : '—') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.quantite * e.valeur)) : '—') + '</td>' +
+          '<td class="num">' + e.quantite + (pr ? '<br><small>dont ' + pr + ' en prêt</small>' : '') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.valeur)) : '—') + '</td><td class="num">' + (e.rachat ? esc(fmtS(e.rachat)) : '—') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.quantite * e.valeur)) : '—') + '</td>' +
           (ed ? '<td class="act"><button class="btn petit" data-act="produit" data-id="' + esc(e.id) + '">Modifier</button></td>' : '') + '</tr>');
       });
     });
@@ -1739,7 +1636,7 @@
       '<div class="chiffres"><div class="chiffre"><b>' + tous.length + '</b><small>produits différents</small></div><div class="chiffre"><b>' + pieces + '</b><small>pièces dans les coffres</small></div>' +
       '<div class="chiffre"><b>' + esc(fmtS(valeur)) + '</b><small>valeur des stocks</small></div><div class="chiffre' + (tous.some(e => !e.quantite) ? ' alerte' : '') + '"><b>' + tous.filter(e => !e.quantite).length + '</b><small>produits épuisés</small></div></div>' +
       (fams.length > 1 ? '<div class="onglets-s">' + [['', 'Tout', tous.length]].concat(fams.map(f => [f, f, parFam[f]])).map(o => '<button class="' + (fam === o[0] ? 'on' : '') + '" data-act="stockFam" data-v="' + esc(o[0]) + '">' + esc(o[1]) + ' <small>' + o[2] + '</small></button>').join('') + '</div>' : '') +
-      (l.length ? tableau([['Produit'], ['Catégorie'], ['Type'], ['Quantité', 'num'], ['Valeur unitaire', 'num'], ['Valeur', 'num']].concat(ed ? [['', 'act']] : []), lignes)
+      (l.length ? tableau([['Produit'], ['Catégorie'], ['Type'], ['Quantité', 'num'], ['Valeur unitaire', 'num'], ['Prix de rachat', 'num'], ['Valeur', 'num']].concat(ed ? [['', 'act']] : []), lignes)
         : vide(tous.length ? 'Aucun produit ne correspond.' : 'Les coffres sont vides : ajoutez un premier produit.'));
   };
   function ouvrirProduit(id) {
@@ -1749,12 +1646,12 @@
     fenetre({ titre: e ? e.nom : 'Nouveau produit', html:
       '<div class="rang">' + entree('st-nom', 'Nom', e && e.nom, 'maxlength="80" placeholder="Ex. : Miche de pain"') +
         champ('', 'Catégorie', '<input id="st-fam" list="st-fams" maxlength="40" value="' + esc(fam) + '"><datalist id="st-fams">' + famillesStock().map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
-      '<div class="rang">' + entree('st-q', 'Quantité', e ? e.quantite : 1, 'type="number" min="' + pr + '" step="1"') + entree('st-v', 'Valeur unitaire (septimes)', e ? e.valeur : 0, 'type="number" min="0" step="1"') +
+      '<div class="rang">' + entree('st-q', 'Quantité', e ? e.quantite : 1, 'type="number" min="' + pr + '" step="1"') + entree('st-v', 'Valeur unitaire (septimes)', e ? e.valeur : 0, 'type="number" min="0" step="1"') + entree('st-r', 'Prix de rachat à l\'unité (septimes)', e ? e.rachat || 0 : 0, 'type="number" min="0" step="1"') +
         champ('', 'Type (facultatif)', '<input id="st-type" list="st-types" maxlength="40" value="' + esc(e ? e.categorie || '' : '') + '" placeholder="Ex. : Armes"><datalist id="st-types">' + types.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
       zone('st-note', 'Note', e && e.note, 'maxlength="500"') +
       '<p class="aide">Choisissez une catégorie de la liste ou tapez-en une nouvelle. Les produits de la catégorie « Armurerie » apparaissent aussi dans la page Armurerie' + (pr ? ' (' + pr + ' pièce(s) de ce produit sont en prêt)' : '') + '.</p>',
       boutons: (e ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Retirer « ' + e.nom + ' » des stocks ?', f: async () => { maj(await api('supprimerProduit', { id: e.id })); toast('Produit retiré.'); } }] : [])
-        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('enregistrerProduit', { id: e ? e.id : '', nom: val('st-nom'), famille: val('st-fam'), categorie: val('st-type'), quantite: val('st-q'), valeur: val('st-v'), note: val('st-note') })); toast('Stocks mis à jour.'); } }]) });
+        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('enregistrerProduit', { id: e ? e.id : '', nom: val('st-nom'), famille: val('st-fam'), categorie: val('st-type'), quantite: val('st-q'), valeur: val('st-v'), rachat: val('st-r'), note: val('st-note') })); toast('Stocks mis à jour.'); } }]) });
   }
   function exporterStocks() {
     const l = produitsStock();
@@ -1886,11 +1783,27 @@
             '<div class="ban-realise"><span>Réalisé par</span><b>' + esc(c.realise_par || '') + '</b></div>' +
           '</div>' +
           '<footer class="ban-pied">' + (pret ? '<small>✓ Commande prête</small>' : '') + (c.montant ? septims(c.montant) : '— Septims') + '</footer>' +
-        '</article></div>';
+        '</article><div class="ban-bas">' +
+        (ed && lignes.length && c.montant > 0 ? '<button class="ban-valider' + (pret ? ' pret' : '') + '" data-act="validerCmp" data-id="' + id + '"><span class="ban-sceau">✓</span> Commande validée</button>' : '') +
+        (c.derniere ? '<small class="ban-derniere" title="Par ' + esc(c.derniere.par) + '">Dernière livraison : ' + esc(septims(c.derniere.montant)) + '<br>' + esc(String(c.derniere.le || '').split(' ')[0]) + ' · ' + esc(c.derniere.par) + '</small>' : '') +
+        '</div></div>';
     }).join('');
     $('page').innerHTML = entete('Compagnie Orientale', 'Les commandes des six compagnies. Chaque carte compare nos stocks (à gauche) à la quantité demandée (à droite) ; le montant en bas est ce que la compagnie nous accorde si la commande est complétée.') +
       '<div class="bannieres">' + cartes + '</div>';
   };
+  function validerCommande(id) {
+    const c = commande(id), nom = (COMPAGNIES.find(x => x[0] === id) || [])[1];
+    const lignes = c.lignes.map(l => ({ l, e: produitStock(l.produit) }));
+    const pret = lignes.length > 0 && lignes.every(x => x.e && x.e.quantite >= x.l.quantite);
+    fenetre({ titre: 'Valider la commande — ' + nom, html:
+      '<p><b>' + esc(septims(c.montant)) + '</b> seront inscrits au coffre (trésor, catégorie « Compagnie Orientale »). La carte sera ensuite remise à vide pour une nouvelle commande.</p>' +
+      '<ul class="cv-liste">' + lignes.map(({ l, e }) => '<li>' + esc(e ? e.nom : 'Produit retiré des stocks') + ' : <b>' + l.quantite + '</b> <small>(' + (e ? e.quantite : 0) + ' en stock)</small></li>').join('') + '</ul>' +
+      caseC('cv-stock', 'Retirer ces quantités de nos stocks', pret) +
+      (pret ? '' : '<p class="aide">⚠ Le stock ne couvre pas toute la commande : décochez la case pour valider sans toucher aux stocks.</p>'),
+      boutons: [{ t: 'Annuler' }, { t: '✓ Valider et encaisser', cls: 'or', f: async () => {
+        maj(await api('validerCompagnie', { id, retirer: val('cv-stock') })); toast(septims(c.montant) + ' inscrits au coffre.');
+      } }] });
+  }
   function ouvrirCompagnie(id) {
     const c = commande(id), nom = (COMPAGNIES.find(x => x[0] === id) || [])[1];
     const prods = (S.d.equipements || []).slice().sort((a, b) => familleDe(a).localeCompare(familleDe(b), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
@@ -2002,12 +1915,8 @@
       else if (a === 'entThan') { if (b.dataset.e) apercuEntThan(id, b.dataset.e); else ouvrirEntThan(id, ''); }
       else if (a === 'retardsEtab') ouvrirRetardsEtab(id);
       else if (a === 'maison') ouvrirMaison(id);
-      else if (a === 'mSel') { if (!(S.f.mEdit && S.f.mCible)) { S.f.mSel = id; dessiner(); voirLieu(id); } }
-      else if (a === 'mEdit') { S.f.mEdit = !S.f.mEdit; S.f.mCible = ''; dessiner(); }
-      else if (a === 'mForme') { S.f.mForme = b.dataset.v; dessiner(); }
+      else if (a === 'mLouer') basculerLocation(id);
       else if (a === 'mFiltre') { S.f.mFiltre = b.dataset.v; dessiner(); }
-      else if (a === 'mCible') { S.f.mCible = S.f.mCible === id ? '' : id; S.f.mSel = id; dessiner(); }
-      else if (a === 'mEffacer') { const h = S.d.maisons.find(x => x.id === id); if (confirm('Effacer la zone de « ' + infoLieu(h).nom + ' » sur le plan ?')) { maj(await api('zoneMaison', { id, zone: null })); toast('Zone effacée.'); } }
       else if (a === 'citoyen') ouvrirCitoyen(id);
       else if (a === 'encCit') encaisserCit(id);
       else if (a === 'cvue') { S.f.cvue = b.dataset.v; ecrireLocal('chat-cvue', b.dataset.v); dessiner(); }
@@ -2037,6 +1946,7 @@
       else if (a === 'equipement') ouvrirEquipement(id);
       else if (a === 'produit') ouvrirProduit(id);
       else if (a === 'compagnie') ouvrirCompagnie(id);
+      else if (a === 'validerCmp') validerCommande(id);
       else if (a === 'stockFam') { S.f.stfam = b.dataset.v; dessiner(); }
       else if (a === 'exportStocks') exporterStocks();
       else if (a === 'preter') ouvrirPret(id);
