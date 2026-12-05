@@ -13,11 +13,11 @@
     ['-', 'La garde'], ['garde', '🛡️', 'Garde', 'garde'], ['missions', '⚔️', 'Missions', 'missions'], ['planning', '🗓️', 'Planning', 'planning'], ['armurerie', '🗡️', 'Armurerie', 'armurerie'],
     ['-', 'Justice'], ['justice', '⚖️', 'Justice', 'justice'], ['lois', '📖', 'Lois', 'lois'], ['prison', '🔒', 'Prison', 'prison'], ['recherches', '🎯', 'Avis de recherche', 'recherches'],
     ['-', 'Finances'], ['entreprises', '🏪', 'Entreprises', 'entreprises'], ['thaneries', '🌾', 'Thaneries', 'thaneries'], ['maisons', '🏠', 'Maisons', 'maisons'],
-    ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['salaires', '💰', 'Salaires', 'salaires'], ['stocks', '📦', 'Nos stocks', 'stocks'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'], ['monnaie', '⚒️', 'Frappe de monnaie', 'monnaie'], ['compagnie', '⛵', 'Compagnie Orientale', 'compagnie'],
+    ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['salaires', '💰', 'Salaires', 'salaires'], ['frais', '📝', 'Notes de frais', 'frais'], ['stocks', '📦', 'Nos stocks', 'stocks'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'], ['monnaie', '⚒️', 'Frappe de monnaie', 'monnaie'], ['compagnie', '⛵', 'Compagnie Orientale', 'compagnie'],
     ['-', 'Administration'], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
   ];
   const NOMS_DROITS = { garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
-    entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', salaires: 'Salaires', stocks: 'Nos stocks', tresor: 'Trésor', bilan: 'Bilan', monnaie: 'Frappe de monnaie', compagnie: 'Compagnie Orientale', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
+    entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', salaires: 'Salaires', frais: 'Notes de frais (déclarer ; les admins remboursent)', stocks: 'Nos stocks', tresor: 'Trésor', bilan: 'Bilan', monnaie: 'Frappe de monnaie', compagnie: 'Compagnie Orientale', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
   const STATUTS_MISSION = { prevue: ['Prévue', '#4f86b8'], en_cours: ['En cours', '#d9822b'], terminee: ['Terminée', '#3f9b5a'], annulee: ['Annulée', '#7f8c8d'] };
   const TYPES_MISSION = ['Patrouille', 'Garde de porte', 'Escorte', 'Enquête', 'Arrestation', 'Surveillance', 'Collecte', 'Entraînement'];
 
@@ -251,7 +251,7 @@
     PAGES.forEach(p => { if (p[0] === '-') { section = p; return; } if (niv(p[3]) < 1) return; if (section) { visibles.push(section); section = null; } visibles.push(p); });
     if (!visibles.some(p => p[0] === S.page)) S.page = 'accueil';
     $('nav').innerHTML = visibles.map(p => p[0] === '-' ? '<div class="sep-t">' + esc(p[1]) + '</div>' :
-      '<button data-page="' + p[0] + '" class="' + (S.page === p[0] ? 'on' : '') + '"><span>' + p[1] + '</span>' + esc(p[2]) + (p[3] && niv(p[3]) === 1 ? '<span class="lect" title="Lecture seule">lecture</span>' : '') + '</button>').join('');
+      '<button data-page="' + p[0] + '" class="' + (S.page === p[0] ? 'on' : '') + '"><span>' + p[1] + '</span>' + esc(p[2]) + (p[3] && p[3] !== 'frais' && niv(p[3]) === 1 ? '<span class="lect" title="Lecture seule">lecture</span>' : '') + '</button>').join('');
     $('moi').innerHTML = '<span class="qui">' + esc(m.nom) + '</span>' + badgeGrade(m.grade) + '<button class="btn petit" data-act="mdp" title="Mon mot de passe" aria-label="Mon mot de passe">🔑<span class="txt"> Mon mot de passe</span></button><button class="btn petit" data-act="quitter" title="Déconnexion" aria-label="Déconnexion">⎋<span class="txt"> Déconnexion</span></button>';
     $('menu-mobile').hidden = false;
     document.body.dataset.page = RENDUS[S.page] ? S.page : 'accueil';   // ambiance propre à la page (voir style.css)
@@ -362,6 +362,7 @@
     if (S.d.avis && niv('recherches')) chiffres.push(['Avis de recherche actifs', String(S.d.avis.filter(x => x.statut === 'recherche').length)]);
     const paye = paiement('salaire', m.id, sc);
     const afaire = [];
+    if (S.d.moi.admin && S.d.frais) { const n = S.d.frais.filter(f => f.statut === 'attente').length; if (n) afaire.push(['frais', n + ' note(s) de frais à traiter']); }
     if (niv('salaires') >= 2) { const n = S.d.membres.filter(x => x.actif && salarie(x) && !lieAFiche(x.id) && statut(x.statut).paye && !paiement('salaire', x.id, sc) && salaireDe(x) > 0).length + fichesPayees().filter(g => g.statut === 'actif' && num(g.salaire) > 0 && !payeG(g, sc)).length; if (n) afaire.push(['salaires', n + ' salaire(s) à verser cette semaine']); }
     ['entreprises', 'thaneries'].forEach(p => { if (niv(p) >= 2 && S.d.etablissements) { const n = S.d.etablissements.filter(e => e.actif === '1' && !thanerieDe(e) && (e.categorie === 'thanerie') === (p === 'thaneries') && !etatEtab(e, sc).d).length; if (n) afaire.push([p, n + ' ' + (p === 'thaneries' ? 'thanerie(s)' : 'entreprise(s)') + ' sans déclaration cette semaine']); } });
     if (niv('citoyennete') >= 2 && S.d.citoyens) { const n = S.d.citoyens.filter(c => c.actif === '1' && etatCit(c).retard.length).length; if (n) afaire.push(['citoyennete', n + ' citoyen(s) en retard de paiement']); }
@@ -547,6 +548,42 @@
         .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('primeSemaine', { membre: id, semaine: sem, montant: val('pr-m'), motif: val('pr-motif') })); toast('Prime ajoutée au salaire de la semaine.'); } }]),
       ouvert: () => $('pr-m').focus() });
   }
+  // ============================================================
+  //  Notes de frais : chacun déclare ses dépenses ; un admin rembourse (sortie du coffre) ou refuse.
+  // ============================================================
+  RENDUS.frais = () => {
+    const adm = !!S.d.moi.admin, l = S.d.frais || [], att = l.filter(f => f.statut === 'attente');
+    const etat = f => f.statut === 'attente' ? '<span class="etat du">En attente</span>' : f.statut === 'validee' ? '<span class="etat ok">✓ Remboursée</span><br><small>par ' + esc(f.traite_par) + ', ' + esc(String(f.traite_le).split(' ')[0]) + '</small>' : '<span class="etat retard">Refusée</span><br><small>par ' + esc(f.traite_par) + '</small>';
+    const ligne = f => '<tr><td>' + esc(fmtJ(f.date)) + '</td>' + (adm ? '<td><b>' + esc(f.nom) + '</b></td>' : '') + '<td>' + esc(f.motif) + (f.commentaire ? '<br><small class="aide">💬 ' + esc(f.commentaire) + '</small>' : '') + '</td><td class="num"><b>' + esc(fmtS(f.montant)) + '</b></td><td>' + etat(f) + '</td><td class="act">' +
+      (f.statut === 'attente' && adm ? '<button class="btn petit or" data-act="fraisOk" data-id="' + esc(f.id) + '">Rembourser</button><button class="btn petit" data-act="fraisNon" data-id="' + esc(f.id) + '">Refuser</button>' : '') +
+      (f.statut === 'attente' && (f.membre === S.d.moi.id || adm) ? '<button class="btn petit danger" data-act="fraisSuppr" data-id="' + esc(f.id) + '" title="Retirer la note">✕</button>' : '') + '</td></tr>';
+    const tetes = [['Date de la dépense'], ...(adm ? [['Déclarée par']] : []), ['Motif'], ['Montant', 'num'], ['État'], ['', 'act']];
+    const traitees = l.filter(f => f.statut !== 'attente');
+    $('page').innerHTML = entete('Notes de frais', adm ? 'Les membres déclarent ici leurs dépenses faites pour la Châtellerie. Une note remboursée sort du coffre (catégorie « Notes de frais » du livre de comptes).' : 'Déclarez ici une dépense faite pour la Châtellerie : un admin la vérifie, puis vous la rembourse depuis le coffre.',
+      '<button class="btn or" data-act="fraisNouv">+ Déclarer une dépense</button>') +
+      '<div class="chiffres"><div class="chiffre' + (att.length ? ' alerte' : '') + '"><b>' + att.length + '</b><small>note(s) en attente</small></div><div class="chiffre"><b>' + esc(fmtS(att.reduce((t, f) => t + f.montant, 0))) + '</b><small>à rembourser</small></div>' +
+      '<div class="chiffre"><b>' + esc(fmtS(l.filter(f => f.statut === 'validee').reduce((t, f) => t + f.montant, 0))) + '</b><small>remboursés (6 dernières semaines)</small></div></div>' +
+      '<h3>En attente</h3>' + (att.length ? tableau(tetes, att.map(ligne)) : vide(adm ? 'Aucune note à traiter.' : 'Aucune note en attente.')) +
+      '<h3 style="margin-top:20px">Traitées</h3>' + (traitees.length ? tableau(tetes, traitees.map(ligne)) : vide('Aucune note traitée ces 6 dernières semaines.'));
+  };
+  function ouvrirFrais() {
+    fenetre({ titre: 'Déclarer une dépense', html:
+      '<div class="rang">' + entree('fr-mt', 'Montant dépensé (septimes)', '', 'type="number" min="1" step="1"') + entree('fr-dt', 'Date de la dépense', S.d.aujourdhui, 'type="date" max="' + S.d.aujourdhui + '"') + '</div>' +
+      zone('fr-motif', 'Motif', '', 'maxlength="300" placeholder="Ex. : achat de 10 torches pour la ronde de nuit"') +
+      '<p class="aide">Un admin vérifiera la note avant de vous rembourser.</p>',
+      ouvert: () => $('fr-mt').focus(),
+      boutons: [{ t: 'Annuler' }, { t: 'Déclarer', cls: 'or', f: async () => { maj(await api('declarerFrais', { montant: val('fr-mt'), date: val('fr-dt'), motif: val('fr-motif') })); toast('Note de frais déclarée.'); } }] });
+  }
+  function traiterFrais(id, valider) {
+    const f = (S.d.frais || []).find(x => x.id === id); if (!f) return;
+    fenetre({ titre: (valider ? 'Rembourser' : 'Refuser') + ' — ' + f.nom, html:
+      '<p><b>' + esc(fmtS(f.montant)) + '</b> — ' + esc(f.motif) + ' <small>(dépense du ' + esc(fmtJ(f.date)) + ')</small></p>' +
+      (valider ? '<p>Ce montant sortira du coffre (livre de comptes, catégorie « Notes de frais »).</p>' : '') +
+      zone('fr-com', valider ? 'Commentaire (facultatif)' : 'Raison du refus (facultatif)', '', 'maxlength="300"'),
+      boutons: [{ t: 'Annuler' }, { t: valider ? '✓ Rembourser' : 'Refuser la note', cls: valider ? 'or' : 'danger', f: async () => {
+        maj(await api('traiterFrais', { id, valider, commentaire: val('fr-com') })); toast(valider ? 'Note remboursée : ' + fmtS(f.montant) + ' sortis du coffre.' : 'Note refusée.'); } }] });
+  }
+
   RENDUS.salaires = () => {
     const ed = niv('salaires') >= 2, ong = S.f.salOng || 'paie';
     const onglets = '<div class="onglets-s">' + [['paie', '💰 Versements'], ['grille', '📐 Grille salariale']].map(o => '<button class="' + (ong === o[0] ? 'on' : '') + '" data-act="onglet" data-k="salOng" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
@@ -2474,6 +2511,10 @@
       else if (a === 'quitter') deconnecter('À bientôt.');
       else if (a === 'membre') ouvrirMembre(id);
       else if (a === 'ficheGarde') ouvrirFicheGarde(id);
+      else if (a === 'fraisNouv') ouvrirFrais();
+      else if (a === 'fraisOk') traiterFrais(id, true);
+      else if (a === 'fraisNon') traiterFrais(id, false);
+      else if (a === 'fraisSuppr') { if (confirm('Retirer cette note de frais ?')) { maj(await api('retirerFrais', { id })); toast('Note retirée.'); } }
       else if (a === 'echange') ouvrirEchange('achat', (b.dataset.v || '').split(',').filter(Boolean).map(x => ({ id: x.split(':')[0], q: Number(x.split(':')[1]) })));
       else if (a === 'mission') ouvrirMission(id);
       else if (a === 'prime') ouvrirPrime(id);

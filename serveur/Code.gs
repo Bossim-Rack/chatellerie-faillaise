@@ -42,13 +42,14 @@ const TABLES = {
   Lois: ['id', 'numero', 'titre', 'categories', 'texte', 'mots_cles', 'infractions', 'statut', 'date', 'modifie_par', 'modifie_le', 'type'],
   Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
   Primes: ['id', 'membre', 'semaine', 'montant', 'motif', 'par', 'le'],
+  Frais: ['id', 'membre', 'nom', 'date', 'montant', 'motif', 'statut', 'traite_par', 'traite_le', 'commentaire', 'mouvement', 'le'],   // notes de frais : statut attente | validee | refusee
   Gardes: ['id', 'nom', 'grade', 'bataillon', 'fonction', 'thanerie', 'incorporation', 'serment', 'salaire', 'compte', 'statut', 'note', 'modifie_par', 'modifie_le'],   // effectifs de la garde (sans compte obligatoire ; compte = compte associé)   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail']
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
-const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
+const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
 /** Droits proposés pour les pages ajoutées après coup, tant que le Jarl ne les a pas réglés lui-même pour ce grade. */
 const DROITS_NOUVEAUX = {
   intendant: { stocks: 2, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
@@ -86,6 +87,9 @@ const ACTIONS = {
   majMembre: ['garde', 2, (c, a) => majMembre_(c, a)],
   enregistrerFicheGarde: ['garde', 2, (c, a) => enregistrerFicheGarde_(c, a)],
   supprimerFicheGarde: ['garde', 2, (c, a) => supprimerFicheGarde_(c, a)],
+  declarerFrais: ['frais', 1, (c, a) => declarerFrais_(c, a)],
+  retirerFrais: ['frais', 1, (c, a) => retirerFrais_(c, a)],
+  traiterFrais: ['frais', 1, (c, a) => traiterFrais_(c, a)],
   enregistrerGrade: ['admin', 2, (c, a) => enregistrerGrade_(c, a)],
   enregistrerDroitsMembres: ['admin', 2, (c, a) => enregistrerDroitsMembres_(c, a)],
   supprimerGrade: ['admin', 2, (c, a) => supprimerGrade_(c, a)],
@@ -435,7 +439,7 @@ function monMotDePasse_(c, a) {
 
 /** Tout ce que la page affiche, limité aux pages que le grade permet de voir. */
 function donnees_(c) {
-  migrerDroits_(); migrerGardes_();   // bascules uniques (ne font rien une fois faites)
+  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_();   // bascules uniques (ne font rien une fois faites)
   const voit = p => niveau_(c, p) >= 1;
   const gs = grades_(), sts = statuts_();
   const droits = {}; PAGES.forEach(p => { droits[p] = niveau_(c, p); });
@@ -451,6 +455,7 @@ function donnees_(c) {
       return p;
     })
   };
+  if (voit('frais')) d.frais = lire_('Frais').filter(x => estAdmin_(c) || x.membre === c.id).map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 })).sort((a, b) => String(b.le).localeCompare(String(a.le)));
   if (voit('garde') || voit('salaires')) d.gardes = lire_('Gardes').map(sans_);
   if (voit('salaires')) d.gardesDepuis = lundiFr_((lire_('Reglages').find(r => r.id === 'gardes_import') || {}).valeur);
   if (voit('missions')) d.missions = lire_('Missions').map(m => Object.assign(sans_(m), { membres: m.membres ? m.membres.split(',') : [] }));
@@ -508,6 +513,7 @@ function majMembre_(qui, a) {
   const g = grades_().find(x => x.id === String(a.grade || c.grade));
   if (!g) throw new Error('Grade inconnu.');
   if ((g.id === 'jarl' || c.grade === 'jarl') && !estJarl_(qui)) throw new Error('Seul le Jarl peut nommer ou modifier un Jarl.');
+  if (estAdmin_(c) && !estAdmin_(qui)) throw new Error('Seul un admin peut modifier le compte d\'un admin.');
   if (a.statut && !statuts_().some(s => s.id === String(a.statut))) throw new Error('Statut inconnu.');
   Object.assign(c, { grade: g.id, statut: a.statut ? String(a.statut) : c.statut, prime: a.prime !== undefined ? montant_(a.prime, 'Prime') : c.prime, modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Comptes', c);
@@ -703,6 +709,7 @@ function purgerHistorique_() {
   effacer('Paiements', p => p.semaine < debut);
   effacer('Declarations', x => x.semaine < debut);
   effacer('Primes', x => x.semaine < debut);
+  effacer('Frais', x => x.statut !== 'attente' && lundi_(x.date) < debut);
   effacer('Planning', x => x.semaine < debut);
   effacer('Prets', x => x.etat !== 'prete' && (dateValide_(x.retour) || dateValide_(x.sortie) || debut) < debut);
   effacer('Missions', x => (x.statut === 'terminee' || x.statut === 'annulee') && (dateValide_(x.fin) || dateValide_(x.debut) || debut) < debut);
@@ -1823,6 +1830,46 @@ function supprimerFicheGarde_(qui, a) {
   supprimer_('Gardes', [g._ligne]);
   journal_(qui.nom, 'Garde : fiche supprimée', g.nom);
   return donnees_(qui);
+}
+// ---------- Notes de frais : un membre déclare une dépense, un admin la valide (remboursée par le coffre) ou la refuse ----------
+function declarerFrais_(qui, a) {
+  const montant = montant_(a.montant, 'Montant');
+  if (!(montant > 0)) throw new Error('Indiquez le montant dépensé.');
+  const motif = texte_(a.motif, 300);
+  if (!motif) throw new Error('Indiquez le motif de la dépense.');
+  const date = dateValide_(a.date) || aujourdhui_();
+  if (date > aujourdhui_()) throw new Error('La date ne peut pas être dans le futur.');
+  ecrire_('Frais', { id: uid_('f'), membre: qui.id, nom: qui.nom, date, montant: String(montant), motif, statut: 'attente', traite_par: '', traite_le: '', commentaire: '', mouvement: '', le: maintenant_() });
+  journal_(qui.nom, 'Note de frais déclarée', montant + ' septimes — ' + motif);
+  return donnees_(qui);
+}
+function retirerFrais_(qui, a) {
+  const f = trouver_('Frais', a.id, 'Note de frais');
+  if (f.membre !== qui.id && !estAdmin_(qui)) throw new Error('Ce n\'est pas votre note de frais.');
+  if (f.statut !== 'attente') throw new Error('Cette note a déjà été traitée.');
+  supprimer_('Frais', [f._ligne]);
+  journal_(qui.nom, 'Note de frais retirée', f.nom + ' — ' + f.montant + ' septimes');
+  return donnees_(qui);
+}
+function traiterFrais_(qui, a) {
+  if (!estAdmin_(qui)) throw new Error('Seul un admin peut valider ou refuser une note de frais.');
+  const f = trouver_('Frais', a.id, 'Note de frais');
+  if (f.statut !== 'attente') throw new Error('Cette note a déjà été traitée.');
+  const valide = !!a.valider;
+  Object.assign(f, { statut: valide ? 'validee' : 'refusee', traite_par: qui.nom, traite_le: maintenant_(), commentaire: texte_(a.commentaire, 300) });
+  if (valide) f.mouvement = mouvement_(qui, 'sortie', 'Notes de frais', Number(f.montant), 'Note de frais de ' + f.nom + ' : ' + f.motif + ' (dépense du ' + f.date.split('-').reverse().join('/') + ')', '', 'frais-' + f.id).id;
+  ecrire_('Frais', f);
+  journal_(qui.nom, valide ? 'Note de frais remboursée' : 'Note de frais refusée', f.nom + ' — ' + f.montant + ' septimes — ' + f.motif);
+  return donnees_(qui);
+}
+/** Droits des membres (comptes non admin) : Garde, Armurerie et Salaires en modification, Notes de frais pour déclarer ; le reste invisible. Appliqué une fois. */
+function migrerDroitsMembres2_() {
+  if (lire_('Reglages').some(x => x.id === 'droits_membres_v2')) return;
+  const d = {}; PAGES.forEach(p => { d[p] = 0; });
+  Object.assign(d, { garde: 2, armurerie: 2, salaires: 2, frais: 1 });
+  const o = lire_('Reglages').find(x => x.id === 'droits_membres') || { id: 'droits_membres' };
+  o.valeur = JSON.stringify(d); ecrire_('Reglages', o);
+  ecrire_('Reglages', { id: 'droits_membres_v2', valeur: maintenant_() });
 }
 /** Import unique du registre « Garde de Faillaise » (effectifs au 05/12/2026). Les fiches sont associées aux comptes du même nom. */
 const GARDES_REGISTRE_ = [
