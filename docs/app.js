@@ -1340,9 +1340,30 @@
   // ---------- Livre de comptes ----------
   const cleEcr = t => (t.date || '') + ' ' + cleLe(t.le) + ' ' + t.id;
   /** Toutes les écritures du trésor, de la plus ancienne à la plus récente, avec le solde après chacune. */
+  /** Les paiements de citoyenneté d'une même semaine sont regroupés en une seule ligne (affichage seulement). */
+  function regrouperCitoyennete(l) {
+    const groupes = {}, out = [];
+    l.forEach(t => {
+      if (t.categorie !== 'Citoyenneté' || t.sens === 'sortie') { out.push(t); return; }
+      const sw = t.date ? lundi(t.date) : t.semaine;
+      let g = groupes[sw];
+      if (!g) { g = groupes[sw] = { id: 'cit-' + sw, categorie: 'Citoyenneté', sens: 'entree', montant: 0, lignes: [], date: t.date, semaine: t.semaine, le: t.le }; out.push(g); }
+      g.lignes.push(t); g.montant = Math.round((g.montant + num(t.montant)) * 100) / 100;
+      if (cleEcr(t) > cleEcr(g)) { g.date = t.date; g.le = t.le; }   // la ligne se place à la date du dernier paiement de la semaine
+    });
+    Object.values(groupes).forEach(g => {
+      const n = g.lignes.length, sems = [...new Set(g.lignes.map(t => t.semaine))];
+      g.semaine = sems.length === 1 ? sems[0] : '';
+      g.par = [...new Set(g.lignes.map(t => t.par).filter(Boolean))].join(', ');
+      const cpt = {}; g.lignes.forEach(t => { const nm = String(t.libelle || '').replace(/^Citoyenneté\s*(de\s+)?/i, '').replace(/\s*\(.*\)\s*$/, '').trim(); if (nm) cpt[nm] = (cpt[nm] || 0) + 1; });
+      g.noms = Object.keys(cpt).map(nm => nm + (cpt[nm] > 1 ? ' ×' + cpt[nm] : ''));
+      g.libelle = 'Citoyenneté de la semaine — ' + n + ' paiement' + (n > 1 ? 's' : '');
+    });
+    return out.map(t => t.lignes && t.lignes.length === 1 ? t.lignes[0] : t);   // un seul paiement : la ligne d'origine
+  }
   function ecritures() {
     let solde = 0;
-    return (S.d.tresor || []).slice().sort((a, b) => cleEcr(a).localeCompare(cleEcr(b))).map(t => { solde = Math.round((solde + (t.sens === 'sortie' ? -1 : 1) * num(t.montant)) * 100) / 100; return Object.assign({}, t, { solde }); });
+    return regrouperCitoyennete(S.d.tresor || []).sort((a, b) => cleEcr(a).localeCompare(cleEcr(b))).map(t => { solde = Math.round((solde + (t.sens === 'sortie' ? -1 : 1) * num(t.montant)) * 100) / 100; return Object.assign({}, t, { solde }); });
   }
   function periodeLivre() {
     const per = S.f.lper || '4', sc = semCour();
@@ -1355,7 +1376,7 @@
     const tout = ecritures(), P = periodeLivre(), q = normal(S.f.livre || ''), fc = S.f.lcat || '', fs = S.f.lsens || '';
     const avant = tout.filter(t => t.date < P.du), ouverture = avant.length ? avant[avant.length - 1].solde : 0;
     const dans = tout.filter(t => t.date >= P.du && t.date <= P.au);
-    const l = dans.filter(t => (!fc || t.categorie === fc) && (!fs || t.sens === fs) && (!q || normal(t.libelle + ' ' + t.categorie + ' ' + t.par).indexOf(q) >= 0));
+    const l = dans.filter(t => (!fc || t.categorie === fc) && (!fs || t.sens === fs) && (!q || normal(t.libelle + ' ' + t.categorie + ' ' + t.par + ' ' + (t.noms || []).join(' ')).indexOf(q) >= 0));
     return { P, ouverture, cloture: dans.length ? dans[dans.length - 1].solde : ouverture, l, filtre: !!(q || fc || fs) };
   }
   /** Facture de la taxe à l'Empire (même calcul que le serveur) : taux × (gains − dépenses) de la semaine, hors Compagnie Orientale et frappe de monnaie. */
@@ -1423,7 +1444,7 @@
         lignes.push('<tr class="sem-livre"><td colspan="4">' + esc(fmtSem(sw).replace(/^s/, 'S')) + '</td><td class="num">' + (r ? esc(fmtS(r)) : '') + '</td><td class="num">' + (d ? esc(fmtS(d)) : '') + '</td><td class="num"><small>' + (r - d >= 0 ? '+ ' : '') + esc(fmtS(r - d)) + '</small></td></tr>');
       }
       n++;
-      lignes.push('<tr><td class="num"><small>' + n + '</small></td><td>' + esc(fmtJ(t.date)) + '</td><td>' + esc(t.libelle) + (t.par ? '<br><small>par ' + esc(t.par) + (t.semaine && t.semaine !== sw ? ' · pour la semaine du ' + esc(fmtCourt(t.semaine)) : '') + '</small>' : '') + '</td><td><span class="cat-l">' + esc(t.categorie) + '</span></td>' +
+      lignes.push('<tr><td class="num"><small>' + n + '</small></td><td>' + esc(fmtJ(t.date)) + '</td><td>' + esc(t.libelle) + (t.noms && t.noms.length ? '<br><small class="cit-noms" title="' + esc(t.noms.join(', ')) + '">' + esc(t.noms.slice(0, 12).join(', ')) + (t.noms.length > 12 ? ' et ' + (t.noms.length - 12) + ' autre(s)' : '') + '</small>' : '') + (t.par ? '<br><small>par ' + esc(t.par) + (t.semaine && t.semaine !== sw ? ' · pour la semaine du ' + esc(fmtCourt(t.semaine)) : '') + '</small>' : '') + '</td><td><span class="cat-l">' + esc(t.categorie) + '</span></td>' +
         '<td class="num recette">' + (t.sens === 'sortie' ? '' : esc(fmtS(t.montant))) + '</td><td class="num depense">' + (t.sens === 'sortie' ? esc(fmtS(t.montant)) : '') + '</td><td class="num solde' + (t.solde < 0 ? ' neg' : '') + '">' + esc(fmtS(t.solde)) + '</td></tr>');
     });
     $('page').innerHTML = entete('Livre de comptes', 'Le registre de toutes les écritures du trésor, ligne par ligne : recettes, dépenses et solde après chaque opération. Loyers, taxes, citoyenneté, amendes et soldes y sont inscrits automatiquement.',
