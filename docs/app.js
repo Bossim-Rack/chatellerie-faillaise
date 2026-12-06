@@ -166,7 +166,7 @@
     $('mg-corps').innerHTML = o.html;
     $('mg-boite').className = 'boite' + (o.large ? ' large' : '');
     $('mg-erreur').textContent = '';
-    $('mg-boutons').innerHTML = (o.boutons || []).map((b, i) => '<button class="btn ' + (b.cls || '') + '" data-mg="' + i + '">' + esc(b.t) + '</button>').join('');
+    $('mg-boutons').innerHTML = (o.boutons || []).map((b, i) => '<button class="btn ' + (b.cls || '') + '" data-mg="' + i + '"' + (b.desactive ? ' disabled' : '') + '>' + esc(b.t) + '</button>').join('');
     $('m-gen').hidden = false;
     if (o.ouvert) o.ouvert();
     const f = $('mg-corps').querySelector('input:not([type=checkbox]):not([type=color]), select, textarea'); if (f) setTimeout(() => { if (!$('mg-corps').contains(document.activeElement)) f.focus(); }, 30);
@@ -180,7 +180,7 @@
     b.disabled = true; $('mg-erreur').textContent = '';
     try { const r = await def.f(); if (r !== false) fermer(); }
     catch (e) { $('mg-erreur').textContent = msg(e); }
-    finally { b.disabled = false; }
+    finally { if (!def.desactive) b.disabled = false; }
   });
   $('m-gen').addEventListener('click', ev => { if (ev.target === $('m-gen')) fermer(); });
   $('mg-corps').addEventListener('keydown', ev => {
@@ -1358,21 +1358,52 @@
     const l = dans.filter(t => (!fc || t.categorie === fc) && (!fs || t.sens === fs) && (!q || normal(t.libelle + ' ' + t.categorie + ' ' + t.par).indexOf(q) >= 0));
     return { P, ouverture, cloture: dans.length ? dans[dans.length - 1].solde : ouverture, l, filtre: !!(q || fc || fs) };
   }
-  /**
-   * Taxe à l'Empire : montant de la semaine choisie, versement et taux.
-   * Calcul provisoire : taux × recettes de la semaine (à préciser).
-   */
+  /** Facture de la taxe à l'Empire (même calcul que le serveur) : taux × (gains − dépenses) de la semaine, hors Compagnie Orientale et frappe de monnaie. */
+  function factureEmpire(sem) {
+    const f = { gains: 0, depenses: 0, compagnie: 0, frappe: 0, autres: 0, nG: 0, nD: 0 };
+    (S.d.tresor || []).forEach(t => {
+      if (t.ref === 'report' || (t.date ? lundi(t.date) : t.semaine) !== sem) return;
+      const m = num(t.montant), sortie = t.sens === 'sortie';
+      if (t.categorie === 'Compagnie Orientale') { if (!sortie) f.compagnie += m; return; }
+      if (t.categorie === 'Frappe de monnaie') { if (!sortie) f.frappe += m; return; }
+      if (t.categorie === 'Recettes non imposables') { if (!sortie) f.autres += m; return; }
+      if (t.categorie === 'Taxe impériale') return;
+      if (sortie) { f.depenses += m; f.nD++; } else { f.gains += m; f.nG++; }
+    });
+    ['gains', 'depenses', 'compagnie', 'frappe', 'autres'].forEach(k => { f[k] = Math.round(f[k] * 100) / 100; });
+    f.resultat = Math.round((f.gains - f.depenses) * 100) / 100;
+    f.taux = num(S.d.reglages.taux_empire);
+    f.du = Math.max(0, Math.round(f.resultat * f.taux) / 100);
+    return f;
+  }
+  /** Carte « Taxe à l'Empire » du livre de comptes. */
   function carteEmpire() {
-    const sem = S.sem.empire || semCour(), taux = num(S.d.reglages.taux_empire), ed = niv('tresor') >= 2;
-    const recettes = (S.d.tresor || []).filter(t => t.sens !== 'sortie' && (t.date ? lundi(t.date) : t.semaine) === sem).reduce((a, t) => a + num(t.montant), 0);
-    const du = Math.round(recettes * taux) / 100, p = paiement('taxe_empire', 'empire', sem);
+    const sem = S.sem.empire || semCour(), ed = niv('tresor') >= 2, f = factureEmpire(sem), p = paiement('taxe_empire', 'empire', sem);
     return '<div class="chiffre empire">' +
-      '<div class="emp-tete"><small>Taxe à l\'Empire · ' + esc(String(taux).replace('.', ',')) + ' %</small>' + (ed ? '<button class="btn petit" data-act="tauxEmpire" title="Modifier le pourcentage">✎ %</button>' : '') + '</div>' +
-      '<b>' + esc(fmtS(p ? p.montant : du)) + '</b>' +
+      '<div class="emp-tete"><small>Taxe à l\'Empire · ' + esc(String(f.taux).replace('.', ',')) + ' %</small>' + (ed ? '<button class="btn petit" data-act="tauxEmpire" title="Modifier le pourcentage">✎ %</button>' : '') + '</div>' +
+      '<b>' + esc(fmtS(p ? p.montant : f.du)) + '</b>' +
       '<div class="emp-sem">' + selSemaine('empire') + '</div>' +
-      (p ? '<div class="emp-ok">✓ Versée par ' + esc(p.par) + ' le ' + esc(p.le) + (ed ? ' <button class="btn lien" data-act="annulerP" data-id="' + esc(p.id) + '">annuler</button>' : '') + '</div>'
-        : '<small class="emp-base">' + esc(fmtS(recettes)) + ' de recettes cette semaine</small>' + (ed ? '<button class="btn or petit" data-act="payerEmpire"' + (du > 0 ? '' : ' disabled') + '>Valider le paiement</button>' : '')) +
+      (p ? '<div class="emp-ok">✓ Versée par ' + esc(p.par) + ' le ' + esc(p.le) + (ed ? ' <button class="btn lien" data-act="annulerP" data-id="' + esc(p.id) + '">annuler</button>' : '') + '</div><button class="btn petit" data-act="factureEmpire">Voir la facture</button>'
+        : '<small class="emp-base">' + esc(String(f.taux).replace('.', ',')) + ' % de ' + esc(fmtS(f.resultat)) + ' de résultat (hors Compagnie et frappe)</small>' + (ed ? '<button class="btn or petit" data-act="factureEmpire">Procéder au paiement</button>' : '<button class="btn petit" data-act="factureEmpire">Voir la facture</button>')) +
       '</div>';
+  }
+  /** La facture : détail du calcul, puis « Effectuer le paiement ». */
+  function ouvrirFactureEmpire() {
+    const sem = S.sem.empire || semCour(), f = factureEmpire(sem), p = paiement('taxe_empire', 'empire', sem), ed = niv('tresor') >= 2;
+    const L = (t, sous, m, cls) => '<div class="fe-l' + (cls ? ' ' + cls : '') + '"><div><b>' + t + '</b>' + (sous ? '<small>' + sous + '</small>' : '') + '</div><span>' + m + '</span></div>';
+    const tx = String(f.taux).replace('.', ',');
+    fenetre({ titre: 'Taxe à l\'Empire', html:
+      '<div class="facture"><div class="fe-entete"><div><small>Facture</small><b>Châtellerie de Faillaise → Empire</b></div><div class="fe-sem">' + esc(fmtSem(sem)) + '</div></div>' +
+        L('Recette des gains et dépenses', esc(fmtS(f.gains)) + ' de gains (' + f.nG + ') − ' + esc(fmtS(f.depenses)) + ' de dépenses (' + f.nD + ')', esc(fmtS(f.resultat)), f.resultat < 0 ? 'neg' : '') +
+        L('Recette des gains de la Compagnie Orientale', 'Non imposée', esc(fmtS(f.compagnie)), 'hors') +
+        L('Recette des gains de la frappe de monnaie', 'Non imposée', esc(fmtS(f.frappe)), 'hors') +
+        (f.autres ? L('Autres recettes non imposables', 'Non imposées', esc(fmtS(f.autres)), 'hors') : '') +
+        '<div class="fe-total"><div><b>Dû à l\'Empire</b><small>' + tx + ' % de la recette des gains et dépenses' + (f.resultat <= 0 ? ' — résultat nul ou négatif : rien à verser' : '') + '</small></div><span>' + esc(fmtS(p ? p.montant : f.du)) + '</span></div>' +
+        (p ? '<p class="fe-paye">✓ Payée par ' + esc(p.par) + ' le ' + esc(p.le) + '</p>' : '') +
+      '</div>',
+      boutons: p || !ed ? [{ t: 'Fermer' }] : [{ t: 'Annuler' }, { t: 'Effectuer le paiement', cls: 'or', desactive: !(f.du > 0), f: async () => {
+        maj(await api('payerEmpire', { semaine: sem, montant: f.du })); toast(fmtS(f.du) + ' versés à l\'Empire.');
+      } }] });
   }
   RENDUS.livre = () => {
     const L = lignesLivre(), per = S.f.lper || '4';
@@ -2629,11 +2660,7 @@
       else if (a === 'grAnnuler') { S.grille = null; dessiner(); }
       else if (a === 'grEnreg') { const d = await api('enregistrerGrille', { grilles: S.grille }); S.grille = null; maj(d); toast('Grille salariale enregistrée.'); }
       else if (a === 'exportLivre') exporterLivre();
-      else if (a === 'payerEmpire') {
-        const sem = S.sem.empire || semCour(), taux = num(S.d.reglages.taux_empire);
-        const recettes = (S.d.tresor || []).filter(t => t.sens !== 'sortie' && (t.date ? lundi(t.date) : t.semaine) === sem).reduce((x, t) => x + num(t.montant), 0), du = Math.round(recettes * taux) / 100;
-        if (confirm('Valider le versement de ' + fmtS(du) + ' à l\'Empire pour la ' + fmtSem(sem) + ' ?\nLe montant sortira du trésor.')) { maj(await api('payerEmpire', { semaine: sem, montant: du })); toast('Taxe à l\'Empire versée.'); }
-      }
+      else if (a === 'factureEmpire') ouvrirFactureEmpire();
       else if (a === 'tauxEmpire') {
         const v = prompt('Pourcentage de la taxe à l\'Empire :', String(S.d.reglages.taux_empire || '').replace('.', ','));
         if (v !== null && v.trim() !== '') { maj(await api('tauxEmpire', { taux: v.replace(',', '.') })); toast('Taux de la taxe à l\'Empire modifié.'); }

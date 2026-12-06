@@ -1111,3 +1111,20 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 .tp-l { display: grid; grid-template-columns: 60px 1fr 34px; gap: 6px; margin-bottom: 6px; }
 .tp-l input { background: #120e0a; border: 1px solid var(--trait); border-radius: 8px; padding: 6px 8px; color: var(--texte); font: inherit; min-width: 0; }
 .tp-l .tp-i { text-align: center; }
+
+/* ---------- Facture : taxe à l'Empire ---------- */
+.facture { background: linear-gradient(180deg, #efe2c2, #e2cfa4); color: #2b1f10; border-radius: 6px; padding: 18px 20px 14px; box-shadow: inset 0 0 0 1px rgba(90, 60, 20, .35), inset 0 0 30px rgba(120, 80, 20, .18); font-family: 'EB Garamond', Georgia, serif; }
+.fe-entete { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; padding-bottom: 10px; margin-bottom: 6px; border-bottom: 2px solid #8a6414; }
+.fe-entete small { display: block; color: #7a5a2a; font-size: .85rem; }
+.fe-entete b { font-family: 'Cinzel', Georgia, serif; font-size: 1.05rem; }
+.fe-sem { font-size: .92rem; color: #5a4220; text-align: right; }
+.fe-l { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 9px 0; border-bottom: 1px dotted rgba(90, 60, 20, .45); }
+.fe-l small, .fe-total small { display: block; color: #6e5430; font-size: .85rem; }
+.fe-l > span { font-weight: 600; white-space: nowrap; font-size: 1.05rem; }
+.fe-l.hors > span { color: #6e5430; }
+.fe-l.neg > span { color: #9b2c1f; }
+.fe-total { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 12px; padding: 10px 12px; border: 2px solid #8a6414; border-radius: 4px; background: rgba(255, 248, 225, .5); }
+.fe-total b { font-family: 'Cinzel', Georgia, serif; font-size: 1.05rem; }
+.fe-total > span { font-size: 1.35rem; font-weight: 700; color: #6b1d12; white-space: nowrap; }
+.fe-paye { margin: 10px 0 0; color: #2f6b2f; font-weight: 600; }
+.btn.or:disabled, #mg-boutons .btn:disabled { opacity: .45; filter: grayscale(.6); cursor: not-allowed; }

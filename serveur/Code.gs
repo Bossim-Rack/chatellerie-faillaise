@@ -60,7 +60,7 @@ const DROITS_NOUVEAUX = {
   garde: { lois: 1, planning: 1, armurerie: 1, justice: 1, prison: 1, recherches: 1 },
   recrue: { lois: 1, planning: 1, recherches: 1 }
 };
-const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', lancement: '', taux_empire: '10' };
+const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', lancement: '', taux_empire: '5' };
 
 // =====================================================================
 //  Point d'entrée : la page envoie { action, jeton, args } en POST
@@ -441,7 +441,7 @@ function monMotDePasse_(c, a) {
 
 /** Tout ce que la page affiche, limité aux pages que le grade permet de voir. */
 function donnees_(c) {
-  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_();   // bascules uniques (ne font rien une fois faites)
+  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_(); migrerTauxEmpire_();   // bascules uniques (ne font rien une fois faites)
   const voit = p => niveau_(c, p) >= 1;
   const gs = grades_(), sts = statuts_();
   const droits = {}; PAGES.forEach(p => { droits[p] = niveau_(c, p); });
@@ -644,13 +644,40 @@ function enregistrerCompagnie_(qui, a) {
 }
 
 // ---------- Taxe à l'Empire (versée chaque semaine depuis le trésor) ----------
+/** Facture de la taxe à l'Empire pour une semaine : taux × (gains − dépenses), hors Compagnie Orientale et frappe de monnaie (non imposées). */
+const CATS_HORS_EMPIRE_ = ['Compagnie Orientale', 'Frappe de monnaie', 'Taxe impériale', 'Recettes non imposables'];
+function factureEmpire_(semaine) {
+  const f = { gains: 0, depenses: 0, compagnie: 0, frappe: 0, autres: 0 };
+  lire_('Tresor').forEach(t => {
+    if (t.ref === 'report' || (t.date ? lundi_(t.date) : t.semaine) !== semaine) return;
+    const m = Number(t.montant) || 0, sortie = t.sens === 'sortie';
+    if (t.categorie === 'Compagnie Orientale') { if (!sortie) f.compagnie += m; return; }
+    if (t.categorie === 'Frappe de monnaie') { if (!sortie) f.frappe += m; return; }
+    if (t.categorie === 'Recettes non imposables') { if (!sortie) f.autres += m; return; }
+    if (CATS_HORS_EMPIRE_.indexOf(t.categorie) >= 0) return;
+    if (sortie) f.depenses += m; else f.gains += m;
+  });
+  Object.keys(f).forEach(k => { f[k] = Math.round(f[k] * 100) / 100; });
+  f.resultat = Math.round((f.gains - f.depenses) * 100) / 100;
+  f.taux = Number(reglages_().taux_empire) || 0;
+  f.du = Math.max(0, Math.round(f.resultat * f.taux) / 100);
+  return f;
+}
 function payerEmpire_(qui, a) {
   const semaine = lundi_(dateValide_(a.semaine) || aujourdhui_());
-  const montant = montant_(a.montant, 'Montant');
-  if (!(montant > 0)) throw new Error('Rien à verser pour cette semaine.');
-  payer_(qui, 'taxe_empire', 'empire', semaine, montant, 'Taxe à l\'Empire (' + reglages_().taux_empire + ' %)', '');
-  journal_(qui.nom, 'Taxe à l\'Empire versée', montant + ' (semaine du ' + semaine + ')');
+  const f = factureEmpire_(semaine);   // recalculé ici : le montant envoyé par la page ne fait pas foi
+  if (!(f.du > 0)) throw new Error('Rien à verser pour cette semaine (le résultat imposable n\'est pas positif).');
+  if (a.montant != null && Math.abs(Number(a.montant) - f.du) > 0.01) throw new Error('Les comptes ont changé depuis l\'ouverture de la facture (' + f.du + ' septimes dus) : rouvrez-la.');
+  payer_(qui, 'taxe_empire', 'empire', semaine, f.du, 'Taxe à l\'Empire — ' + f.taux + ' % de ' + f.resultat + ' (gains ' + f.gains + ' − dépenses ' + f.depenses + ', hors Compagnie Orientale et frappe)', '');
+  journal_(qui.nom, 'Taxe à l\'Empire versée', f.du + ' (semaine du ' + semaine + ')');
   return donnees_(qui);
+}
+/** Taux de la taxe à l'Empire fixé à 5 % (une seule fois ; modifiable ensuite avec ✎ %). */
+function migrerTauxEmpire_() {
+  if (lire_('Reglages').some(x => x.id === 'taux_empire_5')) return;
+  const o = lire_('Reglages').find(x => x.id === 'taux_empire') || { id: 'taux_empire' };
+  o.valeur = '5'; ecrire_('Reglages', o);
+  ecrire_('Reglages', { id: 'taux_empire_5', valeur: maintenant_() });
 }
 function tauxEmpire_(qui, a) {
   const t = String(Math.min(100, montant_(a.taux, 'Taux')));
