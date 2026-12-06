@@ -392,10 +392,10 @@
   RENDUS.garde = () => {
     const ed = niv('garde') >= 2, vue = S.f.gvue || 'effectifs';
     const onglets = '<div class="vues g-vues">' + [['effectifs', '🛡️ Effectifs'], ['organigramme', '🏛 Organigramme']].map(o => '<button class="' + (vue === o[0] ? 'on' : '') + '" data-act="onglet" data-k="gvue" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
-    if (vue === 'organigramme') { $('page').innerHTML = entete('Garde de Faillaise', 'L\'organigramme de la garde, rempli avec les effectifs actuels.', onglets) + organigramme(); return; }
+    if (vue === 'organigramme') { $('page').innerHTML = entete('Garde de Faillaise', 'L\'organigramme de la garde, rempli avec les effectifs actuels.', onglets + (ed ? '<button class="btn" data-act="orgaModif">✎ Modifier l\'organigramme</button>' : '')) + organigramme(); return; }
     const gs = gardes(), q = normal(S.f.garde || ''), fc = S.f.gcat || '', fb = S.f.gbat || '', partis = !!S.f.gpartis;
     const presents = gs.filter(g => g.statut !== 'parti');
-    const cat = g => g.statut === 'absent' ? 'absent' : g.thanerie || normal(g.grade) === normal('Garde de Thannerie') ? 'thanerie' : ['recrue', 'candidat'].indexOf(normal(g.grade)) >= 0 ? 'recrues' : RANG_GARDE[g.grade] >= 3 ? 'grades' : 'gardes';
+    const cat = g => g.statut === 'absent' ? 'absent' : g.thanerie || normal(g.grade) === normal('Garde de Thannerie') ? 'thanerie' : ['recrue', 'candidat'].indexOf(normal(g.grade)) >= 0 ? 'recrues' : (infoGradeG(g.grade) || {}).grade ? 'grades' : 'gardes';
     const nb = k => presents.filter(g => cat(g) === k).length;
     const liste = gs.filter(g => (partis || g.statut !== 'parti') && (!fc || cat(g) === fc) && (!fb || g.bataillon === fb) &&
       (!q || normal([g.nom, g.grade, g.bataillon, g.fonction, nomThanerie(g.thanerie), g.note].join(' ')).indexOf(q) >= 0));
@@ -410,20 +410,23 @@
       '<div class="chiffres">' + [[presents.length, 'membres de la garde'], [nb('gardes'), 'gardes confirmés'], [nb('grades'), 'gradés'], [presents.filter(g => normal(g.grade) === 'recrue' && g.statut !== 'absent').length, 'recrue(s)'], [presents.filter(g => normal(g.grade) === 'candidat' && g.statut !== 'absent').length, 'candidat(s)'], [nb('thanerie'), 'gardes de thanerie'], [nb('absent'), 'absent(s)'], [fmtS(solde), 'de soldes par semaine']]
         .map(c => '<div class="chiffre"><b>' + esc(c[0]) + '</b><small>' + c[1] + '</small></div>').join('') + '</div>' +
       '<div class="barre-cit"><div class="puces">' + puce('', 'Tous', presents.length) + puce('grades', 'Gradés', nb('grades')) + puce('gardes', 'Gardes', nb('gardes')) + puce('recrues', 'Recrues et candidats', nb('recrues')) + puce('thanerie', 'Thaneries', nb('thanerie')) + puce('absent', 'Absents', nb('absent')) + '</div>' +
-        '<div class="filtres-civ"><select class="mini" data-f="gbat" aria-label="Bataillon"><option value="">Tous les bataillons</option>' + BATAILLONS.map(b => '<option value="' + b + '"' + (fb === b ? ' selected' : '') + '>' + b + ' (' + presents.filter(g => g.bataillon === b).length + ')</option>').join('') + '</select></div></div>' +
+        '<div class="filtres-civ"><select class="mini" data-f="gbat" aria-label="Bataillon"><option value="">Tous les bataillons</option>' + bataillons().map(b => '<option value="' + esc(b) + '"' + (fb === b ? ' selected' : '') + '>' + esc(b) + ' (' + presents.filter(g => g.bataillon === b).length + ')</option>').join('') + '</select></div></div>' +
       (!liste.length ? vide(gs.length ? 'Personne dans ce filtre.' : 'Aucun garde inscrit.') : ordre.map(k => (ordre.length > 1 || k ? '<h3 class="g-groupe">' + (k ? '🌾 ' + esc(k === '?' ? 'Thanerie non précisée' : nomThanerie(k)) : '🛡️ Garde de la Brèche') + ' <small>' + groupes[k].length + '</small></h3>' : '') +
         '<div class="regiment">' + groupes[k].sort(triGardes).map(g => carteGarde(g, ed)).join('') + '</div>').join(''));
   };
-  const BATAILLONS = ['Mur', 'Berserker', 'Éclaireur', 'Mage'];
-  const GRADES_GARDE = ['Maréchal', 'Général', 'Capitaine', 'Lieutenant', 'Sergent', 'Garde', 'Recrue', 'Candidat', 'Banneret', 'Auxiliaire', 'Chef de la garde', 'Garde de Thannerie'];
-  const RANG_GARDE = { 'Maréchal': 6, 'Général': 5, 'Capitaine': 4, 'Lieutenant': 3, 'Sergent': 3, 'Chef de la garde': 3, 'Banneret': 3, 'Garde': 2, 'Auxiliaire': 2, 'Garde de Thannerie': 1, 'Recrue': 1, 'Candidat': 0 };
-  const COUL_GARDE = { 'Maréchal': '#b8862b', 'Général': '#8e44ad', 'Capitaine': '#c0392b', 'Lieutenant': '#e67e22', 'Sergent': '#2980b9', 'Garde': '#27ae60', 'Recrue': '#16a085', 'Candidat': '#7f8c8d', 'Garde de Thannerie': '#8d6e4a', 'Chef de la garde': '#a0522d', 'Banneret': '#5d6d7e', 'Auxiliaire': '#95a5a6' };
+  const orga = () => S.d.organigramme || { general: 'Général', branche: 'Garde de la Brèche', bataillons: [], unites: [] };
+  /** Bataillons proposés : ceux de l'organigramme, plus ceux encore portés par des fiches. */
+  const bataillons = () => [...new Set(orga().bataillons.concat(gardes().map(g => g.bataillon).filter(Boolean)))];
+  /** Grades de la garde (réglés dans l'organigramme), du plus haut au plus bas. */
+  const gradesG = () => orga().grades || [];
+  const infoGradeG = nom => gradesG().find(x => normal(x.nom) === normal(nom));
+  const rangG = nom => { const i = gradesG().findIndex(x => normal(x.nom) === normal(nom)); return i < 0 ? 999 : i; };
   const gardes = () => S.d.gardes || [];
   const nomThanerie = id => ((S.d.etablissements || []).find(e => e.id === id) || {}).nom || '';
-  const couleurGarde = g => { const x = S.d.grades.find(y => normal(y.nom) === normal(g.grade)); return COUL_GARDE[g.grade] || (x ? x.couleur : '#7f8c8d'); };
-  const triGardes = (a, b) => (a.statut === 'actif' ? 0 : 1) - (b.statut === 'actif' ? 0 : 1) || (RANG_GARDE[b.grade] || 0) - (RANG_GARDE[a.grade] || 0) || a.nom.localeCompare(b.nom, 'fr');
+  const couleurGarde = g => { const i = infoGradeG(g.grade), x = S.d.grades.find(y => normal(y.nom) === normal(g.grade)); return i ? i.couleur : x ? x.couleur : '#7f8c8d'; };
+  const triGardes = (a, b) => (a.statut === 'actif' ? 0 : 1) - (b.statut === 'actif' ? 0 : 1) || rangG(a.grade) - rangG(b.grade) || a.nom.localeCompare(b.nom, 'fr');
   function carteGarde(g, ed) {
-    const c = couleurGarde(g), ch = Math.min(4, Math.max(0, (RANG_GARDE[g.grade] || 0) - 2)), cpt = g.compte ? membre(g.compte) : null;
+    const c = couleurGarde(g), ch = Math.min(4, Math.max(0, Number((infoGradeG(g.grade) || {}).chevrons) || 0)), cpt = g.compte ? membre(g.compte) : null;
     return '<article class="soldat g-fiche' + (g.statut !== 'actif' ? ' repos' : '') + '"><svg class="ecu" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 3 8v13c0 12 8 20 17 23 9-3 17-11 17-23V8z" fill="' + esc(c) + '" stroke="rgba(0,0,0,.45)" stroke-width="1.5"/>' +
       [0, 1, 2, 3].slice(0, ch).map(i => '<path d="M9 ' + (16 + i * 6) + ' 20 ' + (10 + i * 6) + ' 31 ' + (16 + i * 6) + '" fill="none" stroke="rgba(255,245,220,.85)" stroke-width="2.6" stroke-linejoin="round"/>').join('') + '</svg>' +
       '<div class="fiche-s"><h3>' + esc(g.nom) + (g.serment === '1' ? ' <span class="g-serment" title="A prêté serment">⚔</span>' : '') + '</h3>' +
@@ -437,10 +440,10 @@
     const g = id ? gardes().find(x => x.id === id) : null;
     const thans = (S.d.etablissements || []).filter(e => e.categorie === 'thanerie' && e.actif === '1');
     const pris = gardes().filter(x => x !== g && x.compte).map(x => x.compte);
-    const grades = [...new Set(GRADES_GARDE.concat(gardes().map(x => x.grade).filter(Boolean)))];
+    const grades = [...new Set(gradesG().map(x => x.nom).concat(gardes().map(x => x.grade).filter(Boolean)))];
     fenetre({ titre: g ? g.nom : 'Inscrire un garde', large: true, html:
       '<div class="rang">' + entree('gf-nom', 'Nom', g && g.nom, 'maxlength="60"') + champ('', 'Grade', '<input id="gf-grade" list="gf-grades" maxlength="40" value="' + esc(g ? g.grade : 'Candidat') + '"><datalist id="gf-grades">' + grades.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>') + '</div>' +
-      '<div class="rang">' + choix('gf-bat', 'Bataillon', [['', '—']].concat(BATAILLONS.map(b => [b, b])), g ? g.bataillon : '') + choix('gf-than', 'Rattachement', [['', 'Garde de la Brèche (Châtellerie)']].concat(thans.map(e => [e.id, e.nom])), g ? g.thanerie : '') + '</div>' +
+      '<div class="rang">' + choix('gf-bat', 'Bataillon', [['', '—']].concat(orga().bataillons.concat(g && g.bataillon && orga().bataillons.indexOf(g.bataillon) < 0 ? [g.bataillon] : []).map(b => [b, b])), g ? g.bataillon : '') + choix('gf-than', 'Rattachement', [['', 'Garde de la Brèche (Châtellerie)']].concat(thans.map(e => [e.id, e.nom])), g ? g.thanerie : '') + '</div>' +
       '<div class="rang">' + entree('gf-fonc', 'Autre fonction / provenance', g && g.fonction, 'maxlength="80" placeholder="Ex. : Clan Ghoruk, Maître Forestier…"') + entree('gf-inc', 'Date d\'incorporation', g ? g.incorporation : S.d.aujourdhui, 'type="date"') + '</div>' +
       '<div class="rang">' + entree('gf-sal', 'Solde par semaine', g ? g.salaire : 200, 'type="number" min="0" step="1"') + choix('gf-statut', 'Situation', [['actif', 'En service'], ['absent', 'Absent'], ['parti', 'Parti (garde l\'historique)']], g ? g.statut : 'actif') + '</div>' +
       choix('gf-compte', 'Compte sur l\'appli (facultatif)', [['', 'Pas de compte']].concat(S.d.membres.filter(m => m.actif && (pris.indexOf(m.id) < 0)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).map(m => [m.id, m.nom + ' — ' + grade(m.grade).nom])), g ? g.compte : '') +
@@ -449,43 +452,124 @@
         maj(await api('enregistrerFicheGarde', { id: g ? g.id : '', nom: val('gf-nom'), grade: val('gf-grade'), bataillon: val('gf-bat'), thanerie: val('gf-than'), fonction: val('gf-fonc'), incorporation: val('gf-inc'), salaire: val('gf-sal'), statut: val('gf-statut'), compte: val('gf-compte'), serment: val('gf-serment'), note: val('gf-note') }));
         toast(g ? 'Fiche enregistrée.' : 'Garde inscrit.'); } }]) });
   }
-  /** Organigramme de la garde (d'après le registre), rempli avec les effectifs. */
+  /** Organigramme de la garde, d'après le réglage (modifiable), rempli avec les effectifs. */
   function organigramme() {
-    const gs = gardes().filter(g => g.statut !== 'parti'), N = s => normal(s);
-    const noms = l => l.length ? l.map(g => '<span class="o-nom' + (g.statut === 'absent' ? ' abs' : '') + '"' + (g.statut === 'absent' ? ' title="Absent"' : '') + '>' + esc(g.nom) + '</span>').join('') : '<span class="o-vacant">à pourvoir</span>';
+    const O = orga(), gs = gardes().filter(g => g.statut !== 'parti'), N = s => normal(s);
+    const noms = l => l.length ? l.map(g => '<span class="o-nom' + (g.statut === 'absent' ? ' abs' : '') + '">' + esc(g.nom) + '</span>').join('') : '<span class="o-vacant">à pourvoir</span>';
     const comptes = id => S.d.membres.filter(m => m.actif && m.grade === id && !/^demo/.test(m.id));
     const nomsC = l => l.length ? l.map(m => '<span class="o-nom">' + esc(m.nom) + '</span>').join('') : '<span class="o-vacant">à pourvoir</span>';
+    const texteNoms = t => { const l = String(t || '').split(',').map(x => x.trim()).filter(Boolean); return l.length ? l.map(x => '<span class="o-nom">' + esc(x) + '</span>').join('') : '<span class="o-vacant">—</span>'; };
     const parGrade = (gr, l) => (l || gs).filter(g => N(g.grade) === N(gr));
-    const brèche = gs.filter(g => !g.thanerie && N(g.grade) !== N('Garde de Thannerie'));
-    const marechaux = parGrade('Maréchal', brèche), mar = marechaux.length ? noms(marechaux) : nomsC(comptes('marechal'));
-    const poste = (t, contenu, cls) => '<div class="o-poste' + (cls ? ' ' + cls : '') + '"><b>' + t + '</b>' + (contenu == null ? '' : '<div class="o-noms">' + contenu + '</div>') + '</div>';
+    const breche = gs.filter(g => !g.thanerie && N(g.grade) !== N('Garde de Thannerie'));
+    const marechaux = parGrade('Maréchal', breche), mar = marechaux.length ? noms(marechaux) : nomsC(comptes('marechal'));
+    const poste = (t, contenu, cls) => '<div class="o-poste' + (cls ? ' ' + cls : '') + '"><b>' + esc(t) + '</b>' + (contenu == null ? '' : '<div class="o-noms">' + contenu + '</div>') + '</div>';
     const fil = '<i class="o-fil"></i>';
-    const section = (num_, titre, bat) => {
-      const l = brèche.filter(g => g.bataillon === bat);
-      const echelons = ['Capitaine', 'Lieutenant', 'Sergent', 'Garde', 'Recrue', 'Candidat'].filter(x => ['Capitaine', 'Lieutenant', 'Sergent', 'Garde'].indexOf(x) >= 0 || parGrade(x, l).length);
-      return '<div class="o-unite"><div class="o-tete"><small>Section ' + num_ + '</small><b>' + titre + '</b></div>' + echelons.map(x => { const p = parGrade(x, l); return '<div class="o-ech"><span>' + x + (p.length > 1 ? ' <em>' + p.length + '</em>' : '') + '</span><div class="o-noms">' + (p.length || x === 'Capitaine' || x === 'Lieutenant' || x === 'Sergent' ? noms(p) : '<span class="o-vacant">—</span>') + '</div></div>'; }).join('') + '</div>';
+    const placees = new Set(marechaux.concat(parGrade(O.general, breche)));
+    const ech = (libelle, contenu, n) => '<div class="o-ech"><span>' + esc(libelle) + (n > 1 ? ' <em>' + n + '</em>' : '') + '</span><div class="o-noms">' + contenu + '</div></div>';
+    const unite = u => {
+      let corps = '';
+      if (u.source === 'bataillon') {
+        const l = breche.filter(g => g.bataillon === u.valeur && !placees.has(g));
+        gradesG().filter(x => N(x.nom) !== N(O.general) && N(x.nom) !== N('Maréchal')).forEach(x => {
+          const p = parGrade(x.nom, l); p.forEach(g => placees.add(g));
+          if (p.length || x.vacant) corps += ech(x.nom, noms(p), p.length);
+        });
+        const autres = l.filter(g => !placees.has(g)); autres.forEach(g => placees.add(g));
+        if (autres.length) corps += ech('Autres', noms(autres), autres.length);
+      } else if (u.source === 'fonction') {
+        const l = breche.filter(g => N(g.fonction).indexOf(N(u.valeur)) >= 0); l.forEach(g => placees.add(g));
+        corps += ech('Titulaire', noms(l), l.length);
+      }
+      corps += (u.lignes || []).map(x => ech(x.libelle || '', texteNoms(x.noms))).join('');
+      const cls = u.source === 'bataillon' ? '' : ' aux';
+      return '<div class="o-unite' + cls + '"><div class="o-tete">' + (u.etiquette ? '<small>' + esc(u.etiquette) + '</small>' : '') + '<b>' + esc(u.titre) + '</b></div>' + corps + '</div>';
     };
-    const fonc = re => brèche.filter(g => re.test(N(g.fonction)));
-    const auxiliaire = (titre, l) => '<div class="o-unite aux"><div class="o-tete"><small>Auxiliaire</small><b>' + titre + '</b></div><div class="o-ech"><span>Titulaire</span><div class="o-noms">' + noms(l) + '</div></div></div>';
-    const banneret = '<div class="o-unite aux"><div class="o-tete"><small>Bannières alliées</small><b>Banneret</b></div><div class="o-ech"><span>Banneret</span><div class="o-noms"><span class="o-nom">Julan Tong</span></div></div>' +
-      '<div class="o-ech"><span>Clans</span><div class="o-noms">' + ['Clan Ghoruk', 'Crocs du serment', 'Dragon Doré', 'Eau Noire'].map(x => '<span class="o-clan">' + x + '</span>').join('') + '</div></div></div>';
+    // les fonctions d'abord (un forestier reste dans sa case même s'il a un bataillon), puis les sections dans l'ordre affiché
+    const html = {}; O.unites.forEach((u, i) => { if (u.source === 'fonction') html[i] = unite(u); }); O.unites.forEach((u, i) => { if (u.source !== 'fonction') html[i] = unite(u); });
     const cits = id => ((S.d.citoyens || []).find(c => c.id === id) || {}).nom;
     const thans = (S.d.etablissements || []).filter(e => e.categorie === 'thanerie' && e.actif === '1').sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const thane = e => {
       const l = gs.filter(g => g.thanerie === e.id), chefs = parGrade('Chef de la garde', l), reste = l.filter(g => chefs.indexOf(g) < 0).sort(triGardes);
       const t = cits(e.proprietaire_id) || e.proprietaire;
       return '<div class="o-unite than"><div class="o-tete"><small>Thane' + (t ? ' · ' + esc(t) : '') + '</small><b>' + esc(e.nom.replace(/^Th?ann?erie (de |du |d')?/i, '')) + '</b></div>' +
-        '<div class="o-ech"><span>Chef de la garde</span><div class="o-noms">' + noms(chefs) + '</div></div>' +
-        '<div class="o-ech"><span>Gardes <em>' + reste.length + '</em></span><div class="o-noms">' + (reste.length ? noms(reste) : '<span class="o-vacant">—</span>') + '</div></div></div>';
+        ech('Chef de la garde', noms(chefs)) + ech('Gardes', reste.length ? noms(reste) : '<span class="o-vacant">—</span>', reste.length) + '</div>';
     };
-    const horsOrg = brèche.filter(g => g.bataillon === 'Mage' && !/forest|peche|pêche/.test(N(g.fonction)) && N(g.grade) !== N('Maréchal'));
+    const hors = breche.filter(g => !placees.has(g) && N(g.grade) !== N(O.general));
     return '<div class="orga">' +
       '<div class="o-chaine">' + poste('Jarl', nomsC(comptes('jarl')), 'jarl') + fil + poste('Chambellan', nomsC(comptes('chambellan'))) + fil + poste('Maréchal', mar, 'marechal') + '</div>' +
-      '<div class="o-branches"><section class="o-branche"><div class="o-titre-b">' + poste('Général', noms(parGrade('Général', brèche))) + '<p>Garde de la Brèche</p></div>' +
-        '<div class="o-unites">' + section(1, 'Le Mur', 'Mur') + section(2, 'Berserkers', 'Berserker') + section(3, 'Éclaireurs', 'Éclaireur') +
-        auxiliaire('Maître Forestier', fonc(/forestier/)) + auxiliaire('Garde Pêche', fonc(/peche/)) + banneret + '</div>' +
-        (horsOrg.length ? '<p class="o-hors">Mages (hors sections) : ' + horsOrg.map(g => esc(g.nom) + (g.statut === 'absent' ? ' <small>(absent)</small>' : '')).join(', ') + '</p>' : '') + '</section>' +
+      '<div class="o-branches"><section class="o-branche"><div class="o-titre-b">' + poste(O.general, noms(parGrade(O.general, breche))) + '<p>' + esc(O.branche) + '</p></div>' +
+        '<div class="o-unites">' + O.unites.map((u, i) => html[i]).join('') + '</div>' +
+        (hors.length ? '<p class="o-hors">Hors organigramme : ' + hors.map(g => esc(g.nom) + ' <small>(' + esc([g.grade, g.bataillon].filter(Boolean).join(', ')) + (g.statut === 'absent' ? ', absent' : '') + ')</small>').join(', ') + '</p>' : '') + '</section>' +
       '<section class="o-branche thanes"><div class="o-titre-b"><div class="o-poste"><b>Thanes</b></div><p>Gardes des thaneries</p></div><div class="o-unites">' + thans.map(thane).join('') + '</div></section></div></div>';
+  }
+  /** Modifier l'organigramme : bataillons, cases (sections, auxiliaires, bannières…) et intitulés. */
+  function ouvrirOrganigramme() {
+    const O = JSON.parse(JSON.stringify(orga()));
+    const SRC = [['bataillon', 'Les gardes d\'un bataillon (par grade)'], ['fonction', 'Les gardes ayant une fonction'], ['aucune', 'Seulement les lignes ci-dessous']];
+    const grLigne = g => '<div class="og-gr"><input type="color" class="og-gc" value="' + esc(g.couleur || '#7f8c8d') + '" aria-label="Couleur"><input class="og-gn" maxlength="40" value="' + esc(g.nom || '') + '" data-ancien="' + esc(g.nom || '') + '" placeholder="Nom du grade" aria-label="Nom du grade">' +
+      '<select class="og-gch" aria-label="Chevrons" title="Chevrons sur l\'écusson">' + [0, 1, 2, 3, 4].map(n => '<option value="' + n + '"' + (Number(g.chevrons) === n ? ' selected' : '') + '>' + (n ? '﹀'.repeat(n) : 'sans chevron') + '</option>').join('') + '</select>' +
+      '<label class="og-ck"><input type="checkbox" class="og-gg"' + (g.grade ? ' checked' : '') + '> Gradé</label><label class="og-ck"><input type="checkbox" class="og-gv"' + (g.vacant ? ' checked' : '') + '> À pourvoir</label>' +
+      '<button type="button" class="btn petit og-gh" aria-label="Monter">▲</button><button type="button" class="btn petit og-gb" aria-label="Descendre">▼</button><button type="button" class="btn petit og-gx" aria-label="Retirer le grade">✕</button></div>';
+    const batLigne = b => '<div class="og-bat"><input class="og-bn" maxlength="30" value="' + esc(b) + '" data-ancien="' + esc(b) + '" aria-label="Nom du bataillon"><button type="button" class="btn petit og-bx" title="Retirer" aria-label="Retirer le bataillon">✕</button></div>';
+    const ligneL = l => '<div class="og-l"><input class="og-ll" maxlength="40" placeholder="Libellé (ex. Clans)" value="' + esc(l ? l.libelle : '') + '"><input class="og-ln" maxlength="300" placeholder="Noms, séparés par des virgules" value="' + esc(l ? l.noms : '') + '"><button type="button" class="btn petit og-lx" aria-label="Retirer la ligne">✕</button></div>';
+    const carte = u => '<div class="og-u"><div class="og-u-tete"><b class="og-num"></b><button type="button" class="btn petit og-haut" title="Monter" aria-label="Monter">▲</button><button type="button" class="btn petit og-bas" title="Descendre" aria-label="Descendre">▼</button><button type="button" class="btn petit danger og-ux" title="Supprimer la case">Supprimer</button></div>' +
+      '<div class="og-g"><label>Petit titre<input class="og-et" maxlength="40" placeholder="Ex. Section 4, Auxiliaire" value="' + esc(u.etiquette || '') + '"></label><label>Titre<input class="og-ti" maxlength="60" value="' + esc(u.titre || '') + '"></label>' +
+      '<label>Remplie avec<select class="og-src">' + SRC.map(s => '<option value="' + s[0] + '"' + (u.source === s[0] ? ' selected' : '') + '>' + s[1] + '</option>').join('') + '</select></label>' +
+      '<label class="og-vb">Bataillon<select class="og-vbat"></select></label><label class="og-vf">Fonction (sur la fiche)<input class="og-vfon" maxlength="40" placeholder="Ex. Forestier" value="' + esc(u.source === 'fonction' ? u.valeur : '') + '"></label></div>' +
+      '<div class="og-ls">' + (u.lignes || []).map(ligneL).join('') + '</div><button type="button" class="btn petit og-l-plus">+ Ligne de noms fixes</button></div>';
+    fenetre({ titre: '🏛 Modifier l\'organigramme', large: true, html:
+      '<p class="aide">Le haut (Jarl, Chambellan, Maréchal) et les Thanes se remplissent tout seuls. Ici, vous réglez la branche de la garde : ses bataillons et ses cases.</p>' +
+      '<div class="rang">' + entree('og-gen', 'Grade du chef de la branche', O.general, 'maxlength="40"') + entree('og-br', 'Nom de la branche', O.branche, 'maxlength="60"') + '</div>' +
+      '<h3>Grades de la garde</h3><p class="aide">Du plus haut au plus bas (▲▼ pour changer l\'ordre). Ils sont proposés sur les fiches ; renommer un grade renomme aussi les fiches. « À pourvoir » : la ligne reste visible dans les sections même vide.</p>' +
+      '<div id="og-grs" class="og-grs">' + (O.grades || []).map(grLigne).join('') + '</div><button type="button" class="btn petit" id="og-gr-plus">+ Grade</button>' +
+      '<h3 style="margin-top:16px">Bataillons</h3><p class="aide">Proposés sur les fiches des gardes. Renommer un bataillon renomme aussi les fiches.</p><div id="og-bats" class="og-bats">' + O.bataillons.map(batLigne).join('') + '</div><button type="button" class="btn petit" id="og-bat-plus">+ Bataillon</button>' +
+      '<h3 style="margin-top:16px">Cases de la branche</h3><div id="og-us">' + O.unites.map(carte).join('') + '</div><button type="button" class="btn" id="og-u-plus">+ Ajouter une case</button>',
+      ouvert: () => {
+        const us = $('og-us'), bats = $('og-bats');
+        const nomsBats = () => [...bats.querySelectorAll('.og-bn')].map(x => x.value.trim()).filter(Boolean);
+        const synchro = () => {
+          const l = nomsBats();
+          us.querySelectorAll('.og-u').forEach((u, i) => {
+            u.querySelector('.og-num').textContent = 'Case ' + (i + 1);
+            const src = u.querySelector('.og-src').value, sel = u.querySelector('.og-vbat'), v = sel.value || sel.dataset.v || '';
+            sel.innerHTML = l.map(b => '<option' + (b === v ? ' selected' : '') + '>' + esc(b) + '</option>').join('');
+            u.querySelector('.og-vb').hidden = src !== 'bataillon'; u.querySelector('.og-vf').hidden = src !== 'fonction';
+          });
+        };
+        us.querySelectorAll('.og-u').forEach((el, i) => { const u = O.unites[i]; if (u.source === 'bataillon') el.querySelector('.og-vbat').dataset.v = u.valeur; });
+        // un bataillon renommé : les cases qui le suivaient suivent le nouveau nom
+        bats.addEventListener('focusin', e => { if (e.target.classList.contains('og-bn')) e.target.dataset.avant = e.target.value.trim(); });
+        bats.addEventListener('change', e => { if (!e.target.classList.contains('og-bn')) return; const av = e.target.dataset.avant, nv = e.target.value.trim(); us.querySelectorAll('.og-vbat').forEach(s => { if (s.value === av) { s.dataset.v = nv; s.value = ''; } }); synchro(); });
+        bats.addEventListener('click', e => { if (e.target.closest('.og-bx')) { e.target.closest('.og-bat').remove(); synchro(); } });
+        const grs = $('og-grs');
+        grs.addEventListener('click', e => { const r = e.target.closest('.og-gr'); if (!r) return;
+          if (e.target.closest('.og-gh') && r.previousElementSibling) grs.insertBefore(r, r.previousElementSibling);
+          else if (e.target.closest('.og-gb') && r.nextElementSibling) grs.insertBefore(r.nextElementSibling, r);
+          else if (e.target.closest('.og-gx')) r.remove(); });
+        $('og-gr-plus').addEventListener('click', () => { grs.insertAdjacentHTML('beforeend', grLigne({ nom: '', couleur: '#7f8c8d', chevrons: 0 })); grs.lastElementChild.querySelector('.og-gn').focus(); });
+        $('og-bat-plus').addEventListener('click', () => { bats.insertAdjacentHTML('beforeend', batLigne('')); bats.lastElementChild.querySelector('input').focus(); });
+        us.addEventListener('change', e => { if (e.target.classList.contains('og-src') || e.target.classList.contains('og-vbat')) { if (e.target.classList.contains('og-vbat')) e.target.dataset.v = e.target.value; synchro(); } });
+        us.addEventListener('click', e => {
+          const u = e.target.closest('.og-u'); if (!u) return;
+          if (e.target.closest('.og-haut') && u.previousElementSibling) us.insertBefore(u, u.previousElementSibling);
+          else if (e.target.closest('.og-bas') && u.nextElementSibling) us.insertBefore(u.nextElementSibling, u);
+          else if (e.target.closest('.og-ux')) { if (confirm('Supprimer la case « ' + (u.querySelector('.og-ti').value || 'sans titre') + ' » ?')) u.remove(); }
+          else if (e.target.closest('.og-l-plus')) u.querySelector('.og-ls').insertAdjacentHTML('beforeend', ligneL(null));
+          else if (e.target.closest('.og-lx')) e.target.closest('.og-l').remove();
+          synchro();
+        });
+        $('og-u-plus').addEventListener('click', () => { us.insertAdjacentHTML('beforeend', carte({ etiquette: '', titre: '', source: 'aucune', lignes: [] })); synchro(); us.lastElementChild.querySelector('.og-ti').focus(); });
+        synchro();
+      },
+      boutons: [{ t: 'Annuler' }, { t: 'Enregistrer l\'organigramme', cls: 'or', f: async () => {
+        const organigramme = { general: val('og-gen'), branche: val('og-br'),
+          grades: [...document.querySelectorAll('#og-grs .og-gr')].map(r => ({ nom: r.querySelector('.og-gn').value.trim(), ancien: r.querySelector('.og-gn').dataset.ancien || '', couleur: r.querySelector('.og-gc').value, chevrons: Number(r.querySelector('.og-gch').value), grade: r.querySelector('.og-gg').checked, vacant: r.querySelector('.og-gv').checked })).filter(g => g.nom),
+          bataillons: [...document.querySelectorAll('#og-bats .og-bn')].map(x => ({ nom: x.value.trim(), ancien: x.dataset.ancien || '' })).filter(x => x.nom),
+          unites: [...document.querySelectorAll('#og-us .og-u')].map(u => { const src = u.querySelector('.og-src').value; return { etiquette: u.querySelector('.og-et').value, titre: u.querySelector('.og-ti').value, source: src,
+            valeur: src === 'bataillon' ? u.querySelector('.og-vbat').value : src === 'fonction' ? u.querySelector('.og-vfon').value : '',
+            lignes: [...u.querySelectorAll('.og-l')].map(l => ({ libelle: l.querySelector('.og-ll').value, noms: l.querySelector('.og-ln').value })) }; }) };
+        maj(await api('enregistrerOrganigramme', { organigramme })); toast('Organigramme enregistré.');
+      } }] });
   }
   function ouvrirMembre(id) {
     const m = membre(id); if (!m) return;
@@ -936,7 +1020,9 @@
   }
 
   // ---------- Maisons : liste des habitations, louées ou libres ----------
-  const TYPES_PROPRIO = { citoyen: ['👤', 'Citoyen'], entreprise: ['🏪', 'Entreprise'], clan: ['⚔️', 'Clan'] };
+  /** Types de propriétaire : citoyen et entreprise (fixes), puis les types libres réglés sur la page (clan, guilde, temple…). */
+  const typesLibres = () => S.d.typesProprio || [{ id: 'clan', nom: 'Clan', icone: '⚔️' }];
+  const typesProprio = () => { const o = { citoyen: ['👤', 'Citoyen'], entreprise: ['🏪', 'Entreprise'] }; typesLibres().forEach(t => { o[t.id] = [t.icone, t.nom]; }); return o; };
   const entLieu = id => id ? (S.d.entreprisesLieux || []).find(e => e.id === id) : null;
   /** Ce qu'on affiche d'une habitation : si une entreprise y est installée, son nom et son loyer font foi. */
   const infoLieu = h => {
@@ -945,7 +1031,7 @@
     return { nom: h.nom, louee, type, proprio: e ? e.nom : h.occupant || '', loyer: e ? num(e.loyer) : num(h.loyer), ent: e,
       portes: num(h.portes), tonneaux: num(h.tonneaux) };
   };
-  const clansConnus = () => [...new Set((S.d.maisons || []).filter(h => h.proprio_type === 'clan' && h.occupant).map(h => h.occupant))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const nomsConnus = type => [...new Set((S.d.maisons || []).filter(h => h.proprio_type === type && h.occupant).map(h => h.occupant))].sort((a, b) => a.localeCompare(b, 'fr'));
   RENDUS.maisons = () => {
     const ed = niv('maisons') >= 2, toutes = (S.d.maisons || []).map(h => ({ h, L: infoLieu(h) }));
     const louees = toutes.filter(x => x.L.louee), q = normal(S.f.mq || '');
@@ -955,7 +1041,7 @@
       .sort((a, b) => a.L.nom.localeCompare(b.L.nom, 'fr', { numeric: true }));
     const attendu = louees.reduce((t, x) => t + x.L.loyer, 0);
     const lignes = liste.map(({ h, L }) => {
-      const t = TYPES_PROPRIO[L.type];
+      const t = typesProprio()[L.type];
       return '<tr' + (L.louee ? '' : ' class="hab-libre"') + '><td><b>' + esc(L.nom) + '</b></td>' +
         '<td class="td-bascule"><button class="bascule' + (L.louee ? ' on' : '') + '" role="switch" aria-checked="' + L.louee + '"' + (ed ? '' : ' disabled') + ' data-act="mLouer" data-id="' + esc(h.id) + '" title="' + (L.louee ? 'Louée — cliquer pour la libérer' : 'Libre — cliquer pour la louer') + '"><span></span></button> <small>' + (L.louee ? 'Oui' : 'Non') + '</small></td>' +
         '<td>' + (L.louee ? (t ? '<span class="type-pr" title="' + t[1] + '">' + t[0] + '</span> ' : '') + esc(L.proprio || '—') + (t ? ' <small>· ' + t[1] + '</small>' : '') : '<small>—</small>') + '</td>' +
@@ -964,7 +1050,7 @@
         (ed ? '<td class="act"><button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '">Modifier</button></td>' : '') + '</tr>';
     });
     $('page').innerHTML = entete('Maisons', 'Les habitations de la châtellerie. Le loyer des habitations louées est prélevé automatiquement chaque lundi.',
-        '<input id="mq" class="recherche" type="search" placeholder="Chercher une habitation, un propriétaire…" value="' + esc(S.f.mq || '') + '">' + (ed ? '<button class="btn or" data-act="maison">+ Ajouter une habitation</button>' : '')) +
+        '<input id="mq" class="recherche" type="search" placeholder="Chercher une habitation, un propriétaire…" value="' + esc(S.f.mq || '') + '">' + (ed ? '<button class="btn" data-act="typesProprio" title="Clan, guilde, temple…">⚙ Types de propriétaire</button><button class="btn or" data-act="maison">+ Ajouter une habitation</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + louees.length + ' / ' + toutes.length + '</b><small>habitations louées</small></div>' +
         '<div class="chiffre"><b>' + esc(fmtS(attendu)) + '</b><small>loyers prélevés chaque semaine</small></div>' +
         '<div class="chiffre"><b>' + toutes.reduce((t, x) => t + x.L.portes, 0) + '</b><small>portes</small></div>' +
@@ -980,14 +1066,15 @@
     const h = id ? S.d.maisons.find(x => x.id === id) : null, L = h ? infoLieu(h) : null;
     const louee = louer || (L ? L.louee : false), type = (L && L.type) || 'citoyen';
     const ents = (S.d.entreprisesLieux || []).slice().sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
+    const TP = typesProprio(), libre = t => t !== 'citoyen' && t !== 'entreprise';
     fenetre({ titre: h ? h.nom : 'Nouvelle habitation', html:
       entree('ho-nom', 'Nom de l\'habitation', h && h.nom, 'maxlength="80" placeholder="Ex. : Maison de Bolli"') +
       caseC('ho-louee', 'Louée', louee) +
       '<div id="ho-loc">' +
-        choix('ho-type', 'Le propriétaire est', Object.keys(TYPES_PROPRIO).map(k => [k, TYPES_PROPRIO[k][0] + ' ' + TYPES_PROPRIO[k][1]]), type) +
+        choix('ho-type', 'Le propriétaire est', Object.keys(TP).map(k => [k, TP[k][0] + ' ' + TP[k][1]]).concat(TP[type] ? [] : [[type, '🏷️ ' + type]]), type) +
         '<div id="ho-p-citoyen">' + champ('', 'Nom du citoyen', '<input id="ho-cit" list="ho-cits" maxlength="60" value="' + esc(type === 'citoyen' && L ? L.proprio : '') + '" placeholder="Choisir dans la liste ou taper un nom"><datalist id="ho-cits">' + (S.d.citoyens || []).filter(c => c.actif === '1').map(c => '<option value="' + esc(c.nom) + '">').join('') + '</datalist>') + '</div>' +
         '<div id="ho-p-entreprise">' + choix('ho-ent', 'Entreprise', [['', '— Choisir une entreprise —']].concat(ents.map(e => [e.id, e.nom + (e.type ? ' (' + e.type + ')' : '')])), L && L.ent ? L.ent.id : '') + '</div>' +
-        '<div id="ho-p-clan">' + champ('', 'Nom du clan', '<input id="ho-clan" list="ho-clans" maxlength="60" value="' + esc(type === 'clan' && L ? L.proprio : '') + '"><datalist id="ho-clans">' + clansConnus().map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
+        '<div id="ho-p-libre">' + champ('', 'Nom', '<input id="ho-lib" list="ho-libs" maxlength="60" value="' + esc(libre(type) && L ? L.proprio : '') + '"><datalist id="ho-libs"></datalist>') + '</div>' +
       '</div>' +
       '<div class="rang">' + entree('ho-loyer', 'Loyer par semaine (septimes)', L ? L.loyer : 0, 'type="number" min="0" step="1"') +
         entree('ho-portes', 'Portes', L ? L.portes : 0, 'type="number" min="0" step="1"') + entree('ho-ton', 'Tonneaux', L ? L.tonneaux : 0, 'type="number" min="0" step="1"') + '</div>' +
@@ -996,7 +1083,7 @@
         .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
           const t = val('ho-type'), lou = val('ho-louee');
           maj(await api('enregistrerMaison', { id: h ? h.id : '', nom: val('ho-nom'), louee: lou, proprio_type: t,
-            proprietaire: t === 'citoyen' ? val('ho-cit') : t === 'clan' ? val('ho-clan') : '', etab: t === 'entreprise' ? val('ho-ent') : '',
+            proprietaire: t === 'citoyen' ? val('ho-cit') : libre(t) ? val('ho-lib') : '', etab: t === 'entreprise' ? val('ho-ent') : '',
             loyer: val('ho-loyer'), portes: val('ho-portes'), tonneaux: val('ho-ton') }));
           toast(lou ? 'Habitation louée enregistrée.' : 'Habitation enregistrée.');
         } }]),
@@ -1004,7 +1091,8 @@
         const maj2 = () => {
           const lou = val('ho-louee'), t = val('ho-type');
           $('ho-loc').hidden = !lou;
-          Object.keys(TYPES_PROPRIO).forEach(k => { $('ho-p-' + k).hidden = k !== t; });
+          $('ho-p-citoyen').hidden = t !== 'citoyen'; $('ho-p-entreprise').hidden = t !== 'entreprise'; $('ho-p-libre').hidden = !libre(t);
+          if (libre(t)) { $('ho-lib').previousElementSibling.textContent = 'Nom (' + ((TP[t] || [])[1] || t).toLowerCase() + ')'; $('ho-libs').innerHTML = nomsConnus(t).map(c => '<option value="' + esc(c) + '">').join(''); }
           const e = lou && t === 'entreprise' ? entLieu(val('ho-ent')) : null;
           $('ho-info').textContent = !lou ? 'Habitation libre : aucun loyer n\'est prélevé.'
             : e ? 'Le loyer sera celui de l\'entreprise « ' + e.nom + ' » (sa carte dans l\'onglet Entreprises est mise à jour), prélevé chaque lundi.'
@@ -1013,8 +1101,23 @@
         $('ho-ent').addEventListener('change', () => { const e = entLieu(val('ho-ent')); if (e && num(e.loyer)) $('ho-loyer').value = num(e.loyer); maj2(); });
         ['ho-louee', 'ho-type'].forEach(k => $(k).addEventListener('change', maj2));
         maj2();
-        if (louer) { const c = $(type === 'entreprise' ? 'ho-ent' : type === 'clan' ? 'ho-clan' : 'ho-cit'); if (c) c.focus(); }
+        if (louer) { const c = $(type === 'entreprise' ? 'ho-ent' : libre(type) ? 'ho-lib' : 'ho-cit'); if (c) c.focus(); }
       } });
+  }
+  /** Types de propriétaire libres (clan, guilde, temple…) : nom libre, comme pour un clan. */
+  function ouvrirTypesProprio() {
+    const ligne = t => '<div class="tp-l" data-id="' + esc(t.id || '') + '"><input class="tp-i" maxlength="8" value="' + esc(t.icone || '🏷️') + '" aria-label="Icône"><input class="tp-n" maxlength="30" value="' + esc(t.nom || '') + '" placeholder="Ex. Guilde" aria-label="Nom du type"><button type="button" class="btn petit tp-x" aria-label="Retirer">✕</button></div>';
+    fenetre({ titre: '⚙ Types de propriétaire', html:
+      '<p class="aide">👤 Citoyen et 🏪 Entreprise sont toujours proposés. Ajoutez ici les autres (clan, guilde, temple…) : on y tape simplement le nom du propriétaire. Une icône est un emoji.</p>' +
+      '<div id="tp-ls">' + typesLibres().map(ligne).join('') + '</div><button type="button" class="btn petit" id="tp-plus">+ Type</button>',
+      ouvert: () => {
+        $('tp-ls').addEventListener('click', e => { if (e.target.closest('.tp-x')) e.target.closest('.tp-l').remove(); });
+        $('tp-plus').addEventListener('click', () => { $('tp-ls').insertAdjacentHTML('beforeend', ligne({})); $('tp-ls').lastElementChild.querySelector('.tp-n').focus(); });
+      },
+      boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
+        const types = [...document.querySelectorAll('#tp-ls .tp-l')].map(l => ({ id: l.dataset.id, icone: l.querySelector('.tp-i').value, nom: l.querySelector('.tp-n').value })).filter(t => t.nom.trim());
+        maj(await api('enregistrerTypesProprio', { types })); toast('Types de propriétaire enregistrés.');
+      } }] });
   }
   /** Interrupteur « Louée » : libérer directement, ou ouvrir la fiche pour renseigner le propriétaire. */
   async function basculerLocation(id) {
@@ -2511,6 +2614,8 @@
       else if (a === 'quitter') deconnecter('À bientôt.');
       else if (a === 'membre') ouvrirMembre(id);
       else if (a === 'ficheGarde') ouvrirFicheGarde(id);
+      else if (a === 'orgaModif') ouvrirOrganigramme();
+      else if (a === 'typesProprio') ouvrirTypesProprio();
       else if (a === 'fraisNouv') ouvrirFrais();
       else if (a === 'fraisOk') traiterFrais(id, true);
       else if (a === 'fraisNon') traiterFrais(id, false);

@@ -87,6 +87,8 @@ const ACTIONS = {
   majMembre: ['garde', 2, (c, a) => majMembre_(c, a)],
   enregistrerFicheGarde: ['garde', 2, (c, a) => enregistrerFicheGarde_(c, a)],
   supprimerFicheGarde: ['garde', 2, (c, a) => supprimerFicheGarde_(c, a)],
+  enregistrerTypesProprio: ['maisons', 2, (c, a) => enregistrerTypesProprio_(c, a)],
+  enregistrerOrganigramme: ['garde', 2, (c, a) => enregistrerOrganigramme_(c, a)],
   declarerFrais: ['frais', 1, (c, a) => declarerFrais_(c, a)],
   retirerFrais: ['frais', 1, (c, a) => retirerFrais_(c, a)],
   traiterFrais: ['frais', 1, (c, a) => traiterFrais_(c, a)],
@@ -457,6 +459,8 @@ function donnees_(c) {
   };
   if (voit('frais')) d.frais = lire_('Frais').filter(x => estAdmin_(c) || x.membre === c.id).map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 })).sort((a, b) => String(b.le).localeCompare(String(a.le)));
   if (voit('garde') || voit('salaires')) d.gardes = lire_('Gardes').map(sans_);
+  if (voit('garde')) d.organigramme = organigramme_();
+  if (voit('maisons')) d.typesProprio = typesProprio_();
   if (voit('salaires')) d.gardesDepuis = lundiFr_((lire_('Reglages').find(r => r.id === 'gardes_import') || {}).valeur);
   if (voit('missions')) d.missions = lire_('Missions').map(m => Object.assign(sans_(m), { membres: m.membres ? m.membres.split(',') : [] }));
   else d.missions = lire_('Missions').filter(m => (m.membres || '').split(',').indexOf(c.id) >= 0).map(m => Object.assign(sans_(m), { membres: m.membres.split(',') }));
@@ -1132,14 +1136,15 @@ function enregistrerMaison_(qui, a) {
   const louee = a.louee === true || a.louee === '1';
   let ent = null;
   if (louee) {
-    const type = ['citoyen', 'entreprise', 'clan'].indexOf(a.proprio_type) >= 0 ? a.proprio_type : 'citoyen';
+    const libres = typesProprio_(), tl = libres.find(t => t.id === a.proprio_type);
+    const type = a.proprio_type === 'entreprise' || tl ? a.proprio_type : 'citoyen';
     if (type === 'entreprise') {
       ent = etabs.find(e => e.id === String(a.etab || '') && e.categorie === 'entreprise');
       if (!ent) throw new Error('Choisissez l\'entreprise propriétaire.');
       Object.assign(o, { proprio_type: 'entreprise', proprio_id: ent.id, etab: ent.id, occupant: '', loyer: '0' });
     } else {
       const proprio = texte_(a.proprietaire, 60);
-      if (!proprio) throw new Error(type === 'clan' ? 'Indiquez le nom du clan.' : 'Indiquez le nom du propriétaire.');
+      if (!proprio) throw new Error(tl ? 'Indiquez le nom (' + tl.nom + ').' : 'Indiquez le nom du propriétaire.');
       const cit = type === 'citoyen' ? lire_('Citoyens').find(c => normal_(c.nom) === normal_(proprio)) : null;
       Object.assign(o, { proprio_type: type, proprio_id: cit ? cit.id : '', etab: '', occupant: cit ? cit.nom : proprio, loyer: String(loyer) });
     }
@@ -1801,7 +1806,91 @@ function validerRapport_(qui, a) {
 // =====================================================================
 //  Effectifs de la garde : une fiche par garde (comme les citoyens, sans compte obligatoire)
 // =====================================================================
-const BATAILLONS_ = ['Mur', 'Berserker', 'Éclaireur', 'Mage'];
+/** Types de propriétaire d'une maison, en plus de « citoyen » et « entreprise » (fixes) : un nom libre, comme pour un clan. */
+const TYPES_PROPRIO_DEFAUT_ = [{ id: 'clan', nom: 'Clan', icone: '⚔️' }];
+function typesProprio_() {
+  const r = lire_('Reglages').find(x => x.id === 'types_proprio');
+  if (!r) return TYPES_PROPRIO_DEFAUT_.slice();
+  try { return JSON.parse(r.valeur); } catch (e) { return TYPES_PROPRIO_DEFAUT_.slice(); }
+}
+function enregistrerTypesProprio_(qui, a) {
+  const vus = {}, types = (Array.isArray(a.types) ? a.types : []).slice(0, 15).map(t => {
+    const nom = texte_(t && t.nom, 30); if (!nom) return null;
+    let id = String(t.id || '').trim() || normal_(nom).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || uid_('p');
+    if (['citoyen', 'entreprise'].indexOf(id) >= 0 || ['citoyen', 'entreprise'].indexOf(normal_(nom)) >= 0) throw new Error('« ' + nom + ' » existe déjà (citoyen et entreprise sont toujours proposés).');
+    if (vus[id] || Object.keys(vus).some(k => normal_(vus[k]) === normal_(nom))) throw new Error('Le type « ' + nom + ' » est en double.');
+    vus[id] = nom;
+    return { id, nom, icone: String(t.icone || '').trim().slice(0, 8) || '🏷️' };
+  }).filter(Boolean);
+  const utilises = {}; lire_('Maisons').filter(h => h.actif === '1' && h.proprio_type && ['citoyen', 'entreprise'].indexOf(h.proprio_type) < 0).forEach(h => { utilises[h.proprio_type] = (utilises[h.proprio_type] || 0) + 1; });
+  typesProprio_().forEach(t => { if (utilises[t.id] && !vus[t.id]) throw new Error('Impossible de retirer « ' + t.nom + ' » : ' + utilises[t.id] + ' habitation(s) louée(s) ont ce type de propriétaire.'); });
+  const r = lire_('Reglages').find(x => x.id === 'types_proprio') || { id: 'types_proprio' };
+  r.valeur = JSON.stringify(types); ecrire_('Reglages', r);
+  journal_(qui.nom, 'Maisons : types de propriétaire', ['Citoyen', 'Entreprise'].concat(types.map(t => t.nom)).join(', '));
+  return donnees_(qui);
+}
+/** Organigramme de la garde : modifiable depuis la page Garde (onglet Organigramme). Le haut (Jarl, Chambellan, Maréchal) et les Thanes sont automatiques. */
+// grades : du plus haut au plus bas ; chevrons sur l'écusson ; grade = compté parmi les gradés ; vacant = affiché « à pourvoir » dans les sections
+const GRADES_ORGA_DEFAUT_ = [
+  { nom: 'Maréchal', couleur: '#b8862b', chevrons: 4, grade: true }, { nom: 'Général', couleur: '#8e44ad', chevrons: 3, grade: true },
+  { nom: 'Capitaine', couleur: '#c0392b', chevrons: 2, grade: true, vacant: true }, { nom: 'Lieutenant', couleur: '#e67e22', chevrons: 1, grade: true, vacant: true },
+  { nom: 'Sergent', couleur: '#2980b9', chevrons: 1, grade: true, vacant: true }, { nom: 'Chef de la garde', couleur: '#a0522d', chevrons: 1, grade: true },
+  { nom: 'Banneret', couleur: '#5d6d7e', chevrons: 1, grade: true }, { nom: 'Garde', couleur: '#27ae60', chevrons: 0 }, { nom: 'Auxiliaire', couleur: '#95a5a6', chevrons: 0 },
+  { nom: 'Garde de Thannerie', couleur: '#8d6e4a', chevrons: 0 }, { nom: 'Recrue', couleur: '#16a085', chevrons: 0 }, { nom: 'Candidat', couleur: '#7f8c8d', chevrons: 0 }
+];
+const ORGA_DEFAUT_ = { general: 'Général', branche: 'Garde de la Brèche', bataillons: ['Mur', 'Berserker', 'Éclaireur', 'Mage'], grades: GRADES_ORGA_DEFAUT_, unites: [
+  { etiquette: 'Section 1', titre: 'Le Mur', source: 'bataillon', valeur: 'Mur', lignes: [] },
+  { etiquette: 'Section 2', titre: 'Berserkers', source: 'bataillon', valeur: 'Berserker', lignes: [] },
+  { etiquette: 'Section 3', titre: 'Éclaireurs', source: 'bataillon', valeur: 'Éclaireur', lignes: [] },
+  { etiquette: 'Auxiliaire', titre: 'Maître Forestier', source: 'fonction', valeur: 'Forestier', lignes: [] },
+  { etiquette: 'Auxiliaire', titre: 'Garde Pêche', source: 'fonction', valeur: 'Pêche', lignes: [] },
+  { etiquette: 'Bannières alliées', titre: 'Banneret', source: 'aucune', valeur: '', lignes: [{ libelle: 'Banneret', noms: 'Julan Tong' }, { libelle: 'Clans', noms: 'Clan Ghoruk, Crocs du serment, Dragon Doré, Eau Noire' }] }
+] };
+function organigramme_() {
+  const r = lire_('Reglages').find(x => x.id === 'organigramme');
+  if (!r) return JSON.parse(JSON.stringify(ORGA_DEFAUT_));
+  let o; try { o = JSON.parse(r.valeur); } catch (e) { o = JSON.parse(JSON.stringify(ORGA_DEFAUT_)); }
+  if (!Array.isArray(o.grades) || !o.grades.length) o.grades = JSON.parse(JSON.stringify(GRADES_ORGA_DEFAUT_));
+  return o;
+}
+const bataillons_ = () => organigramme_().bataillons || [];
+/** Enregistre l'organigramme. bataillons = [{ nom, ancien }] : un bataillon renommé est renommé aussi sur les fiches des gardes. */
+function enregistrerOrganigramme_(qui, a) {
+  const o = a.organigramme || {};
+  const bats = [], renommes = {};
+  (Array.isArray(o.bataillons) ? o.bataillons : []).slice(0, 12).forEach(b => {
+    const nom = texte_(b && b.nom, 30); if (!nom) return;
+    if (bats.some(x => normal_(x) === normal_(nom))) throw new Error('Le bataillon « ' + nom + ' » est en double.');
+    bats.push(nom);
+    const ancien = texte_(b.ancien, 30); if (ancien && ancien !== nom) renommes[ancien] = nom;
+  });
+  if (!bats.length) throw new Error('Gardez au moins un bataillon.');
+  const grades = [], gRenommes = {};
+  (Array.isArray(o.grades) ? o.grades : []).slice(0, 30).forEach(g => {
+    const nom = texte_(g && g.nom, 40); if (!nom) return;
+    if (grades.some(x => normal_(x.nom) === normal_(nom))) throw new Error('Le grade « ' + nom + ' » est en double.');
+    grades.push({ nom, couleur: /^#[0-9a-f]{6}$/i.test(g.couleur) ? g.couleur : '#7f8c8d', chevrons: Math.max(0, Math.min(4, Math.round(Number(g.chevrons) || 0))), grade: !!g.grade, vacant: !!g.vacant });
+    const ancien = texte_(g.ancien, 40); if (ancien && ancien !== nom) gRenommes[ancien] = nom;
+  });
+  if (!grades.length) throw new Error('Gardez au moins un grade.');
+  const SOURCES = ['bataillon', 'fonction', 'aucune'];
+  const unites = (Array.isArray(o.unites) ? o.unites : []).slice(0, 24).map(u => {
+    const titre = texte_(u && u.titre, 60); if (!titre) throw new Error('Chaque case de l\'organigramme doit avoir un titre.');
+    const source = SOURCES.indexOf(u.source) >= 0 ? u.source : 'aucune';
+    let valeur = texte_(u.valeur, 40);
+    if (source === 'bataillon') { valeur = renommes[valeur] || valeur; if (bats.indexOf(valeur) < 0) throw new Error('« ' + titre + ' » : choisissez un bataillon de la liste.'); }
+    if (source === 'fonction' && !valeur) throw new Error('« ' + titre + ' » : indiquez la fonction à rechercher sur les fiches.');
+    const lignes = (Array.isArray(u.lignes) ? u.lignes : []).slice(0, 10).map(l => ({ libelle: texte_(l && l.libelle, 40), noms: texte_(l && l.noms, 300) })).filter(l => l.libelle || l.noms);
+    return { etiquette: texte_(u.etiquette, 40), titre, source, valeur: source === 'aucune' ? '' : valeur, lignes };
+  });
+  const org = { general: gRenommes[texte_(o.general, 40)] || texte_(o.general, 40) || 'Général', branche: texte_(o.branche, 60) || 'Garde de la Brèche', bataillons: bats, grades, unites };
+  const r = lire_('Reglages').find(x => x.id === 'organigramme') || { id: 'organigramme' };
+  r.valeur = JSON.stringify(org); ecrire_('Reglages', r);
+  let n = 0;
+  if (Object.keys(renommes).length || Object.keys(gRenommes).length) lire_('Gardes').forEach(g => { const b = renommes[g.bataillon], gr = gRenommes[g.grade]; if (b || gr) { if (b) g.bataillon = b; if (gr) g.grade = gr; ecrire_('Gardes', g); n++; } });
+  journal_(qui.nom, 'Garde : organigramme modifié', unites.length + ' case(s), bataillons : ' + bats.join(', ') + (n ? ' (' + n + ' fiche(s) renommée(s))' : ''));
+  return donnees_(qui);
+}
 const STATUTS_GARDE_ = ['actif', 'absent', 'parti'];
 function enregistrerFicheGarde_(qui, a) {
   const tous = lire_('Gardes');
@@ -1818,7 +1907,7 @@ function enregistrerFicheGarde_(qui, a) {
   if (compte && !lire_('Comptes').some(x => x.id === compte)) throw new Error('Compte introuvable.');
   if (compte && tous.some(x => x !== ex && x.compte === compte)) throw new Error('Ce compte est déjà associé à une autre fiche.');
   const o = ex || { id: uid_('g') };
-  Object.assign(o, { nom, grade, bataillon: BATAILLONS_.indexOf(a.bataillon) >= 0 ? a.bataillon : '', fonction: texte_(a.fonction, 80), thanerie,
+  Object.assign(o, { nom, grade, bataillon: bataillons_().indexOf(a.bataillon) >= 0 || (ex && a.bataillon === ex.bataillon) ? String(a.bataillon || '') : '', fonction: texte_(a.fonction, 80), thanerie,
     incorporation: dateValide_(a.incorporation) || '', serment: a.serment ? '1' : '', salaire: String(a.salaire == null || String(a.salaire).trim() === '' ? 0 : montant_(a.salaire, 'Salaire')),
     compte, statut: STATUTS_GARDE_.indexOf(a.statut) >= 0 ? a.statut : 'actif', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Gardes', o);

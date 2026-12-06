@@ -1089,3 +1089,25 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
   .fr-fleche { display: none; }
   .fr-recoit, .fr-act { grid-column: 1 / -1; }
 }
+
+/* ---------- Modifier l'organigramme ---------- */
+.og-bats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.og-bat { display: flex; gap: 4px; }
+.og-bat input { width: 150px; }
+.og-u { border: 1px solid var(--trait); border-left: 3px solid var(--or-fonce); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: rgba(0,0,0,.15); }
+.og-u-tete { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.og-u-tete .og-num { flex: 1; color: var(--or); font-family: 'Cinzel', Georgia, serif; }
+.og-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.og-g label { display: flex; flex-direction: column; gap: 3px; font-size: .84rem; color: var(--doux); }
+.og-l { display: grid; grid-template-columns: 150px 1fr 34px; gap: 6px; margin-top: 6px; }
+.og-u input, .og-u select, .og-bat input { background: #120e0a; border: 1px solid var(--trait); border-radius: 8px; padding: 6px 8px; color: var(--texte); font: inherit; font-size: .93rem; min-width: 0; }
+.og-l-plus { margin-top: 8px; }
+.og-grs { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.og-gr { display: grid; grid-template-columns: 42px minmax(140px, 1fr) 130px auto auto 34px 34px 34px; gap: 6px; align-items: center; }
+.og-gr input[type=color] { width: 40px; height: 32px; padding: 2px; background: #120e0a; border: 1px solid var(--trait); border-radius: 6px; }
+.og-gr .og-gn, .og-gr select { background: #120e0a; border: 1px solid var(--trait); border-radius: 8px; padding: 6px 8px; color: var(--texte); font: inherit; font-size: .93rem; min-width: 0; }
+.og-ck { display: flex; align-items: center; gap: 4px; font-size: .85rem; color: var(--doux); white-space: nowrap; }
+@media (max-width: 700px) { .og-gr { grid-template-columns: 42px 1fr 34px 34px 34px; } .og-gr select, .og-gr .og-ck { grid-column: span 1; } }
+.tp-l { display: grid; grid-template-columns: 60px 1fr 34px; gap: 6px; margin-bottom: 6px; }
+.tp-l input { background: #120e0a; border: 1px solid var(--trait); border-radius: 8px; padding: 6px 8px; color: var(--texte); font: inherit; min-width: 0; }
+.tp-l .tp-i { text-align: center; }
