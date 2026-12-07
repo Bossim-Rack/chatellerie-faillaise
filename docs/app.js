@@ -776,9 +776,11 @@
           const det = detailDe(st.d), ents = entsActives(e);
           const deps = (S.d.etablissements || []).filter(x => x.actif === '1' && x.thanerie === e.id);
           return '<div class="fe-ents"><small>Entreprises rattachées' + (ents.length + deps.length ? ' (' + (ents.length + deps.length) + ')' : '') + '</small>' +
-            deps.map(x => '<button class="fe-ent" data-act="aller" data-p="entreprises" title="Entreprise de la Châtellerie qui dépend de cette thanerie"><span>🏪 ' + esc(x.nom) + (proprioDe(x) ? ' <small>👑 ' + esc(proprioDe(x)) + '</small>' : '') + '</span><b></b></button>').join('') +
+            deps.map(x => '<div class="fe-ent-l"><button class="fe-ent" data-act="aller" data-p="entreprises" title="Entreprise de la Châtellerie qui dépend de cette thanerie"><span>🏪 ' + esc(x.nom) + (proprioDe(x) ? ' <small>👑 ' + esc(proprioDe(x)) + '</small>' : '') + '</span><b></b></button>' +
+              (ed ? '<button class="fe-ent-x" data-act="detacherEnt" data-id="' + esc(x.id) + '" title="Détacher de la thanerie" aria-label="Détacher ' + esc(x.nom) + ' de la thanerie">✕</button>' : '') + '</div>').join('') +
             (ents.length || deps.length ? ents.map(r => { const x = ligneDe(det, r), pr = r.proprietaire_id && citoyen(r.proprietaire_id);
-              return '<button class="fe-ent" data-act="entThan" data-id="' + id + '" data-e="' + esc(r.id) + '" title="Fiche de l\'entreprise"><span>' + esc(r.nom) + (pr ? ' <small>👑 ' + esc(pr.nom) + '</small>' : '') + '</span><b>' + (x ? esc(fmtS(x.montant)) : st.d ? '—' : '') + '</b></button>'; }).join('')
+              return '<div class="fe-ent-l"><button class="fe-ent" data-act="entThan" data-id="' + id + '" data-e="' + esc(r.id) + '" title="Fiche de l\'entreprise"><span>' + esc(r.nom) + (pr ? ' <small>👑 ' + esc(pr.nom) + '</small>' : '') + '</span><b>' + (x ? esc(fmtS(x.montant)) : st.d ? '—' : '') + '</b></button>' +
+                (ed ? '<button class="fe-ent-x" data-act="retirerEntThan" data-id="' + id + '" data-e="' + esc(r.id) + '" title="Retirer de la thanerie" aria-label="Retirer ' + esc(r.nom) + ' de la thanerie">✕</button>' : '') + '</div>'; }).join('')
               : '<div class="fe-ent vide">Aucune entreprise rattachée</div>') +
             (ed ? '<button class="btn lien fe-ajout" data-act="entThan" data-id="' + id + '" data-e="">+ Rattacher une entreprise</button>' : '') + '</div>';
         })() : '') +
@@ -918,7 +920,8 @@
       '<h3 style="margin-top:14px">Taxes prélevées par la thanerie</h3>' + (hist.length ? '<div class="grand-livre livre">' + tableau([['Semaine'], ['Prélevé', 'num'], ['Déclaré par']], hist.map(h => { const d = (S.d.declarations || []).find(x => x.etablissement === thId && x.semaine === h.s);
         return '<tr><td>' + esc(fmtSem(h.s).replace(/^s/, 'S')) + '</td><td class="num recette">' + esc(fmtS(h.x.montant)) + '</td><td><small>' + esc(d ? d.par + ', ' + d.le : '') + '</small></td></tr>'; }),
         '<tr><td>Total</td><td class="num">' + esc(fmtS(tot)) + '</td><td></td></tr>') + '</div>' : vide('Aucune taxe prélevée pour l\'instant.')),
-      boutons: (ed ? [{ t: '✎ Modifier', f: () => { ouvrirEntThan(thId, entId); return false; } }] : []).concat([{ t: 'Fermer', cls: 'or' }]) });
+      boutons: (ed ? [{ t: 'Retirer de la thanerie', cls: 'danger gauche', confirmer: 'Retirer « ' + r.nom + ' » de la thanerie ? Son historique de taxes est conservé.', f: async () => { maj(await api('enregistrerEntThanerie', { etablissement: thId, ent: Object.assign({}, r, { actif: false }) })); toast('« ' + r.nom + ' » retirée de la thanerie.'); } },
+        { t: '✎ Modifier', f: () => { ouvrirEntThan(thId, entId); return false; } }] : []).concat([{ t: 'Fermer', cls: 'or' }]) });
   }
   function ouvrirEntThan(thId, entId) {
     const e = etab(thId), r = entId ? entsDe(e).find(x => x.id === entId) : null, ed = niv('thaneries') >= 2;
@@ -2703,6 +2706,10 @@
       else if (a === 'corrTaxe') ouvrirCorrTaxe(id, b.dataset.s);
       else if (a === 'histEtab') ouvrirHistEtab(id);
       else if (a === 'entThan') { if (b.dataset.e) apercuEntThan(id, b.dataset.e); else ouvrirEntThan(id, ''); }
+      else if (a === 'retirerEntThan') { const r = entsDe(etab(id)).find(x => x.id === b.dataset.e);
+        if (r && confirm('Retirer « ' + r.nom + ' » de la thanerie « ' + etab(id).nom + ' » ?\nSon historique de taxes est conservé.')) { maj(await api('enregistrerEntThanerie', { etablissement: id, ent: Object.assign({}, r, { actif: false }) })); toast('« ' + r.nom + ' » retirée de la thanerie.'); } }
+      else if (a === 'detacherEnt') { const x = etab(id), th = x && etab(x.thanerie);
+        if (x && confirm('Détacher « ' + x.nom + ' » de la thanerie' + (th ? ' « ' + th.nom + ' »' : '') + ' ?\nElle redevient une entreprise de la Châtellerie : elle déclarera ses taxes à la Châtellerie.')) { maj(await api('detacherEntreprise', { id })); toast('« ' + x.nom + ' » détachée de la thanerie.'); } }
       else if (a === 'retardsEtab') ouvrirRetardsEtab(id);
       else if (a === 'maison') ouvrirMaison(id);
       else if (a === 'mLouer') basculerLocation(id);

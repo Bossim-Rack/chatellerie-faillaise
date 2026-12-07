@@ -107,6 +107,7 @@ const ACTIONS = {
   enregistrerEtablissement: [(a) => categorie_(a && a.categorie), 2, (c, a) => enregistrerEtablissement_(c, a)],
   ouvrirFermerEntreprise: ['entreprises', 2, (c, a) => ouvrirFermerEntreprise_(c, a)],
   enregistrerEntThanerie: [(a) => pageEtab_(a), 2, (c, a) => enregistrerEntThanerie_(c, a)],
+  detacherEntreprise: ['thaneries', 2, (c, a) => detacherEntreprise_(c, a)],
   declarer: [(a) => pageEtab_(a), 2, (c, a) => declarer_(c, a)],
   encaisserEtablissement: [(a) => pageEtab_(a), 2, (c, a) => encaisserEtablissement_(c, a)],
   corrigerTaxe: [(a) => pageEtab_(a), 2, (c, a) => corrigerTaxe_(c, a)],
@@ -1058,6 +1059,17 @@ function enregistrerEntThanerie_(qui, a) {
   e.entreprises = JSON.stringify(l); e.modifie_par = qui.nom; e.modifie_le = maintenant_();
   ecrire_('Etablissements', e);
   journal_(qui.nom, 'Entreprise rattachée', nom + ' → ' + e.nom + (o.actif ? '' : ' (retirée)'));
+  return donnees_(qui);
+}
+/** Une entreprise de la Châtellerie cesse de dépendre de sa thanerie : elle redevient imposée par la Châtellerie. */
+function detacherEntreprise_(qui, a) {
+  const tous = lire_('Etablissements'), e = tous.find(x => x.id === String(a.id) && x.categorie !== 'thanerie');
+  if (!e) throw new Error('Entreprise introuvable.');
+  if (!e.thanerie) throw new Error('Cette entreprise ne dépend d\'aucune thanerie.');
+  const th = tous.find(x => x.id === e.thanerie);
+  e.thanerie = ''; e.modifie_par = qui.nom; e.modifie_le = maintenant_();
+  ecrire_('Etablissements', e);
+  journal_(qui.nom, 'Entreprise détachée de sa thanerie', e.nom + (th ? ' ← ' + th.nom : ''));
   return donnees_(qui);
 }
 const somme_ = l => Math.round(l.reduce((t, x) => t + x.montant, 0) * 100) / 100;

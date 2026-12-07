@@ -1128,3 +1128,9 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 .fe-total > span { font-size: 1.35rem; font-weight: 700; color: #6b1d12; white-space: nowrap; }
 .fe-paye { margin: 10px 0 0; color: #2f6b2f; font-weight: 600; }
 .btn.or:disabled, #mg-boutons .btn:disabled { opacity: .45; filter: grayscale(.6); cursor: not-allowed; }
+/* Entreprises d'une thanerie : bouton ✕ pour retirer */
+.fe-ent-l { display: flex; align-items: center; gap: 4px; }
+.fe-ent-l > .fe-ent { flex: 1; min-width: 0; }
+.fe-ent-x { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--doux); font-size: .8rem; line-height: 1; cursor: pointer; opacity: .55; }
+.fe-ent-l:hover .fe-ent-x, .fe-ent-x:focus-visible { opacity: 1; }
+.fe-ent-x:hover { background: rgba(192, 57, 43, .25); color: #f0b3aa; }
