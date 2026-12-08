@@ -14,9 +14,9 @@
     ['-', 'Justice'], ['justice', '⚖️', 'Justice', 'justice'], ['lois', '📖', 'Lois', 'lois'], ['prison', '🔒', 'Prison', 'prison'], ['recherches', '🎯', 'Avis de recherche', 'recherches'],
     ['-', 'Finances'], ['entreprises', '🏪', 'Entreprises', 'entreprises'], ['thaneries', '🌾', 'Thaneries', 'thaneries'], ['maisons', '🏠', 'Maisons', 'maisons'],
     ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['salaires', '💰', 'Salaires', 'salaires'], ['frais', '📝', 'Notes de frais', 'frais'], ['stocks', '📦', 'Nos stocks', 'stocks'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'], ['monnaie', '⚒️', 'Frappe de monnaie', 'monnaie'], ['compagnie', '⛵', 'Compagnie Orientale', 'compagnie'],
-    ['-', 'Administration'], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
+    ['-', 'Administration'], ['intendance', '📅', 'Planning des intendants', 'intendance'], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
   ];
-  const NOMS_DROITS = { garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
+  const NOMS_DROITS = { intendance: 'Planning des intendants', garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
     entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', salaires: 'Salaires', frais: 'Notes de frais (déclarer ; les admins remboursent)', stocks: 'Nos stocks', tresor: 'Trésor', bilan: 'Bilan', monnaie: 'Frappe de monnaie', compagnie: 'Compagnie Orientale', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
   const STATUTS_MISSION = { prevue: ['Prévue', '#4f86b8'], en_cours: ['En cours', '#d9822b'], terminee: ['Terminée', '#3f9b5a'], annulee: ['Annulée', '#7f8c8d'] };
   const TYPES_MISSION = ['Patrouille', 'Garde de porte', 'Escorte', 'Enquête', 'Arrestation', 'Surveillance', 'Collecte', 'Entraînement'];
@@ -38,6 +38,7 @@
   /** Pages retirées de l'appli (données conservées dans la base : retirer un nom de cette liste les fait revenir). */
   const PAGES_RETIREES = ['justice', 'lois', 'prison', 'recherches', 'missions', 'planning', 'annonces', 'monnaie'];   // monnaie : la frappe est sur la page Compagnie Orientale
   const retiree = p => PAGES_RETIREES.indexOf(p) >= 0;
+  const nomAppli = () => (S.d && S.d.reglages && S.d.reglages.nom_appli) || 'Châtellerie de Faillaise';
   const niv = p => !p ? 2 : PAGES_RETIREES.indexOf(p) >= 0 ? 0 : (S.d && S.d.moi.droits[p]) || 0;
   const grade = id => (S.d.grades.find(g => g.id === id) || { nom: '?', couleur: '#7f8c8d', salaire: 0, garde: false, rang: 0 });
   const statut = id => (S.d.statuts.find(s => s.id === id) || { nom: '?', couleur: '#7f8c8d', paye: false });
@@ -122,7 +123,7 @@
       const doc = new jsPDF({ orientation: tetes.length > 6 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
       const L = doc.internal.pageSize.getWidth();
       doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(60, 40, 15);
-      doc.text(propre('Châtellerie de Faillaise'), 14, 16);
+      doc.text(propre(nomAppli()), 14, 16);
       doc.setFontSize(12); doc.setTextColor(30, 30, 30); doc.text(propre(titre || nom.replace(/\.(csv|pdf)$/, '').replace(/-/g, ' ')), 14, 23);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 110, 110);
       doc.text(propre('Édité le ' + new Date().toLocaleDateString('fr-FR') + ' par ' + ((S.d && S.d.moi && S.d.moi.nom) || '') + ' — ' + corps.length + ' ligne' + (corps.length > 1 ? 's' : '')), 14, 28.5);
@@ -254,6 +255,9 @@
       '<button data-page="' + p[0] + '" class="' + (S.page === p[0] ? 'on' : '') + '"><span>' + p[1] + '</span>' + esc(p[2]) + (p[3] && p[3] !== 'frais' && niv(p[3]) === 1 ? '<span class="lect" title="Lecture seule">lecture</span>' : '') + '</button>').join('');
     $('moi').innerHTML = '<span class="qui">' + esc(m.nom) + '</span>' + badgeGrade(m.grade) + '<button class="btn petit" data-act="mdp" title="Mon mot de passe" aria-label="Mon mot de passe">🔑<span class="txt"> Mon mot de passe</span></button><button class="btn petit" data-act="quitter" title="Déconnexion" aria-label="Déconnexion">⎋<span class="txt"> Déconnexion</span></button>';
     $('menu-mobile').hidden = false;
+    const titre = document.querySelector('.barre .titre h1');
+    if (titre) titre.innerHTML = esc(nomAppli()) + (niv('admin') >= 2 ? '<button class="btn-nom" data-act="nomAppli" title="Modifier le nom" aria-label="Modifier le nom">✎</button>' : '');
+    document.title = nomAppli();
     document.body.dataset.page = RENDUS[S.page] ? S.page : 'accueil';   // ambiance propre à la page (voir style.css)
     (RENDUS[S.page] || RENDUS.accueil)();
   }
@@ -341,6 +345,83 @@
       (manques.length && niv('stocks') >= 2 ? '<button class="btn or ec-acheter" data-act="echange" data-v="' + esc(manques.map(x => x.e.id + ':' + x.m).join(',')) + '">🛒 Racheter ces produits</button>' : '') +
       '</div>';
   }
+  // ---------- Rappels du planning des intendants (page d'accueil) ----------
+  const blocRappels = () => {
+    const r = S.d.rappels || [];
+    if (!r.length) return '';
+    const quand = x => x.date === S.d.aujourdhui ? 'Aujourd\'hui' : x.date === ajout(S.d.aujourdhui, 1) ? 'Demain' : x.date < S.d.aujourdhui ? 'Hier' : JOURS[(dateUTC(x.date).getUTCDay() + 6) % 7] + ' ' + fmtCourt(x.date);
+    return '<section class="carte rappels"><div class="tete"><h3>🔔 Rappels</h3>' + (niv('intendance') ? '<button class="btn lien" data-act="aller" data-p="intendance">Ouvrir le planning</button>' : '') + '</div>' +
+      r.map(x => '<div class="rap' + (x.date <= S.d.aujourdhui ? ' proche' : '') + '"><div class="rap-q"><b>' + esc(quand(x)) + '</b>' + (x.heure ? '<span>' + esc(x.heure) + '</span>' : '') + '</div>' +
+        '<div class="rap-t"><b>' + esc(x.titre) + '</b>' + (x.description ? '<p>' + esc(x.description) + '</p>' : '') + '<small>Ajouté par ' + esc(x.par) + '</small></div>' +
+        '<button class="btn petit" data-act="rappelVu" data-id="' + esc(x.id) + '" title="Ne plus afficher ce rappel">✓ Vu</button></div>').join('') + '</section>';
+  };
+
+  // ---------- Planning des intendants ----------
+  const evsDu = date => (S.d.agenda || []).filter(e => e.date === date).sort((a, b) => (a.heure || '99').localeCompare(b.heure || '99') || a.titre.localeCompare(b.titre));
+  const nomCompte = id => { const m = S.d.membres.find(x => x.id === id); return m ? m.nom : '?'; };
+  const pastilleEv = e => '<button class="ev" data-act="evOuvrir" data-id="' + esc(e.id) + '" title="' + esc(e.titre + (e.description ? ' — ' + e.description : '')) + '">' +
+    (e.heure ? '<span class="ev-h">' + esc(e.heure) + '</span>' : '') + '<span class="ev-t">' + esc(e.titre) + '</span>' +
+    (e.notifier.length ? '<span class="ev-n" title="Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '">🔔' + e.notifier.length + '</span>' : '') + '</button>';
+  RENDUS.intendance = () => {
+    const auj = S.d.aujourdhui, mois = S.f.ivue === 'mois', ref = S.f.idate || auj, ed = niv('intendance') >= 2;
+    const MOIS_N = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+    let titre, corps;
+    if (!mois) {
+      const l = lundi(ref);
+      titre = 'Semaine du ' + fmtCourt(l) + ' au ' + fmtCourt(ajout(l, 6));
+      corps = '<div class="ag-sem">' + JOURS.map((j, i) => {
+        const d = ajout(l, i), evs = evsDu(d);
+        return '<div class="ag-col' + (d === auj ? ' auj' : '') + (d < auj ? ' passe' : '') + '"><div class="ag-jour"><b>' + j + '</b><span>' + esc(fmtCourt(d)) + '</span></div>' +
+          '<div class="ag-evs">' + (evs.length ? evs.map(pastilleEv).join('') : '<p class="ag-rien">—</p>') + '</div>' +
+          (ed ? '<button class="btn petit ag-plus" data-act="evNouveau" data-date="' + d + '">+ Ajouter</button>' : '') + '</div>';
+      }).join('') + '</div>';
+    } else {
+      const p = dateUTC(ref.slice(0, 8) + '01'), m = p.getUTCMonth(), debut = lundi(iso(p));
+      titre = MOIS_N[m].charAt(0).toUpperCase() + MOIS_N[m].slice(1) + ' ' + p.getUTCFullYear();
+      const cases = []; let d = debut;
+      do { for (let i = 0; i < 7; i++) { cases.push(d); d = ajout(d, 1); } } while (dateUTC(d).getUTCMonth() === m);
+      corps = '<div class="ag-mois">' + JOURS.map(j => '<div class="ag-mt">' + j.slice(0, 3) + '</div>').join('') + cases.map(c => {
+        const evs = evsDu(c), hors = dateUTC(c).getUTCMonth() !== m;
+        return '<div class="ag-case' + (hors ? ' hors' : '') + (c === auj ? ' auj' : '') + '"' + (ed ? ' data-act="evNouveau" data-date="' + c + '" title="Ajouter un événement le ' + esc(fmtJ(c)) + '"' : '') + '><span class="ag-num">' + dateUTC(c).getUTCDate() + '</span>' +
+          evs.slice(0, 3).map(pastilleEv).join('') + (evs.length > 3 ? '<small class="ag-plusn">+' + (evs.length - 3) + ' autre(s)</small>' : '') + '</div>';
+      }).join('') + '</div>';
+    }
+    $('page').innerHTML = entete('Planning des intendants', 'Les comptes notifiés voient un rappel sur leur page d\'accueil à partir de 7 jours avant l\'événement.') +
+      '<div class="ag-barre"><div class="onglets ag-vues"><button class="' + (mois ? '' : 'on') + '" data-act="ivue" data-v="sem">Hebdomadaire</button><button class="' + (mois ? 'on' : '') + '" data-act="ivue" data-v="mois">Mensuel</button></div>' +
+      '<div class="ag-nav"><button class="btn petit" data-act="inav" data-d="-1" aria-label="Précédent">◀</button><b>' + esc(titre) + '</b><button class="btn petit" data-act="inav" data-d="1" aria-label="Suivant">▶</button><button class="btn petit" data-act="inav" data-d="0">Aujourd\'hui</button></div></div>' +
+      corps;
+  };
+  function ouvrirEvenement(id, date) {
+    const e = id ? (S.d.agenda || []).find(x => x.id === id) : null, ed = niv('intendance') >= 2;
+    if (!e && !ed) return;
+    const notif = e ? e.notifier : [];
+    const comptes = S.d.membres.filter(m => m.actif).sort((a, b) => a.nom.localeCompare(b.nom));
+    fenetre({
+      titre: e ? (ed ? 'Modifier l\'événement' : e.titre) : 'Nouvel événement',
+      html: ed ? '<div class="rang">' + entree('ev-t', 'Titre', e ? e.titre : '', 'maxlength="80"') + '</div>' +
+        '<div class="rang">' + entree('ev-d', 'Date', e ? e.date : date || S.d.aujourdhui, 'type="date"') + entree('ev-h', 'Heure', e ? e.heure : '', 'type="time"') + '</div>' +
+        zone('ev-desc', 'Description', e ? e.description : '', 'rows="3" maxlength="1000"') +
+        champ('', 'Qui notifier (rappel sur sa page d\'accueil)', '<div class="coches" id="ev-n">' + comptes.map(m => '<label class="' + (notif.indexOf(m.id) >= 0 ? 'on' : '') + '"><input type="checkbox" value="' + esc(m.id) + '"' + (notif.indexOf(m.id) >= 0 ? ' checked' : '') + '> ' + esc(m.nom) + '</label>').join('') + '</div>') +
+        (e ? '<p class="aide">Ajouté par ' + esc(e.par) + '.</p>' : '')
+        : '<p><b>' + esc(fmtJ(e.date)) + (e.heure ? ' à ' + esc(e.heure) : '') + '</b></p>' + (e.description ? '<p>' + esc(e.description) + '</p>' : '') + (e.notifier.length ? '<p class="aide">Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '</p>' : ''),
+      ouvert: () => { if ($('ev-n')) $('ev-n').addEventListener('change', ev => { ev.target.closest('label').classList.toggle('on', ev.target.checked); }); if ($('ev-t') && !e) $('ev-t').focus(); },
+      boutons: ed ? [].concat(e ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer « ' + e.titre + ' » ?', f: async () => { maj(await api('supprimerEvenement', { id: e.id })); toast('Événement supprimé.'); } }] : [],
+        [{ t: e ? 'Enregistrer' : 'Ajouter', cls: 'or', f: async () => {
+          const notifier = Array.from(document.querySelectorAll('#ev-n input:checked')).map(x => x.value);
+          maj(await api('enregistrerEvenement', { id: e ? e.id : '', titre: val('ev-t'), date: val('ev-d'), heure: val('ev-h'), description: val('ev-desc'), notifier }));
+          toast(e ? 'Événement modifié.' : 'Événement ajouté.');
+        } }]) : []
+    });
+  }
+  function ouvrirNomAppli() {
+    fenetre({
+      titre: 'Nom de l\'appli',
+      html: entree('na-nom', 'Nom affiché en haut de la page', nomAppli(), 'maxlength="60"'),
+      ouvert: () => { $('na-nom').focus(); $('na-nom').select(); },
+      boutons: [{ t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('enregistrerNomAppli', { nom: val('na-nom') })); toast('Nom modifié.'); } }]
+    });
+  }
+
   RENDUS.accueil = () => {
     const m = S.d.moi, g = grade(m.grade), sc = semCour(), auj = S.d.aujourdhui;
     const mesMissions = (S.d.missions || []).filter(x => x.membres.indexOf(m.id) >= 0 && (x.statut === 'prevue' || x.statut === 'en_cours'));
@@ -378,6 +459,7 @@
     const ann = annoncesVisibles();
     $('page').innerHTML = entete('Bienvenue, ' + m.nom, 'Nous sommes le ' + esc(fmtJ(auj)) + ', ' + esc(fmtSem(sc))) +
       (ann.length && !retiree('annonces') ? '<section class="carte tableau-aff"><div class="tete"><h3>📢 Tableau d\'affichage</h3>' + (niv('annonces') ? '<button class="btn lien" data-act="aller" data-p="annonces">Toutes les annonces</button>' : '') + '</div>' + ann.slice(0, 4).map(carteAnnonce).join('') + '</section>' : '') +
+      blocRappels() +
       (chiffres.length ? '<div class="chiffres">' + chiffres.map(c => '<div class="chiffre' + (c[2] ? ' alerte' : '') + '"><b>' + esc(c[1]) + '</b><small>' + esc(c[0]) + '</small></div>').join('') + '</div>' : '') +
       '<div class="grille">' +
       (!retiree('planning') && (g.garde || mesGardes.length) ? '<div class="carte"><h3>Mes gardes cette semaine</h3>' + (mesGardes.length ? mesGardes.map(p => '<p><b>' + esc(JOURS[p.jour]) + '</b> ' + esc(fmtCourt(ajout(p.semaine, p.jour))) + ' · ' + esc(CRENEAUX[p.creneau]) + ' · ' + esc(p.poste) + '</p>').join('') : vide('Aucune garde prévue pour toi cette semaine.')) + '</div>' : '') +
@@ -397,23 +479,120 @@
     const presents = gs.filter(g => g.statut !== 'parti');
     const cat = g => g.statut === 'absent' ? 'absent' : g.thanerie || normal(g.grade) === normal('Garde de Thannerie') ? 'thanerie' : ['recrue', 'candidat'].indexOf(normal(g.grade)) >= 0 ? 'recrues' : (infoGradeG(g.grade) || {}).grade ? 'grades' : 'gardes';
     const nb = k => presents.filter(g => cat(g) === k).length;
-    const liste = gs.filter(g => (partis || g.statut !== 'parti') && (!fc || cat(g) === fc) && (!fb || g.bataillon === fb) &&
-      (!q || normal([g.nom, g.grade, g.bataillon, g.fonction, nomThanerie(g.thanerie), g.note].join(' ')).indexOf(q) >= 0));
-    const groupes = {};
-    liste.forEach(g => { const k = g.thanerie || (normal(g.grade) === normal('Garde de Thannerie') ? '?' : ''); (groupes[k] = groupes[k] || []).push(g); });
-    const ordre = Object.keys(groupes).sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0) || nomThanerie(a).localeCompare(nomThanerie(b), 'fr'));
     const solde = presents.filter(g => g.statut === 'actif').reduce((t, g) => t + num(g.salaire), 0);
     const puce = (v, t, n) => '<button class="puce' + (fc === v ? ' on' : '') + '" data-act="onglet" data-k="gcat" data-v="' + v + '">' + t + ' <b>' + n + '</b></button>';
-    $('page').innerHTML = entete('Garde de Faillaise', 'Les effectifs de la garde : une fiche par garde, avec ou sans compte sur l\'appli.', onglets +
+    // ----- pyramide -----
+    const A = arbreGarde(partis ? gs : presents);
+    const filtre = !!(q || fc || fb);
+    const trouve = g => (!fc || cat(g) === fc) && (!fb || g.bataillon === fb) && (!q || normal([g.nom, g.grade, g.bataillon, g.fonction, nomThanerie(g.thanerie), g.note].join(' ')).indexOf(q) >= 0);
+    const garde = new Set();   // nœuds affichés quand un filtre est actif : ceux qui correspondent et toute leur chaîne de commandement
+    if (filtre) A.liste.filter(trouve).forEach(g => { for (let x = g; x && !garde.has(x.id); x = A.parent.get(x.id)) garde.add(x.id); });
+    const etage = S.f.getage || '', rMax = etage ? rangG(etage) : 999;
+    const plie = S.f.gplie || (S.f.gplie = {});
+    const visible = g => (!filtre || garde.has(g.id)) && (rangG(g.grade) <= rMax || (filtre && trouve(g) && q));
+    const total = g => (A.enfants.get(g.id) || []).reduce((t, e) => t + 1 + total(e), 0);
+    const annexe = g => !!(infoGradeG(g.grade) || {}).annexe;
+    const noeud = g => {
+      const enf = (A.enfants.get(g.id) || []).filter(visible), caches = total(g) - (filtre ? 0 : enf.reduce((t, e) => t + 1 + total(e), 0));
+      const ouvert = filtre || !plie[g.id];
+      const chaine = enf.filter(e => !annexe(e)), ann = enf.filter(annexe);
+      const feuille = e => !(A.enfants.get(e.id) || []).some(visible);
+      const feuilles = chaine.length > 4 && chaine.every(feuille);
+      const pile = l => '<div class="py-pile" style="--cols:' + (l.length > 12 ? 4 : l.length > 6 ? 3 : l.length > 2 ? 2 : 1) + '">' + l.map(e => vignette(e, filtre && trouve(e))).join('') + '</div>';
+      const annF = ann.filter(feuille), annN = ann.filter(e => !feuille(e));
+      const nT = total(g);
+      return '<li' + (annexe(g) ? ' class="py-an"' : '') + '><div class="py-n">' + vignette(g, filtre && trouve(g)) +
+        (nT && !filtre ? '<button class="py-pli" data-act="gpli" data-id="' + esc(g.id) + '" aria-expanded="' + ouvert + '" title="' + (ouvert ? 'Replier' : 'Déplier') + ' (' + nT + ' sous ses ordres)">' + (ouvert ? '−' : '+') + ' ' + nT + '</button>' : '') +
+        (ouvert && !nT ? '' : ouvert && caches > 0 && !filtre ? '<small class="py-cache">+' + caches + ' plus bas</small>' : '') + '</div>' +
+        (ouvert && ann.length ? '<div class="py-annexe"><span>Branche annexe</span>' + annN.map(e => '<ul class="py-ul-an">' + noeud(e) + '</ul>').join('') + (annF.length ? pile(annF) : '') + '</div>' : '') +
+        (ouvert && chaine.length ? (feuilles ? '<ul class="py-feuilles"><li>' + pile(chaine) + '</li></ul>' : '<ul>' + chaine.map(noeud).join('') + '</ul>') : '') + '</li>';
+    };
+    const racines = A.racines.filter(visible);
+    const niveaux = [...new Set(gradesG().map(x => x.nom))];
+    $('page').innerHTML = entete('Garde de Faillaise', 'La chaîne de commandement : chacun sous son supérieur direct. Cliquez sur un nom pour voir sa fiche' + (ed ? ' ; glissez une carte sur un autre chef pour l\'y rattacher.' : '.'), onglets +
       '<input class="recherche" data-f="garde" placeholder="Chercher un garde…" value="' + esc(S.f.garde || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="tog" data-k="gpartis"' + (partis ? ' checked' : '') + '> Partis</label>' +
       (ed ? '<button class="btn or" data-act="ficheGarde">+ Inscrire un garde</button>' : '')) +
-      '<div class="chiffres">' + [[presents.length, 'membres de la garde'], [nb('gardes'), 'gardes confirmés'], [nb('grades'), 'gradés'], [presents.filter(g => normal(g.grade) === 'recrue' && g.statut !== 'absent').length, 'recrue(s)'], [presents.filter(g => normal(g.grade) === 'candidat' && g.statut !== 'absent').length, 'candidat(s)'], [nb('thanerie'), 'gardes de thanerie'], [nb('absent'), 'absent(s)'], [fmtS(solde), 'de soldes par semaine']]
+      '<div class="chiffres">' + [[presents.length, 'membres de la garde'], [nb('gardes'), 'gardes confirmés'], [nb('grades'), 'gradés'], [presents.filter(g => normal(g.grade) === 'recrue' && g.statut !== 'absent').length, 'recrue(s)'], [presents.filter(g => normal(g.grade) === 'candidat' && g.statut !== 'absent').length, 'candidat(s)'], [nb('thanerie'), 'gardes de thanerie'], [nb('absent'), 'absent(s)'], [fmtS(solde), 'de solde par semaine']]
         .map(c => '<div class="chiffre"><b>' + esc(c[0]) + '</b><small>' + c[1] + '</small></div>').join('') + '</div>' +
       '<div class="barre-cit"><div class="puces">' + puce('', 'Tous', presents.length) + puce('grades', 'Gradés', nb('grades')) + puce('gardes', 'Gardes', nb('gardes')) + puce('recrues', 'Recrues et candidats', nb('recrues')) + puce('thanerie', 'Thaneries', nb('thanerie')) + puce('absent', 'Absents', nb('absent')) + '</div>' +
         '<div class="filtres-civ"><select class="mini" data-f="gbat" aria-label="Bataillon"><option value="">Tous les bataillons</option>' + bataillons().map(b => '<option value="' + esc(b) + '"' + (fb === b ? ' selected' : '') + '>' + esc(b) + ' (' + presents.filter(g => g.bataillon === b).length + ')</option>').join('') + '</select></div></div>' +
-      (!liste.length ? vide(gs.length ? 'Personne dans ce filtre.' : 'Aucun garde inscrit.') : ordre.map(k => (ordre.length > 1 || k ? '<h3 class="g-groupe">' + (k ? '🌾 ' + esc(k === '?' ? 'Thanerie non précisée' : nomThanerie(k)) : '🛡️ Garde de la Brèche') + ' <small>' + groupes[k].length + '</small></h3>' : '') +
-        '<div class="regiment">' + groupes[k].sort(triGardes).map(g => carteGarde(g, ed)).join('') + '</div>').join(''));
+      '<div class="py-outils"><label>Afficher jusqu\'au grade <select class="mini" data-f="getage"><option value="">Tous les étages</option>' + niveaux.map(n => '<option value="' + esc(n) + '"' + (etage === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>' +
+        '<button class="btn petit" data-act="gpliTout" data-v="1">Tout replier</button><button class="btn petit" data-act="gpliTout" data-v="0">Tout déplier</button>' +
+        (filtre ? '<span class="py-info">Filtre actif : les supérieurs des gardes trouvés restent affichés en grisé.</span>' : '') + '</div>' +
+      (!racines.length ? vide(gs.length ? 'Personne dans ce filtre.' : 'Aucun garde inscrit.') :
+        '<div class="pyramide' + (filtre ? ' filtre' : '') + '"><ul class="py-racine">' + racines.map(noeud).join('') + '</ul></div>');
   };
+  /** Chaîne de commandement : le supérieur choisi sur la fiche, sinon le plus proche grade au-dessus (même thanerie, puis même bataillon). */
+  function arbreGarde(liste) {
+    const par = new Map(liste.map(g => [g.id, g])), parent = new Map(), enfants = new Map();
+    const ann = g => !!(infoGradeG(g.grade) || {}).annexe;
+    const auto = g => {
+      const r = rangG(g.grade);
+      // un grade annexe se range sous un gradé (ou sous un supérieur de sa thanerie), un grade normal jamais sous un annexe
+      const gr = x => !!(infoGradeG(x.grade) || {}).grade;
+      const cands = liste.filter(x => x !== g && rangG(x.grade) < r && x.statut !== 'parti' && (ann(g) ? gr(x) || (g.thanerie && x.thanerie === g.thanerie) : !ann(x)));
+      if (!cands.length) return null;
+      const score = x => (g.thanerie ? (x.thanerie === g.thanerie ? 0 : 4) : (x.thanerie ? 4 : 0)) + (g.bataillon && x.bataillon === g.bataillon ? 0 : g.bataillon && x.bataillon ? 2 : 1);
+      return cands.sort((a, b) => score(a) - score(b) || rangG(b.grade) - rangG(a.grade) || (a.statut === 'actif' ? 0 : 1) - (b.statut === 'actif' ? 0 : 1) || a.nom.localeCompare(b.nom, 'fr'))[0];
+    };
+    liste.forEach(g => { const p = g.superieur && par.get(g.superieur); parent.set(g.id, p && p !== g ? p : auto(g)); });
+    // une boucle (fiches incohérentes) est coupée : le garde le plus haut gradé devient une tête
+    liste.forEach(g => { const vus = new Set(); for (let x = g; x; x = parent.get(x.id)) { if (vus.has(x.id)) { parent.set(x.id, null); break; } vus.add(x.id); } });
+    liste.forEach(g => { const p = parent.get(g.id); if (p) { if (!enfants.has(p.id)) enfants.set(p.id, []); enfants.get(p.id).push(g); } });
+    enfants.forEach(l => l.sort(triGardes));
+    return { liste, parent, enfants, racines: liste.filter(g => !parent.get(g.id)).sort(triGardes) };
+  }
+  /** Petite carte d'un garde dans la pyramide. */
+  function vignette(g, trouve) {
+    const c = couleurGarde(g), ch = Math.min(4, Math.max(0, Number((infoGradeG(g.grade) || {}).chevrons) || 0));
+    return '<button class="py-v' + (g.statut !== 'actif' ? ' repos' : '') + (trouve ? ' trouve' : '') + '" data-act="detailGarde" data-id="' + esc(g.id) + '"' + (niv('garde') >= 2 ? ' draggable="true"' : '') + ' style="--gc:' + esc(c) + '" title="' + esc(g.nom + ' — ' + g.grade + (g.bataillon ? ', ' + g.bataillon : '')) + '">' +
+      '<svg class="py-ecu" viewBox="0 0 40 46" aria-hidden="true"><path d="M20 2 3 8v13c0 12 8 20 17 23 9-3 17-11 17-23V8z" fill="' + esc(c) + '" stroke="rgba(0,0,0,.45)" stroke-width="1.5"/>' +
+      [0, 1, 2, 3].slice(0, ch).map(i => '<path d="M9 ' + (16 + i * 6) + ' 20 ' + (10 + i * 6) + ' 31 ' + (16 + i * 6) + '" fill="none" stroke="rgba(255,245,220,.85)" stroke-width="2.6" stroke-linejoin="round"/>').join('') + '</svg>' +
+      '<span class="py-t"><b>' + esc(g.nom) + '</b><small>' + esc(g.grade) + (g.bataillon ? ' · ' + esc(g.bataillon) : '') + (g.thanerie ? ' · 🌾' : '') + '</small></span>' +
+      (g.statut === 'absent' ? '<em class="py-abs" title="Absent">abs.</em>' : g.statut === 'parti' ? '<em class="py-abs" title="Parti">parti</em>' : '') + '</button>';
+  }
+  /** Transfert des hommes d'un chef (tous ou une partie) vers un autre chef. */
+  function ouvrirTransfert(id) {
+    const g = gardes().find(x => x.id === id); if (!g) return;
+    const A = arbreGarde(gardes()), hommes = A.enfants.get(g.id) || [], exclus = sousOrdres(g);
+    const chefs = gardes().filter(x => x !== g && x.statut !== 'parti' && !exclus.has(x.id)).sort(triGardes);
+    fenetre({ titre: '⇄ Transférer les hommes de ' + g.nom,
+      html: champ('', 'Hommes à transférer', '<div class="coches" id="tr-h">' + hommes.map(h => '<label class="on"><input type="checkbox" value="' + esc(h.id) + '" checked> ' + esc(h.nom) + ' <small style="color:var(--doux)">' + esc(h.grade) + '</small></label>').join('') + '</div>') +
+        choix('tr-chef', 'Nouveau chef', [['', '— Choisir —']].concat(chefs.map(x => [x.id, x.nom + ' — ' + x.grade + (x.bataillon ? ', ' + x.bataillon : '')]), [['auto', 'Rattachement automatique']]), '') +
+        '<p class="aide">Les hommes transférés gardent leurs propres subordonnés.</p>',
+      ouvert: () => $('tr-h').addEventListener('change', ev => { ev.target.closest('label').classList.toggle('on', ev.target.checked); }),
+      boutons: [{ t: 'Annuler' }, { t: 'Transférer', cls: 'or', f: async () => {
+        const ids = Array.from(document.querySelectorAll('#tr-h input:checked')).map(x => x.value), chef = val('tr-chef');
+        if (!ids.length) throw new Error('Cochez au moins un homme.');
+        if (!chef) throw new Error('Choisissez le nouveau chef.');
+        maj(await api('muterGardes', { ids, superieur: chef === 'auto' ? '' : chef }));
+        toast(ids.length + ' homme(s) transféré(s).');
+      } }] });
+  }
+  /** Fiche détaillée d'un garde (lecture), avec ses supérieurs et ses hommes. */
+  function ouvrirDetailGarde(id) {
+    const g = gardes().find(x => x.id === id); if (!g) return;
+    const ed = niv('garde') >= 2, A = arbreGarde(gardes()), cpt = g.compte ? membre(g.compte) : null, c = couleurGarde(g);
+    const chaine = []; for (let x = A.parent.get(g.id); x; x = A.parent.get(x.id)) chaine.unshift(x);
+    const hommes = A.enfants.get(g.id) || [];
+    const lien = x => '<button class="btn lien" data-act="detailGarde" data-id="' + esc(x.id) + '">' + esc(x.nom) + '</button> <small style="color:var(--doux)">' + esc(x.grade) + '</small>';
+    const ligne = (t, v) => v ? '<div class="dg-l"><span>' + t + '</span><div>' + v + '</div></div>' : '';
+    fenetre({ titre: g.nom, html:
+      '<div class="dg-tete">' + badge(g.grade, c) + (g.bataillon ? ' <span class="g-bat">' + esc(g.bataillon) + '</span>' : '') + (g.serment === '1' ? ' <span class="g-serment" title="A prêté serment">⚔ Serment prêté</span>' : '') + (g.statut !== 'actif' ? ' <span class="g-abs">' + (g.statut === 'absent' ? 'Absent' : 'Parti') + '</span>' : '') + '</div>' +
+      '<div class="dg">' +
+      ligne('Supérieur direct', chaine.length ? lien(chaine[chaine.length - 1]) + (g.superieur ? '' : ' <small class="dg-auto">(automatique)</small>') : '<i>Au sommet</i>') +
+      ligne('Chaîne de commandement', chaine.length > 1 ? chaine.map(x => esc(x.nom)).join(' › ') + ' › <b>' + esc(g.nom) + '</b>' : '') +
+      ligne('Sous ses ordres', hommes.length ? '<div class="dg-hommes">' + hommes.map(lien).join('<br>') + '</div>' : '') +
+      ligne('Fonction', esc(g.fonction || '')) +
+      ligne('Thanerie', g.thanerie ? '🌾 ' + esc(nomThanerie(g.thanerie)) : '') +
+      ligne('Incorporation', g.incorporation ? esc(fmtJ(g.incorporation)) : '') +
+      ligne('Solde', '<b>' + esc(fmtS(g.salaire)) + '</b> / semaine') +
+      ligne('Compte', cpt ? '🔗 ' + esc(cpt.nom) : '') +
+      ligne('Note', g.note ? '<span style="white-space:pre-line">' + esc(g.note) + '</span>' : '') +
+      (g.modifie_par ? '<p class="aide">Fiche modifiée par ' + esc(g.modifie_par) + (g.modifie_le ? ' le ' + esc(String(g.modifie_le).slice(0, 10).split('-').reverse().join('/')) : '') + '.</p>' : '') + '</div>',
+      ouvert: () => { $('mg-corps').onclick = ev => { const b = ev.target.closest('[data-act="detailGarde"]'); if (b) ouvrirDetailGarde(b.dataset.id); }; },
+      boutons: (ed && cpt ? [{ t: '⚙ Compte', cls: 'gauche', f: async () => { setTimeout(() => ouvrirMembre(cpt.id), 0); } }] : []).concat(ed && hommes.length ? [{ t: '⇄ Transférer ses hommes', cls: 'gauche', f: async () => { setTimeout(() => ouvrirTransfert(g.id), 0); } }] : [],[{ t: 'Fermer' }], ed ? [{ t: '✎ Modifier la fiche', cls: 'or', f: async () => { setTimeout(() => ouvrirFicheGarde(g.id), 0); } }] : []) });
+  }
   const orga = () => S.d.organigramme || { general: 'Général', branche: 'Garde de la Brèche', bataillons: [], unites: [] };
   /** Bataillons proposés : ceux de l'organigramme, plus ceux encore portés par des fiches. */
   const bataillons = () => [...new Set(orga().bataillons.concat(gardes().map(g => g.bataillon).filter(Boolean)))];
@@ -436,6 +615,8 @@
       (g.note ? '<p class="meta g-note">' + esc(g.note) + '</p>' : '') +
       (ed ? '<div class="g-act"><button class="btn petit" data-act="ficheGarde" data-id="' + esc(g.id) + '">✎ Fiche</button>' + (cpt ? '<button class="btn petit" data-act="membre" data-id="' + esc(cpt.id) + '" title="Grade, statut et prime du compte">⚙ Compte</button>' : '') + '</div>' : '') + '</div></article>';
   }
+  /** Ids de tous les gardes sous les ordres de g (directement ou non), pour éviter les boucles. */
+  const sousOrdres = g => { const r = new Set(); if (!g) return r; const A = arbreGarde(gardes()), pile = [g]; while (pile.length) (A.enfants.get(pile.pop().id) || []).forEach(e => { if (!r.has(e.id)) { r.add(e.id); pile.push(e); } }); return r; };
   function ouvrirFicheGarde(id) {
     const g = id ? gardes().find(x => x.id === id) : null;
     const thans = (S.d.etablissements || []).filter(e => e.categorie === 'thanerie' && e.actif === '1');
@@ -447,9 +628,10 @@
       '<div class="rang">' + entree('gf-fonc', 'Autre fonction / provenance', g && g.fonction, 'maxlength="80" placeholder="Ex. : Clan Ghoruk, Maître Forestier…"') + entree('gf-inc', 'Date d\'incorporation', g ? g.incorporation : S.d.aujourdhui, 'type="date"') + '</div>' +
       '<div class="rang">' + entree('gf-sal', 'Solde par semaine', g ? g.salaire : 200, 'type="number" min="0" step="1"') + choix('gf-statut', 'Situation', [['actif', 'En service'], ['absent', 'Absent'], ['parti', 'Parti (garde l\'historique)']], g ? g.statut : 'actif') + '</div>' +
       choix('gf-compte', 'Compte sur l\'appli (facultatif)', [['', 'Pas de compte']].concat(S.d.membres.filter(m => m.actif && (pris.indexOf(m.id) < 0)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).map(m => [m.id, m.nom + ' — ' + grade(m.grade).nom])), g ? g.compte : '') +
+      choix('gf-sup', 'Supérieur direct', [['', 'Automatique (le grade au-dessus dans son bataillon)']].concat(gardes().filter(x => x !== g && x.statut !== 'parti' && !sousOrdres(g).has(x.id)).sort(triGardes).map(x => [x.id, x.nom + ' — ' + x.grade + (x.bataillon ? ', ' + x.bataillon : '')])), g ? g.superieur || '' : '') +
       caseC('gf-serment', 'A prêté serment', g ? g.serment === '1' : false) + zone('gf-note', 'Note', g && g.note, 'maxlength="1000"'),
       boutons: (g ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer la fiche de « ' + g.nom + ' » ? (Pour garder une trace, choisissez plutôt « Parti ».)', f: async () => { maj(await api('supprimerFicheGarde', { id: g.id })); toast('Fiche supprimée.'); } }] : []).concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        maj(await api('enregistrerFicheGarde', { id: g ? g.id : '', nom: val('gf-nom'), grade: val('gf-grade'), bataillon: val('gf-bat'), thanerie: val('gf-than'), fonction: val('gf-fonc'), incorporation: val('gf-inc'), salaire: val('gf-sal'), statut: val('gf-statut'), compte: val('gf-compte'), serment: val('gf-serment'), note: val('gf-note') }));
+        maj(await api('enregistrerFicheGarde', { id: g ? g.id : '', nom: val('gf-nom'), grade: val('gf-grade'), bataillon: val('gf-bat'), thanerie: val('gf-than'), fonction: val('gf-fonc'), incorporation: val('gf-inc'), salaire: val('gf-sal'), statut: val('gf-statut'), compte: val('gf-compte'), serment: val('gf-serment'), note: val('gf-note'), superieur: val('gf-sup') }));
         toast(g ? 'Fiche enregistrée.' : 'Garde inscrit.'); } }]) });
   }
   /** Organigramme de la garde, d'après le réglage (modifiable), rempli avec les effectifs. */
@@ -508,7 +690,7 @@
     const SRC = [['bataillon', 'Les gardes d\'un bataillon (par grade)'], ['fonction', 'Les gardes ayant une fonction'], ['aucune', 'Seulement les lignes ci-dessous']];
     const grLigne = g => '<div class="og-gr"><input type="color" class="og-gc" value="' + esc(g.couleur || '#7f8c8d') + '" aria-label="Couleur"><input class="og-gn" maxlength="40" value="' + esc(g.nom || '') + '" data-ancien="' + esc(g.nom || '') + '" placeholder="Nom du grade" aria-label="Nom du grade">' +
       '<select class="og-gch" aria-label="Chevrons" title="Chevrons sur l\'écusson">' + [0, 1, 2, 3, 4].map(n => '<option value="' + n + '"' + (Number(g.chevrons) === n ? ' selected' : '') + '>' + (n ? '﹀'.repeat(n) : 'sans chevron') + '</option>').join('') + '</select>' +
-      '<label class="og-ck"><input type="checkbox" class="og-gg"' + (g.grade ? ' checked' : '') + '> Gradé</label><label class="og-ck"><input type="checkbox" class="og-gv"' + (g.vacant ? ' checked' : '') + '> À pourvoir</label>' +
+      '<label class="og-ck"><input type="checkbox" class="og-gg"' + (g.grade ? ' checked' : '') + '> Gradé</label><label class="og-ck" title="Dans la pyramide, ce grade forme une branche à part sous son supérieur"><input type="checkbox" class="og-ga"' + (g.annexe ? ' checked' : '') + '> Annexe</label><label class="og-ck"><input type="checkbox" class="og-gv"' + (g.vacant ? ' checked' : '') + '> À pourvoir</label>' +
       '<button type="button" class="btn petit og-gh" aria-label="Monter">▲</button><button type="button" class="btn petit og-gb" aria-label="Descendre">▼</button><button type="button" class="btn petit og-gx" aria-label="Retirer le grade">✕</button></div>';
     const batLigne = b => '<div class="og-bat"><input class="og-bn" maxlength="30" value="' + esc(b) + '" data-ancien="' + esc(b) + '" aria-label="Nom du bataillon"><button type="button" class="btn petit og-bx" title="Retirer" aria-label="Retirer le bataillon">✕</button></div>';
     const ligneL = l => '<div class="og-l"><input class="og-ll" maxlength="40" placeholder="Libellé (ex. Clans)" value="' + esc(l ? l.libelle : '') + '"><input class="og-ln" maxlength="300" placeholder="Noms, séparés par des virgules" value="' + esc(l ? l.noms : '') + '"><button type="button" class="btn petit og-lx" aria-label="Retirer la ligne">✕</button></div>';
@@ -520,7 +702,7 @@
     fenetre({ titre: '🏛 Modifier l\'organigramme', large: true, html:
       '<p class="aide">Le haut (Jarl, Chambellan, Maréchal) et les Thanes se remplissent tout seuls. Ici, vous réglez la branche de la garde : ses bataillons et ses cases.</p>' +
       '<div class="rang">' + entree('og-gen', 'Grade du chef de la branche', O.general, 'maxlength="40"') + entree('og-br', 'Nom de la branche', O.branche, 'maxlength="60"') + '</div>' +
-      '<h3>Grades de la garde</h3><p class="aide">Du plus haut au plus bas (▲▼ pour changer l\'ordre). Ils sont proposés sur les fiches ; renommer un grade renomme aussi les fiches. « À pourvoir » : la ligne reste visible dans les sections même vide.</p>' +
+      '<h3>Grades de la garde</h3><p class="aide">Du plus haut au plus bas (▲▼ pour changer l\'ordre). Ils sont proposés sur les fiches ; renommer un grade renomme aussi les fiches. « À pourvoir » : la ligne reste visible dans les sections même vide. « Annexe » : dans la pyramide, ce grade forme une branche à part sous son supérieur.</p>' +
       '<div id="og-grs" class="og-grs">' + (O.grades || []).map(grLigne).join('') + '</div><button type="button" class="btn petit" id="og-gr-plus">+ Grade</button>' +
       '<h3 style="margin-top:16px">Bataillons</h3><p class="aide">Proposés sur les fiches des gardes. Renommer un bataillon renomme aussi les fiches.</p><div id="og-bats" class="og-bats">' + O.bataillons.map(batLigne).join('') + '</div><button type="button" class="btn petit" id="og-bat-plus">+ Bataillon</button>' +
       '<h3 style="margin-top:16px">Cases de la branche</h3><div id="og-us">' + O.unites.map(carte).join('') + '</div><button type="button" class="btn" id="og-u-plus">+ Ajouter une case</button>',
@@ -563,7 +745,7 @@
       },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer l\'organigramme', cls: 'or', f: async () => {
         const organigramme = { general: val('og-gen'), branche: val('og-br'),
-          grades: [...document.querySelectorAll('#og-grs .og-gr')].map(r => ({ nom: r.querySelector('.og-gn').value.trim(), ancien: r.querySelector('.og-gn').dataset.ancien || '', couleur: r.querySelector('.og-gc').value, chevrons: Number(r.querySelector('.og-gch').value), grade: r.querySelector('.og-gg').checked, vacant: r.querySelector('.og-gv').checked })).filter(g => g.nom),
+          grades: [...document.querySelectorAll('#og-grs .og-gr')].map(r => ({ nom: r.querySelector('.og-gn').value.trim(), ancien: r.querySelector('.og-gn').dataset.ancien || '', couleur: r.querySelector('.og-gc').value, chevrons: Number(r.querySelector('.og-gch').value), grade: r.querySelector('.og-gg').checked, vacant: r.querySelector('.og-gv').checked, annexe: r.querySelector('.og-ga').checked })).filter(g => g.nom),
           bataillons: [...document.querySelectorAll('#og-bats .og-bn')].map(x => ({ nom: x.value.trim(), ancien: x.dataset.ancien || '' })).filter(x => x.nom),
           unites: [...document.querySelectorAll('#og-us .og-u')].map(u => { const src = u.querySelector('.og-src').value; return { etiquette: u.querySelector('.og-et').value, titre: u.querySelector('.og-ti').value, source: src,
             valeur: src === 'bataillon' ? u.querySelector('.og-vbat').value : src === 'fonction' ? u.querySelector('.og-vfon').value : '',
@@ -698,8 +880,8 @@
       const p = payeG(g, sem), absent = g.statut !== 'actif', ret = p ? 0 : retG(g), pr = primeDe(g, sem), mt = num(g.salaire) + (pr ? pr.montant : 0) - ret, cpt = g.compte ? membre(g.compte) : null;
       const rt = absent ? [] : retardSal(g, true, sem, num(g.salaire)), mr = rt.reduce((t, x) => t + x.m, 0);
       if (p) verse += num(p.montant); else if (!absent && mt > 0) du += mt;
-      du += mr; S.duSal[g.id] = { nom: g.nom, total: (!p && !absent ? Math.max(0, mt) : 0) + mr, nb: rt.length + (!p && !absent && mt > 0 ? 1 : 0), retard: rt.length };
-      const etat = p ? '<span class="etat ok">✓ Versé (' + esc(fmtS(p.montant)) + ')</span><br><small>par ' + esc(p.par) + ', ' + esc(p.le) + '</small>' : absent ? '<span class="etat neutre">Non payé (absent)</span>' : mt > 0 ? '<span class="etat du">À verser</span>' : '<span class="etat neutre">Solde nul</span>';
+      du += mr; S.duSal[g.id] = { nom: g.nom, total: (!p && !absent ? Math.max(0, mt) : 0) + mr, nb: rt.length + (!p && !absent && mt > 0 ? 1 : 0), retard: rt.length, garde: true, grade: g.grade, semaine: !p && !absent ? Math.max(0, mt) : 0, retards: mr, ret };
+      const etat = p ? '<span class="etat ok">✓ ' + (/^Remis à /.test(p.note || '') ? esc(p.note) : 'Versé') + ' (' + esc(fmtS(p.montant)) + ')</span><br><small>par ' + esc(p.par) + ', ' + esc(p.le) + '</small>' : absent ? '<span class="etat neutre">Non payé (absent)</span>' : mt > 0 ? '<span class="etat du">À verser</span>' : '<span class="etat neutre">Solde nul</span>';
       lignesG.push('<tr><td>' + esc(g.nom) + (cpt ? ' <small class="g-compte" title="Compte associé">🔗</small>' : '') + '</td><td>' + badge(g.grade, couleurGarde(g)) + '</td><td><small>' + esc(g.bataillon || '—') + '</small></td><td>' + (absent ? '<span class="g-abs">Absent</span>' : '<small>En service</small>') + '</td>' +
         '<td class="num">' + esc(fmtS(g.salaire)) + (pr ? '<br><small class="prime-sem" title="' + esc(pr.motif || 'Prime de la semaine') + '">🎁 + ' + esc(fmtS(pr.montant)) + ' cette semaine</small>' : '') + '</td>' +
         '<td class="num"><b>' + esc(fmtS(mt)) + '</b>' + (ret ? '<br><small class="etat retard">− ' + esc(fmtS(ret)) + ' de retenue</small>' : '') + ligneRetard(rt) + '</td><td>' + etat + '</td><td class="act">' + (ed && !p ? '<button class="btn petit btn-prime' + (pr ? ' on' : '') + '" data-act="prime" data-id="' + esc(g.id) + '" title="Prime pour cette semaine uniquement">🎁 Prime</button>' : '') + (ed && ((!p && !absent && mt > 0) || rt.length) ? '<button class="btn petit' + (rt.length ? ' or' : '') + '" data-act="payer" data-id="' + esc(g.id) + '">' + (rt.length ? 'Verser tout' : 'Verser') + '</button>' : '') + (p && niv('tresor') >= 2 ? '<button class="btn petit" data-act="annulerP" data-id="' + esc(p.id) + '" title="Annuler ce versement">↺</button>' : '') + '</td></tr>');
@@ -707,8 +889,57 @@
     if (lignesG.length && lignes.length) lignes.unshift('<tr class="sal-groupe"><td colspan="8">👑 Cour et administration (comptes)</td></tr>');
     const toutes = lignesG.concat(lignes);
     $('page').innerHTML = entete('Salaires', 'Les gardes sont payés selon le solde de leur fiche (page Garde) ; les autres comptes selon l\'échelon de leur grade (voir la grille salariale). Prime possible pour une semaine. Chaque versement est inscrit au trésor.', selSemaine('salaires') + (ed && du > 0 ? '<button class="btn or" data-act="payerTous">' + (Object.values(S.duSal).some(x => x.retard) ? 'Verser tous les soldes et retards (' : 'Verser tous les soldes (') + esc(fmtS(du)) + ')</button>' : '')) + onglets +
+      (fs.length ? blocRemise(sem, ed) : '') +
       (toutes.length ? tableau([['Nom'], ['Grade'], ['Échelon / bataillon'], ['Statut'], ['Base', 'num'], ['Solde', 'num'], ['État'], ['', 'act']], toutes, '<tr><td colspan="5">Versé : ' + esc(fmtS(verse)) + '</td><td class="num">Reste : ' + esc(fmtS(du)) + '</td><td colspan="2"></td></tr>') : vide('Aucun membre de la garde.'));
   };
+  // ---------- Solde de la garde confiée à un responsable (une seule sortie du trésor) ----------
+  const responsables = () => fichesPayees().filter(g => g.statut === 'actif' && (infoGradeG(g.grade) || {}).grade).sort(triGardes);
+  const aRemettre = () => Object.entries(S.duSal || {}).filter(([, x]) => x.garde && x.total > 0).map(([id, x]) => Object.assign({ id }, x)).sort((a, b) => rangG(a.grade) - rangG(b.grade) || a.nom.localeCompare(b.nom, 'fr'));
+  /** Remises déjà faites pour une semaine : regroupées par sortie du trésor. */
+  const remisesDe = sem => {
+    const r = {};
+    (S.d.paiements || []).filter(p => p.type === 'salaire' && /^Remis à /.test(p.note || '') && p.mouvement).forEach(p => { (r[p.mouvement] = r[p.mouvement] || []).push(p); });
+    return Object.entries(r).filter(([, l]) => l.some(p => p.semaine === sem)).map(([mv, l]) => ({ mv, l, a: l[0].note.slice(8), total: l.reduce((t, p) => t + num(p.montant), 0), par: l[0].par, le: l[0].le }));
+  };
+  function blocRemise(sem, ed) {
+    const l = aRemettre(), tot = l.reduce((t, x) => t + x.total, 0), faites = remisesDe(sem), rs = responsables();
+    if (!S.f.resp || !rs.some(g => g.id === S.f.resp)) S.f.resp = (rs[0] || {}).id || '';
+    return '<section class="carte remise"><div class="rm-tete"><h3>🛡️ Solde de la garde</h3>' +
+      (l.length ? '<div class="rm-tot"><b>' + esc(fmtS(tot)) + '</b><small>à remettre pour ' + l.length + ' garde(s)' + (l.some(x => x.retard) ? ', retards compris' : '') + '</small></div>' : '<span class="etat ok">✓ Toute la solde de la semaine est réglée</span>') + '</div>' +
+      (l.length && ed ? '<div class="rm-act"><label>Responsable qui distribue <select class="mini" data-f="resp">' + (rs.length ? rs.map(g => '<option value="' + esc(g.id) + '"' + (S.f.resp === g.id ? ' selected' : '') + '>' + esc(g.nom + ' — ' + g.grade) + '</option>').join('') : '<option value="">Aucun gradé en service</option>') + '</select></label>' +
+        '<button class="btn" data-act="remiseDetail">📜 Voir le détail</button><button class="btn or" data-act="remiseFaire"' + (rs.length ? '' : ' disabled') + '>Remettre ' + esc(fmtS(tot)) + '</button></div>' : '') +
+      (faites.length ? '<div class="rm-faites">' + faites.map(f => '<div class="rm-f"><span class="etat ok">✓ Remis à ' + esc(f.a) + '</span> <b>' + esc(fmtS(f.total)) + '</b> <small>· ' + f.l.length + ' versement(s) · par ' + esc(f.par) + ', ' + esc(f.le) + '</small> <button class="btn petit" data-act="remiseVoir" data-id="' + esc(f.mv) + '">📜 Liste</button></div>').join('') + '</div>' : '') +
+      '</section>';
+  }
+  /** Bordereau : la liste des soldes transmise au responsable (à copier dans le jeu ou sur Discord). */
+  function bordereau(titre, lignes, total, boutons) {
+    const texte = titre + '\n' + lignes.map(x => '- ' + x.nom + (x.grade ? ' (' + x.grade + ')' : '') + ' : ' + fmtS(x.total) + (x.detail ? ' — ' + x.detail : '')).join('\n') + '\nTotal : ' + fmtS(total);
+    fenetre({ titre: '📜 ' + titre, html:
+      '<table class="t rm-tab"><thead><tr><th>Garde</th><th>Grade</th><th class="num">Solde</th></tr></thead><tbody>' +
+      lignes.map(x => '<tr><td>' + esc(x.nom) + (x.detail ? '<br><small style="color:var(--doux)">' + esc(x.detail) + '</small>' : '') + '</td><td><small>' + esc(x.grade || '') + '</small></td><td class="num">' + esc(fmtS(x.total)) + '</td></tr>').join('') +
+      '</tbody><tfoot><tr><td colspan="2">Total remis</td><td class="num"><b>' + esc(fmtS(total)) + '</b></td></tr></tfoot></table>' +
+      '<textarea id="rm-txt" class="rm-txt" readonly rows="4" aria-label="Liste à transmettre">' + esc(texte) + '</textarea>',
+      boutons: [{ t: '📋 Copier la liste', cls: 'gauche', f: async () => { try { await navigator.clipboard.writeText(texte); } catch (e) { $('rm-txt').select(); document.execCommand('copy'); } toast('Liste copiée.'); return false; } }].concat(boutons || [{ t: 'Fermer' }]) });
+  }
+  const detailRemise = x => [x.retard ? x.retard + ' sem. de retard (' + fmtS(x.retards) + ')' : '', x.ret ? 'retenue de ' + fmtS(x.ret) + ' déduite' : ''].filter(Boolean).join(', ');
+  function ouvrirRemise(faire) {
+    const sem = S.sem.salaires || semCour(), l = aRemettre(), tot = l.reduce((t, x) => t + x.total, 0), r = fichesPayees().find(g => g.id === S.f.resp);
+    if (!l.length) return;
+    bordereau('Solde de la garde — ' + fmtSem(sem) + (r ? ' — remise à ' + r.nom : ''), l.map(x => ({ nom: x.nom, grade: x.grade, total: x.total, detail: detailRemise(x) })), tot,
+      faire || niv('salaires') >= 2 ? [{ t: 'Fermer' }, { t: r ? 'Remettre ' + fmtS(tot) + ' à ' + r.nom : 'Choisissez un responsable', cls: 'or', desactive: !r, f: async () => {
+        if (!r) throw new Error('Choisissez le responsable.');
+        const d = await api('payerSalaires', { semaine: sem, responsable: r.id }); maj(d);
+        toast(fmtS(tot) + ' remis à ' + r.nom + '.');
+        setTimeout(() => voirRemise(d.remise), 0);
+      } }] : null);
+  }
+  function voirRemise(mv) {
+    const l = (S.d.paiements || []).filter(p => p.mouvement === mv && p.type === 'salaire'); if (!l.length) return;
+    const parG = {}; l.forEach(p => { const g = fichesPayees().find(x => x.id === p.cible) || membre(p.cible) || { nom: '?' }; const k = p.cible; (parG[k] = parG[k] || { nom: g.nom, grade: g.grade && !g.rang ? g.grade : '', total: 0, n: 0 }); parG[k].total += num(p.montant); parG[k].n++; });
+    const lignes = Object.values(parG).map(x => Object.assign(x, { detail: x.n > 1 ? x.n + ' semaines' : '' })).sort((a, b) => rangG(a.grade) - rangG(b.grade) || a.nom.localeCompare(b.nom, 'fr'));
+    bordereau('Solde de la garde — remise à ' + l[0].note.slice(8) + ' le ' + l[0].le, lignes, lignes.reduce((t, x) => t + x.total, 0));
+  }
+
   /** Grille salariale : une ligne par grade de la garde, une colonne par échelon. */
   function rendreGrille(ed, onglets) {
     const gs = S.d.grades.filter(g => g.garde || g.salaire > 0 || echelonsDe(g).length > 1);
@@ -1423,7 +1654,7 @@
     const L = (t, sous, m, cls) => '<div class="fe-l' + (cls ? ' ' + cls : '') + '"><div><b>' + t + '</b>' + (sous ? '<small>' + sous + '</small>' : '') + '</div><span>' + m + '</span></div>';
     const tx = String(f.taux).replace('.', ',');
     fenetre({ titre: 'Taxe à l\'Empire', html:
-      '<div class="facture"><div class="fe-entete"><div><small>Facture</small><b>Châtellerie de Faillaise → Empire</b></div><div class="fe-sem">' + esc(fmtSem(sem)) + '</div></div>' +
+      '<div class="facture"><div class="fe-entete"><div><small>Facture</small><b>' + esc(nomAppli()) + ' → Empire</b></div><div class="fe-sem">' + esc(fmtSem(sem)) + '</div></div>' +
         L('Recette des gains et dépenses', esc(fmtS(f.gains)) + ' de gains (' + f.nG + ') − ' + esc(fmtS(f.depenses)) + ' de dépenses (' + f.nD + ')', esc(fmtS(f.resultat)), f.resultat < 0 ? 'neg' : '') +
         L('Recette des gains de la Compagnie Orientale', 'Non imposée', esc(fmtS(f.compagnie)), 'hors') +
         L('Recette des gains de la frappe de monnaie', 'Non imposée', esc(fmtS(f.frappe)), 'hors') +
@@ -2514,7 +2745,7 @@
     ['cote-dor', 'Compagnie commerciale de la côte d\'Or'], ['tourbevase', 'Comptoir Tourbevase'], ['senchal', 'Consortium des Sucreries de Senchal'],
     ['elegance', 'Élégance Divine, Tailleur Impérial'], ['acier', 'Confrérie de l\'Acier de Cyrodiil'], ['daguefilante', 'Guilde des Armuriers de Daguefilante']
   ];
-  const commande = id => (S.d.compagnie || []).find(x => x.id === id) || { id, lignes: [], montant: 0, realise_par: '' };
+  const commande = id => (S.d.compagnie || []).find(x => x.id === id) || { id, lignes: [], montant: 0, realise_par: '', budget: null };
   const produitStock = id => (S.d.equipements || []).find(e => e.id === id);
   const septims = n => Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' Septims';
   RENDUS.compagnie = () => {
@@ -2532,7 +2763,9 @@
               const a = e ? e.quantite : 0, ok = a >= l.quantite;
               return '<div class="ban-ligne"><b>' + esc(e ? e.nom : 'Produit retiré des stocks') + '</b><span class="ban-x">x</span><span class="ban-q ' + (ok ? 'ok' : 'manque') + '">' + a.toLocaleString('fr-FR') + ' / ' + l.quantite.toLocaleString('fr-FR') + '</span></div>';
             }).join('') : '<p class="ban-vide">Aucune commande pour l\'instant.</p>') +
-            '<div class="ban-realise"><span>Réalisé par</span><b>' + esc(c.realise_par || '') + '</b></div>' +
+            '<div class="ban-realise ban-budget"><span>Budget alloué</span>' + (ed
+              ? '<input type="number" min="0" step="1" class="ban-budget-in" data-budget="' + id + '" value="' + (c.budget == null ? '' : esc(c.budget)) + '" placeholder="—" aria-label="Budget alloué au rachat des ressources (' + esc(nom) + ')" title="Budget alloué au rachat des ressources (à titre indicatif, fixé en RP)">'
+              : '<b>' + (c.budget == null ? '—' : esc(septims(c.budget))) + '</b>') + '</div>' +
           '</div>' +
           '<footer class="ban-pied">' + (pret ? '<small>✓ Commande prête</small>' : '') + (c.montant ? septims(c.montant) : '— Septims') + '</footer>' +
         '</article><div class="ban-bas">' +
@@ -2600,7 +2833,7 @@
       (prods.length ? '' : '<p class="aide">Les stocks sont vides : ajoutez d\'abord les produits dans « Nos stocks ».</p>') +
       '<div id="cmp-lignes">' + c.lignes.map(ligne).join('') + '</div>' +
       '<button class="btn" type="button" id="cmp-ajout"' + (prods.length ? '' : ' disabled') + '>+ Ajouter un produit</button>' +
-      '<div class="rang" style="margin-top:14px">' + (fr ? '<p class="aide">Pour une frappe : ces ressources sortent de nos stocks, ce montant entre au coffre. Le barème reste en place pour les frappes suivantes.</p>' : '') + entree('cmp-m', fr ? 'Septimes reçus pour une frappe' : 'Montant accordé si la commande est complétée (septimes)', c.montant || 0, 'type="number" min="0" step="1"') + entree('cmp-r', 'Réalisé par (facultatif)', c.realise_par || '', 'maxlength="80"') + '</div>',
+      '<div class="rang" style="margin-top:14px">' + (fr ? '<p class="aide">Pour une frappe : ces ressources sortent de nos stocks, ce montant entre au coffre. Le barème reste en place pour les frappes suivantes.</p>' : '') + entree('cmp-m', fr ? 'Septimes reçus pour une frappe' : 'Montant accordé si la commande est complétée (septimes)', c.montant || 0, 'type="number" min="0" step="1"') + entree('cmp-b', 'Budget alloué au rachat (septimes, indicatif)', c.budget == null ? '' : c.budget, 'type="number" min="0" step="1"') + '</div>',
       ouvert: () => {
         $('cmp-ajout').onclick = () => { $('cmp-lignes').insertAdjacentHTML('beforeend', ligne(null)); };
         $('cmp-lignes').onclick = ev => { const x = ev.target.closest('.cmp-suppr'); if (x) x.closest('.cmp-ligne').remove(); };
@@ -2608,7 +2841,7 @@
       },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         const lignes = [...document.querySelectorAll('#cmp-lignes .cmp-ligne')].map(r => ({ produit: r.querySelector('.cmp-p').value, quantite: r.querySelector('.cmp-q').value })).filter(l => l.produit);
-        maj(await api('enregistrerCompagnie', { id, lignes, montant: val('cmp-m'), realise_par: val('cmp-r') })); toast(fr ? 'Barème de frappe enregistré.' : 'Commande enregistrée.');
+        maj(await api('enregistrerCompagnie', { id, lignes, montant: val('cmp-m'), realise_par: c.realise_par || '', budget: val('cmp-b') })); toast(fr ? 'Barème de frappe enregistré.' : 'Commande enregistrée.');
       } }] });
   }
 
@@ -2673,6 +2906,18 @@
       if (a === 'sem') { const k = b.dataset.k, d = Number(b.dataset.d); S.sem[k] = d ? ajout(S.sem[k] || semCour(), d) : semCour(); dessiner(); }
       else if (a === 'aller') { S.page = b.dataset.p; ecrireLocal('chat-page', S.page); dessiner(); window.scrollTo(0, 0); }
       else if (a === 'mdp') ouvrirMdp();
+      else if (a === 'nomAppli') ouvrirNomAppli();
+      else if (a === 'remiseDetail') ouvrirRemise(false);
+      else if (a === 'remiseFaire') ouvrirRemise(true);
+      else if (a === 'remiseVoir') voirRemise(id);
+      else if (a === 'detailGarde') ouvrirDetailGarde(id);
+      else if (a === 'gpli') { const p = S.f.gplie || (S.f.gplie = {}); p[id] = !p[id]; dessiner(); }
+      else if (a === 'gpliTout') { S.f.gplie = {}; S.f.getage = ''; if (b.dataset.v === '1') { const A = arbreGarde(gardes()); A.racines.forEach(r => (A.enfants.get(r.id) || []).forEach(e => { if (A.enfants.get(e.id)) S.f.gplie[e.id] = true; })); } dessiner(); }
+      else if (a === 'ivue') { S.f.ivue = b.dataset.v; S.f.idate = S.d.aujourdhui; dessiner(); }
+      else if (a === 'inav') { const d = Number(b.dataset.d); if (!d) S.f.idate = S.d.aujourdhui; else if (S.f.ivue === 'mois') { const x = dateUTC((S.f.idate || S.d.aujourdhui).slice(0, 8) + '01'); x.setUTCMonth(x.getUTCMonth() + d); S.f.idate = iso(x); } else S.f.idate = ajout(S.f.idate || S.d.aujourdhui, 7 * d); dessiner(); }
+      else if (a === 'evNouveau') ouvrirEvenement(null, b.dataset.date);
+      else if (a === 'evOuvrir') ouvrirEvenement(id);
+      else if (a === 'rappelVu') { maj(await api('rappelVu', { id })); toast('Rappel masqué.'); }
       else if (a === 'quitter') deconnecter('À bientôt.');
       else if (a === 'membre') ouvrirMembre(id);
       else if (a === 'ficheGarde') ouvrirFicheGarde(id);
@@ -2764,10 +3009,23 @@
   document.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('article[data-act]')) { ev.preventDefault(); actions(ev.target); } });
   document.addEventListener('click', ev => {
     const b = ev.target.closest('[data-act]');
-    if (!b || b.type === 'checkbox' || !b.closest('#page, #moi')) return;
+    if (!b || b.type === 'checkbox' || !b.closest('#page, #moi, .barre')) return;
     actions(b);
   });
   $('page').addEventListener('input', ev => { const f = ev.target.dataset.f; if (f && ev.target.tagName === 'INPUT' && ev.target.type !== 'date') { S.f[f] = ev.target.value; const pos = ev.target.selectionStart; dessiner(); const n = $('page').querySelector('[data-f="' + f + '"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } });
+  // ---------- Pyramide : glisser un garde sur un autre chef ----------
+  let glisse = null;
+  $('page').addEventListener('dragstart', ev => { const v = ev.target.closest && ev.target.closest('.py-v[draggable]'); if (!v) return; glisse = v.dataset.id; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', glisse); v.classList.add('glisse'); });
+  $('page').addEventListener('dragend', () => { glisse = null; document.querySelectorAll('.py-v.glisse, .py-v.cible').forEach(x => x.classList.remove('glisse', 'cible')); });
+  $('page').addEventListener('dragover', ev => { const v = glisse && ev.target.closest && ev.target.closest('.py-v'); if (!v || v.dataset.id === glisse) return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; document.querySelectorAll('.py-v.cible').forEach(x => x !== v && x.classList.remove('cible')); v.classList.add('cible'); });
+  $('page').addEventListener('dragleave', ev => { const v = ev.target.closest && ev.target.closest('.py-v'); if (v && !v.contains(ev.relatedTarget)) v.classList.remove('cible'); });
+  $('page').addEventListener('drop', async ev => {
+    const v = glisse && ev.target.closest && ev.target.closest('.py-v'); if (!v) return; ev.preventDefault();
+    const qui = gardes().find(x => x.id === glisse), chef = gardes().find(x => x.id === v.dataset.id); glisse = null;
+    if (!qui || !chef || qui === chef) return;
+    if (sousOrdres(qui).has(chef.id)) { toast(chef.nom + ' est sous les ordres de ' + qui.nom + ' : impossible.', true); dessiner(); return; }
+    try { maj(await api('muterGardes', { ids: [qui.id], superieur: chef.id })); toast(qui.nom + ' est maintenant sous les ordres de ' + chef.nom + '.'); } catch (e) { toast(msg(e), true); dessiner(); }
+  });
   $('page').addEventListener('change', ev => {
     const t = ev.target;
     if (t.dataset.f && t.tagName === 'SELECT') { S.f[t.dataset.f] = t.value; if (t.dataset.f === 'ctri') ecrireLocal('chat-ctri', t.value); dessiner(); }
@@ -2775,6 +3033,7 @@
     else if (t.dataset.act === 'ttout') { S.f.ttout = t.checked; dessiner(); }
     else if (t.dataset.act === 'inactifs') { S.f[t.dataset.p + 'In'] = t.checked; dessiner(); }
     else if (t.dataset.act === 'tog') { S.f[t.dataset.k] = t.checked; dessiner(); }
+    else if (t.dataset.budget) { t.disabled = true; api('budgetCompagnie', { id: t.dataset.budget, budget: t.value }).then(d => { maj(d); toast('Budget alloué enregistré.'); }).catch(e => { toast(msg(e), true); dessiner(); }); }
     else if (t.dataset.act === 'echelon') { api('changerEchelon', { id: t.dataset.id, echelon: t.value }).then(d => { maj(d); toast('Échelon modifié.'); }).catch(e => { toast(msg(e), true); dessiner(); }); }
     else if (t.dataset.grille) { const v = Number(t.value); S.grille[t.dataset.grille][Number(t.dataset.i)] = v >= 0 ? Math.round(v * 100) / 100 : 0; dessiner(); }
     else if (t.dataset.f && t.type === 'date') { S.f[t.dataset.f] = t.value; dessiner(); }

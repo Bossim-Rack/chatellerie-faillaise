@@ -40,16 +40,17 @@ const TABLES = {
   Prets: ['id', 'equipement', 'membre', 'quantite', 'sortie', 'retour', 'etat', 'retenue', 'retenue_paiement', 'note', 'par', 'le'],
   Planning: ['id', 'semaine', 'jour', 'creneau', 'poste', 'membres', 'note', 'modifie_par', 'modifie_le'],
   Lois: ['id', 'numero', 'titre', 'categories', 'texte', 'mots_cles', 'infractions', 'statut', 'date', 'modifie_par', 'modifie_le', 'type'],
-  Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
+  Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere', 'budget'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
   Primes: ['id', 'membre', 'semaine', 'montant', 'motif', 'par', 'le'],
   Frais: ['id', 'membre', 'nom', 'date', 'montant', 'motif', 'statut', 'traite_par', 'traite_le', 'commentaire', 'mouvement', 'le'],   // notes de frais : statut attente | validee | refusee
-  Gardes: ['id', 'nom', 'grade', 'bataillon', 'fonction', 'thanerie', 'incorporation', 'serment', 'salaire', 'compte', 'statut', 'note', 'modifie_par', 'modifie_le'],   // effectifs de la garde (sans compte obligatoire ; compte = compte associé)   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
+  Agenda: ['id', 'date', 'heure', 'titre', 'description', 'notifier', 'vus', 'par', 'le'],   // planning des intendants ; notifier / vus = listes JSON d'ids de comptes
+  Gardes: ['id', 'nom', 'grade', 'bataillon', 'fonction', 'thanerie', 'incorporation', 'serment', 'salaire', 'compte', 'statut', 'note', 'modifie_par', 'modifie_le', 'superieur'],   // superieur = id de la fiche du supérieur direct (vide : rattachement automatique) ; effectifs de la garde (sans compte obligatoire ; compte = compte associé)   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail']
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
-const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
+const PAGES = ['garde', 'missions', 'planning', 'intendance', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
 /** Droits proposés pour les pages ajoutées après coup, tant que le Jarl ne les a pas réglés lui-même pour ce grade. */
 const DROITS_NOUVEAUX = {
   intendant: { stocks: 2, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
@@ -60,7 +61,7 @@ const DROITS_NOUVEAUX = {
   garde: { lois: 1, planning: 1, armurerie: 1, justice: 1, prison: 1, recherches: 1 },
   recrue: { lois: 1, planning: 1, recherches: 1 }
 };
-const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', lancement: '', taux_empire: '5' };
+const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', lancement: '', taux_empire: '5', nom_appli: 'Châtellerie de Faillaise' };
 
 // =====================================================================
 //  Point d'entrée : la page envoie { action, jeton, args } en POST
@@ -86,6 +87,7 @@ const ACTIONS = {
   enregistrerCompte: ['comptes', 2, (c, a) => enregistrerCompte_(c, a)],
   majMembre: ['garde', 2, (c, a) => majMembre_(c, a)],
   enregistrerFicheGarde: ['garde', 2, (c, a) => enregistrerFicheGarde_(c, a)],
+  muterGardes: ['garde', 2, (c, a) => muterGardes_(c, a)],
   supprimerFicheGarde: ['garde', 2, (c, a) => supprimerFicheGarde_(c, a)],
   enregistrerTypesProprio: ['maisons', 2, (c, a) => enregistrerTypesProprio_(c, a)],
   enregistrerOrganigramme: ['garde', 2, (c, a) => enregistrerOrganigramme_(c, a)],
@@ -124,6 +126,11 @@ const ACTIONS = {
   tauxEmpire: ['tresor', 2, (c, a) => tauxEmpire_(c, a)],
   enregistrerCompagnie: ['compagnie', 2, (c, a) => enregistrerCompagnie_(c, a)],
   validerCompagnie: ['compagnie', 2, (c, a) => validerCompagnie_(c, a)],
+  budgetCompagnie: ['compagnie', 2, (c, a) => budgetCompagnie_(c, a)],
+  enregistrerNomAppli: ['admin', 2, (c, a) => enregistrerNomAppli_(c, a)],
+  enregistrerEvenement: ['intendance', 2, (c, a) => enregistrerEvenement_(c, a)],
+  supprimerEvenement: ['intendance', 2, (c, a) => supprimerEvenement_(c, a)],
+  rappelVu: [null, 0, (c, a) => rappelVu_(c, a)],
   ajusterSolde: ['tresor', 2, (c, a) => ajusterSolde_(c, a)],
   annulerPaiement: ['tresor', 2, (c, a) => annulerPaiement_(c, a)],
   journal: ['journal', 1, () => journalListe_()],
@@ -458,6 +465,13 @@ function donnees_(c) {
       return p;
     })
   };
+  if (voit('intendance')) d.agenda = lire_('Agenda').map(x => Object.assign(sans_(x), { notifier: listeIds_(x.notifier), vus: listeIds_(x.vus) }));
+  {   // rappels : événements d'aujourd'hui aux 7 prochains jours (et ceux d'hier), pour le compte connecté, pas encore marqués vus
+    const auj = aujourdhui_(), hier = ajoutJours_(auj, -1), fin = ajoutJours_(auj, 7);
+    d.rappels = lire_('Agenda').filter(x => x.date >= hier && x.date <= fin && listeIds_(x.notifier).indexOf(c.id) >= 0 && listeIds_(x.vus).indexOf(c.id) < 0)
+      .map(x => ({ id: x.id, date: x.date, heure: x.heure, titre: x.titre, description: x.description, par: x.par }))
+      .sort((p, q) => (p.date + p.heure).localeCompare(q.date + q.heure));
+  }
   if (voit('frais')) d.frais = lire_('Frais').filter(x => estAdmin_(c) || x.membre === c.id).map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 })).sort((a, b) => String(b.le).localeCompare(String(a.le)));
   if (voit('garde') || voit('salaires')) d.gardes = lire_('Gardes').map(sans_);
   if (voit('garde')) d.organigramme = organigramme_();
@@ -639,8 +653,67 @@ function enregistrerCompagnie_(qui, a) {
   });
   const o = lire_('Compagnie').find(x => x.id === id) || { id };
   Object.assign(o, { lignes: JSON.stringify(lignes), montant: String(montant_(a.montant || 0, 'Montant')), realise_par: texte_(a.realise_par, 80), modifie_par: qui.nom, modifie_le: maintenant_() });
+  if (a.budget !== undefined) o.budget = String(a.budget) === '' ? '' : String(montant_(a.budget, 'Budget alloué'));
   ecrire_('Compagnie', o);
   journal_(qui.nom, id === 'frappe' ? 'Frappe de monnaie : barème modifié' : 'Compagnie Orientale : commande modifiée', id + ' — ' + lignes.length + ' produit(s), ' + o.montant + ' septimes');
+  return donnees_(qui);
+}
+
+/** Budget alloué au rachat des ressources d'une compagnie : simple information, fixée en RP. */
+function budgetCompagnie_(qui, a) {
+  const id = String(a.id || '');
+  if (COMPAGNIES_.indexOf(id) < 0) throw new Error('Compagnie inconnue.');
+  const o = lire_('Compagnie').find(x => x.id === id) || { id, lignes: '[]', montant: '0' };
+  o.budget = String(a.budget == null ? '' : a.budget).trim() === '' ? '' : String(montant_(a.budget, 'Budget alloué'));
+  o.modifie_par = qui.nom; o.modifie_le = maintenant_();
+  ecrire_('Compagnie', o);
+  journal_(qui.nom, 'Compagnie Orientale : budget alloué', (NOMS_COMPAGNIES_[id] || id) + ' — ' + (o.budget === '' ? 'effacé' : o.budget + ' septimes'));
+  return donnees_(qui);
+}
+
+/** Nom de l'appli, affiché en haut de la page. */
+function enregistrerNomAppli_(qui, a) {
+  const nom = texte_(a.nom, 60);
+  if (!nom) throw new Error('Donnez un nom.');
+  const o = lire_('Reglages').find(x => x.id === 'nom_appli') || { id: 'nom_appli' };
+  o.valeur = nom; ecrire_('Reglages', o);
+  journal_(qui.nom, 'Nom de l\'appli modifié', nom);
+  return donnees_(qui);
+}
+
+// ---------- Planning des intendants : événements + rappels sur la page d'accueil des comptes notifiés ----------
+const listeIds_ = v => { try { const l = JSON.parse(v || '[]'); return Array.isArray(l) ? l.map(String) : []; } catch (e) { return []; } };
+function enregistrerEvenement_(qui, a) {
+  const tous = lire_('Agenda'), ex = a.id ? tous.find(x => x.id === String(a.id)) : null;
+  if (a.id && !ex) throw new Error('Événement introuvable.');
+  const titre = texte_(a.titre, 80);
+  if (!titre) throw new Error('Donnez un titre.');
+  const date = dateValide_(a.date);
+  if (!date) throw new Error('Choisissez une date.');
+  const heure = String(a.heure || '').trim();
+  if (heure && !/^([01]\d|2[0-3]):[0-5]\d$/.test(heure)) throw new Error('Heure invalide (hh:mm).');
+  const comptes = lire_('Comptes').filter(c => c.actif === '1').map(c => c.id);
+  const notifier = (Array.isArray(a.notifier) ? a.notifier : []).map(String).filter(id => comptes.indexOf(id) >= 0);
+  const o = ex || { id: uid_('ev'), par: qui.nom, le: maintenant_(), vus: '[]' };
+  // un rappel modifié (date, heure ou titre) réapparaît chez tout le monde
+  const change = ex && (ex.date !== date || ex.heure !== heure || ex.titre !== titre);
+  Object.assign(o, { date, heure, titre, description: texte_(a.description, 1000), notifier: JSON.stringify(notifier), vus: change ? '[]' : (o.vus || '[]') });
+  ecrire_('Agenda', o);
+  journal_(qui.nom, ex ? 'Planning : événement modifié' : 'Planning : nouvel événement', date + (heure ? ' ' + heure : '') + ' — ' + titre + (notifier.length ? ' (' + notifier.length + ' rappel(s))' : ''));
+  return donnees_(qui);
+}
+function supprimerEvenement_(qui, a) {
+  const e = trouver_('Agenda', a.id, 'Événement');
+  supprimer_('Agenda', [e._ligne]);
+  journal_(qui.nom, 'Planning : événement supprimé', e.date + ' — ' + e.titre);
+  return donnees_(qui);
+}
+/** Le compte connecté masque un rappel de sa page d'accueil. */
+function rappelVu_(qui, a) {
+  const e = lire_('Agenda').find(x => x.id === String(a.id || ''));
+  if (!e || listeIds_(e.notifier).indexOf(qui.id) < 0) throw new Error('Rappel introuvable.');
+  const vus = listeIds_(e.vus); if (vus.indexOf(qui.id) < 0) vus.push(qui.id);
+  e.vus = JSON.stringify(vus); ecrire_('Agenda', e);
   return donnees_(qui);
 }
 
@@ -742,6 +815,7 @@ function purgerHistorique_() {
   effacer('Declarations', x => x.semaine < debut);
   effacer('Primes', x => x.semaine < debut);
   effacer('Frais', x => x.statut !== 'attente' && lundi_(x.date) < debut);
+  effacer('Agenda', x => x.date && lundi_(x.date) < debut);
   effacer('Planning', x => x.semaine < debut);
   effacer('Prets', x => x.etat !== 'prete' && (dateValide_(x.retour) || dateValide_(x.sortie) || debut) < debut);
   effacer('Missions', x => (x.statut === 'terminee' || x.statut === 'annulee') && (dateValide_(x.fin) || dateValide_(x.debut) || debut) < debut);
@@ -845,7 +919,10 @@ function annulerPaiement_(qui, a) {
   const p = lire_('Paiements').find(x => x.id === String(a.id));
   if (!p) throw new Error('Paiement introuvable.');
   const t = lire_('Tresor').find(x => x.id === p.mouvement);
-  if (t) supprimer_('Tresor', [t._ligne]);
+  // une remise groupée (solde de la garde confiée à un responsable) : on retire seulement la part de ce garde
+  const partage = t && lire_('Paiements').some(x => x.id !== p.id && x.mouvement === t.id);
+  if (t && partage) { t.montant = String(Math.round(((Number(t.montant) || 0) - (Number(p.montant) || 0)) * 100) / 100); ecrire_('Tresor', t); }
+  else if (t) supprimer_('Tresor', [t._ligne]);
   if (p.type === 'loyer_maison' || p.type === 'loyer_etab') {
     // loyer automatique : on garde la trace (montant 0) pour qu'il ne soit pas prélevé de nouveau
     const q = lire_('Paiements').find(x => x.id === p.id);
@@ -927,6 +1004,16 @@ function payerSalaires_(qui, a) {
   const primes = lire_('Primes');
   const prime = (id, s) => primes.filter(x => x.membre === id && x.semaine === s).reduce((t, x) => t + (Number(x.montant) || 0), 0);
   let n = 0, total = 0;
+  // remise groupée : toute la solde des gardes est confiée à un responsable, une seule sortie du trésor
+  const resp = a.responsable ? lire_('Gardes').find(x => x.id === String(a.responsable) && x.statut !== 'parti') : null;
+  if (a.responsable && !resp) throw new Error('Choisissez le responsable qui remettra la solde.');
+  const lot = [];
+  const regler = (id, s, net, libelle, note) => {
+    if (!resp) return payer_(qui, 'salaire', id, s, net, libelle, note);
+    if (paye[id + '|' + s]) throw new Error('Déjà réglé pour la semaine du ' + s.split('-').reverse().join('/') + '.');
+    const p = { id: uid_('p'), type: 'salaire', cible: id, semaine: s, montant: String(net), mouvement: '', note: texte_('Remis à ' + resp.nom, 200), par: qui.nom, le: maintenant_() };
+    lot.push(p); return p;
+  };
   // verse chaque semaine due ; les retenues sur solde (équipement) sont prélevées une fois, sur le premier versement où elles tiennent
   const verser = (id, nom, titre, base, semaines, compteRetenues) => {
     let retenuesFaites = false;
@@ -937,13 +1024,13 @@ function payerSalaires_(qui, a) {
       if (!retenuesFaites && compteRetenues) lire_('Prets').filter(x => x.membre === compteRetenues && Number(x.retenue) > 0 && !x.retenue_paiement).forEach(x => { const v = Number(x.retenue); if (r + v <= m) { r += v; appliquees.push(x); } });
       if (appliquees.length) retenuesFaites = true;
       const net = Math.round((m - r) * 100) / 100;
-      const p = payer_(qui, 'salaire', id, s, net, 'Salaire de ' + nom + ' (' + titre + ')' + (s !== semaine ? ' — retard, semaine du ' + s.split('-').reverse().join('/') : '') + (ps ? ' + prime de ' + ps : '') + (r ? ' — retenue de ' + r + ' pour équipement' : ''));
+      const p = regler(id, s, net, 'Salaire de ' + nom + ' (' + titre + ')' + (s !== semaine ? ' — retard, semaine du ' + s.split('-').reverse().join('/') : '') + (ps ? ' + prime de ' + ps : '') + (r ? ' — retenue de ' + r + ' pour équipement' : ''));
       appliquees.forEach(x => { x.retenue_paiement = p.id; ecrire_('Prets', x); });
       n++; total += net;
     });
   };
   const lies = {}; lire_('Gardes').forEach(g => { if (g.compte && g.statut !== 'parti') lies[g.compte] = true; });   // payés par leur fiche de garde
-  lire_('Comptes').filter(c => c.actif === '1' && !lies[c.id] && (!cibles || cibles.indexOf(c.id) >= 0)).forEach(c => {
+  lire_('Comptes').filter(c => !resp && c.actif === '1' && !lies[c.id] && (!cibles || cibles.indexOf(c.id) >= 0)).forEach(c => {
     const g = gs.find(x => x.id === c.grade), st = sts.find(x => x.id === c.statut);
     if (!g || !st || !st.paye) return;   // tout grade qui a un salaire est payé (garde ou cour)
     const base = salaireEchelon_(g, c.echelon) + (Number(c.prime) || 0);
@@ -954,6 +1041,13 @@ function payerSalaires_(qui, a) {
     verser(g.id, g.nom, g.grade, Number(g.salaire) || 0, semainesDues_(debutSalaire_(g, true), semaine, s => paye[g.id + '|' + s] || (g.compte && paye[g.compte + '|' + s])), g.compte);
   });
   if (!n) throw new Error('Personne à payer pour cette semaine (déjà payés, en congé ou sans salaire).');
+  if (resp) {
+    total = Math.round(total * 100) / 100;
+    const t = mouvement_(qui, 'sortie', 'Salaires', total, 'Solde de la garde remise à ' + resp.nom + ' (' + new Set(lot.map(p => p.cible)).size + ' garde(s), ' + n + ' versement(s))', semaine, 'remise');
+    lot.forEach(p => { p.mouvement = t.id; ecrire_('Paiements', p); });
+    journal_(qui.nom, 'Salaires : solde de la garde remise', total + ' septimes à ' + resp.nom + ' (' + n + ' versement(s))');
+    const d = donnees_(qui); d.remise = t.id; return d;
+  }
   journal_(qui.nom, 'Salaires', n + ' versement(s), ' + total + ' septimes, jusqu\'à la semaine du ' + semaine);
   return donnees_(qui);
 }
@@ -1600,7 +1694,7 @@ function donneesPlus_(c, d, voit) {
   const eqs = lire_('Equipements');
   const prets = lire_('Prets').filter(p => voit('armurerie') || voit('salaires') || p.membre === c.id);
   d.prets = prets.map(p => Object.assign(sans_(p), { quantite: Number(p.quantite) || 0, retenue: Number(p.retenue) || 0, nomEquipement: (eqs.find(e => e.id === p.equipement) || {}).nom || '?' }));
-  if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } let dn = null; try { dn = x.derniere ? JSON.parse(x.derniere) : null; } catch (e) { dn = null; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, modifie_par: x.modifie_par, modifie_le: x.modifie_le, derniere: dn }; });
+  if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } let dn = null; try { dn = x.derniere ? JSON.parse(x.derniere) : null; } catch (e) { dn = null; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, budget: x.budget === '' || x.budget == null ? null : Number(x.budget) || 0, modifie_par: x.modifie_par, modifie_le: x.modifie_le, derniere: dn }; });
   if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0, rachat: Number(e.rachat) || 0 }));
   // Planning : tout pour ceux qui le voient, sinon seulement mes gardes
   d.planning = lire_('Planning').filter(p => voit('planning') || (p.membres || '').split(',').indexOf(c.id) >= 0)
@@ -1873,9 +1967,9 @@ function enregistrerTypesProprio_(qui, a) {
 const GRADES_ORGA_DEFAUT_ = [
   { nom: 'Maréchal', couleur: '#b8862b', chevrons: 4, grade: true }, { nom: 'Général', couleur: '#8e44ad', chevrons: 3, grade: true },
   { nom: 'Capitaine', couleur: '#c0392b', chevrons: 2, grade: true, vacant: true }, { nom: 'Lieutenant', couleur: '#e67e22', chevrons: 1, grade: true, vacant: true },
-  { nom: 'Sergent', couleur: '#2980b9', chevrons: 1, grade: true, vacant: true }, { nom: 'Chef de la garde', couleur: '#a0522d', chevrons: 1, grade: true },
-  { nom: 'Banneret', couleur: '#5d6d7e', chevrons: 1, grade: true }, { nom: 'Garde', couleur: '#27ae60', chevrons: 0 }, { nom: 'Auxiliaire', couleur: '#95a5a6', chevrons: 0 },
-  { nom: 'Garde de Thannerie', couleur: '#8d6e4a', chevrons: 0 }, { nom: 'Recrue', couleur: '#16a085', chevrons: 0 }, { nom: 'Candidat', couleur: '#7f8c8d', chevrons: 0 }
+  { nom: 'Sergent', couleur: '#2980b9', chevrons: 1, grade: true, vacant: true }, { nom: 'Chef de la garde', couleur: '#a0522d', chevrons: 1, grade: true, annexe: true },
+  { nom: 'Banneret', couleur: '#5d6d7e', chevrons: 1, grade: true, annexe: true }, { nom: 'Garde', couleur: '#27ae60', chevrons: 0 }, { nom: 'Auxiliaire', couleur: '#95a5a6', chevrons: 0, annexe: true },
+  { nom: 'Garde de Thannerie', couleur: '#8d6e4a', chevrons: 0, annexe: true }, { nom: 'Recrue', couleur: '#16a085', chevrons: 0 }, { nom: 'Candidat', couleur: '#7f8c8d', chevrons: 0, annexe: true }
 ];
 const ORGA_DEFAUT_ = { general: 'Général', branche: 'Garde de la Brèche', bataillons: ['Mur', 'Berserker', 'Éclaireur', 'Mage'], grades: GRADES_ORGA_DEFAUT_, unites: [
   { etiquette: 'Section 1', titre: 'Le Mur', source: 'bataillon', valeur: 'Mur', lignes: [] },
@@ -1890,6 +1984,8 @@ function organigramme_() {
   if (!r) return JSON.parse(JSON.stringify(ORGA_DEFAUT_));
   let o; try { o = JSON.parse(r.valeur); } catch (e) { o = JSON.parse(JSON.stringify(ORGA_DEFAUT_)); }
   if (!Array.isArray(o.grades) || !o.grades.length) o.grades = JSON.parse(JSON.stringify(GRADES_ORGA_DEFAUT_));
+  // organigramme enregistré avant l'option « branche annexe » : on reprend les grades annexes par défaut
+  if (!o.grades.some(g => 'annexe' in g)) { const ann = GRADES_ORGA_DEFAUT_.filter(g => g.annexe).map(g => normal_(g.nom)); o.grades.forEach(g => { g.annexe = ann.indexOf(normal_(g.nom)) >= 0; }); }
   return o;
 }
 const bataillons_ = () => organigramme_().bataillons || [];
@@ -1908,7 +2004,7 @@ function enregistrerOrganigramme_(qui, a) {
   (Array.isArray(o.grades) ? o.grades : []).slice(0, 30).forEach(g => {
     const nom = texte_(g && g.nom, 40); if (!nom) return;
     if (grades.some(x => normal_(x.nom) === normal_(nom))) throw new Error('Le grade « ' + nom + ' » est en double.');
-    grades.push({ nom, couleur: /^#[0-9a-f]{6}$/i.test(g.couleur) ? g.couleur : '#7f8c8d', chevrons: Math.max(0, Math.min(4, Math.round(Number(g.chevrons) || 0))), grade: !!g.grade, vacant: !!g.vacant });
+    grades.push({ nom, couleur: /^#[0-9a-f]{6}$/i.test(g.couleur) ? g.couleur : '#7f8c8d', chevrons: Math.max(0, Math.min(4, Math.round(Number(g.chevrons) || 0))), grade: !!g.grade, vacant: !!g.vacant, annexe: !!g.annexe });
     const ancien = texte_(g.ancien, 40); if (ancien && ancien !== nom) gRenommes[ancien] = nom;
   });
   if (!grades.length) throw new Error('Gardez au moins un grade.');
@@ -1946,6 +2042,16 @@ function enregistrerFicheGarde_(qui, a) {
   if (compte && !lire_('Comptes').some(x => x.id === compte)) throw new Error('Compte introuvable.');
   if (compte && tous.some(x => x !== ex && x.compte === compte)) throw new Error('Ce compte est déjà associé à une autre fiche.');
   const o = ex || { id: uid_('g') };
+  const superieur = String(a.superieur || '');
+  if (superieur) {
+    if (!tous.some(x => x.id === superieur)) throw new Error('Supérieur introuvable.');
+    // pas de boucle : le supérieur choisi ne doit pas être sous les ordres de ce garde
+    for (let x = superieur, n = 0; x; n++) {
+      if (x === o.id || n > 500) throw new Error('Ce supérieur est déjà sous les ordres de ' + nom + '.');
+      const f = tous.find(y => y.id === x); x = f ? f.superieur : '';
+    }
+  }
+  o.superieur = superieur;
   Object.assign(o, { nom, grade, bataillon: bataillons_().indexOf(a.bataillon) >= 0 || (ex && a.bataillon === ex.bataillon) ? String(a.bataillon || '') : '', fonction: texte_(a.fonction, 80), thanerie,
     incorporation: dateValide_(a.incorporation) || '', serment: a.serment ? '1' : '', salaire: String(a.salaire == null || String(a.salaire).trim() === '' ? 0 : montant_(a.salaire, 'Salaire')),
     compte, statut: STATUTS_GARDE_.indexOf(a.statut) >= 0 ? a.statut : 'actif', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
@@ -1953,8 +2059,26 @@ function enregistrerFicheGarde_(qui, a) {
   journal_(qui.nom, ex ? 'Garde : fiche modifiée' : 'Garde : nouvelle recrue inscrite', nom + ' (' + grade + ')');
   return donnees_(qui);
 }
+/** Place un ou plusieurs gardes sous un autre chef (glisser-déposer dans la pyramide, ou transfert de tous les hommes d'un chef). superieur vide = rattachement automatique. */
+function muterGardes_(qui, a) {
+  const tous = lire_('Gardes'), ids = (Array.isArray(a.ids) ? a.ids : []).map(String).slice(0, 300);
+  const gs = ids.map(id => tous.find(x => x.id === id)).filter(Boolean);
+  if (!gs.length) throw new Error('Aucun garde à déplacer.');
+  const superieur = String(a.superieur || '');
+  const chef = superieur ? tous.find(x => x.id === superieur) : null;
+  if (superieur && !chef) throw new Error('Chef introuvable.');
+  gs.forEach(g => { g.superieur = superieur; });   // appliqué d'abord en mémoire pour vérifier les boucles avec le nouvel état
+  if (chef) for (let x = chef.id, n = 0; x; n++) {
+    if (ids.indexOf(x) >= 0 || n > 500) throw new Error('Impossible : ' + chef.nom + ' est sous les ordres d\'un des gardes déplacés.');
+    const f = tous.find(y => y.id === x); x = f ? f.superieur : '';
+  }
+  gs.forEach(g => { g.modifie_par = qui.nom; g.modifie_le = maintenant_(); ecrire_('Gardes', g); });
+  journal_(qui.nom, 'Garde : changement de chef', gs.map(g => g.nom).join(', ') + ' → ' + (chef ? chef.nom : 'rattachement automatique'));
+  return donnees_(qui);
+}
 function supprimerFicheGarde_(qui, a) {
   const g = trouver_('Gardes', a.id, 'Garde');
+  lire_('Gardes').filter(x => x.superieur === g.id).forEach(x => { x.superieur = ''; ecrire_('Gardes', x); });   // ses hommes repassent en rattachement automatique
   supprimer_('Gardes', [g._ligne]);
   journal_(qui.nom, 'Garde : fiche supprimée', g.nom);
   return donnees_(qui);

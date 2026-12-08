@@ -1134,3 +1134,146 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 .fe-ent-x { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--doux); font-size: .8rem; line-height: 1; cursor: pointer; opacity: .55; }
 .fe-ent-l:hover .fe-ent-x, .fe-ent-x:focus-visible { opacity: 1; }
 .fe-ent-x:hover { background: rgba(192, 57, 43, .25); color: #f0b3aa; }
+
+/* ---------- Nom de l'appli modifiable ---------- */
+.btn-nom { margin-left: 8px; padding: 0 6px; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--doux); font-size: .85rem; cursor: pointer; vertical-align: middle; }
+.btn-nom:hover, .btn-nom:focus-visible { color: var(--or); border-color: var(--trait); }
+
+/* ---------- Compagnie : budget alloué ---------- */
+.ban-budget-in {
+  width: 78%; margin-top: 2px; padding: 2px 6px; text-align: center; background: rgba(255, 250, 235, .55);
+  border: 1px dashed #7a4a1e; border-radius: 4px; font: 600 1rem 'Caveat', cursive; color: #3b2814;
+}
+.ban-budget-in:focus { outline: 2px solid #7a4a1e; background: rgba(255, 250, 235, .85); }
+.ban-budget-in::placeholder { color: #8a6a44; }
+
+/* ---------- Rappels (accueil) ---------- */
+.rappels { border-left: 3px solid var(--or); }
+.rappels .rap { display: grid; grid-template-columns: 110px 1fr auto; gap: 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--trait); }
+.rappels .rap:first-of-type { border-top: 0; }
+.rap-q { display: flex; flex-direction: column; font-size: .85rem; color: var(--doux); }
+.rap-q b { color: var(--texte); }
+.rap.proche .rap-q b { color: var(--or); }
+.rap-t p { margin: 2px 0; font-size: .9rem; white-space: pre-line; }
+.rap-t small { color: var(--doux); font-size: .74rem; }
+@media (max-width: 560px) { .rappels .rap { grid-template-columns: 1fr auto; } .rap-q { flex-direction: row; gap: 8px; grid-column: 1 / -1; } }
+
+/* ---------- Planning des intendants ---------- */
+.ag-barre { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: flex-end; justify-content: space-between; margin-bottom: 14px; border-bottom: 1px solid var(--trait); }
+.ag-vues { border-bottom: 0; margin-bottom: 0; }
+.ag-nav { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
+.ag-nav b { min-width: 13em; text-align: center; font-family: 'Cinzel', Georgia, serif; font-size: .9rem; }
+.ag-sem { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.ag-col { display: flex; flex-direction: column; min-height: 260px; background: var(--panneau); border: 1px solid var(--trait); border-radius: var(--rayon); padding: 8px; }
+.ag-col.passe { opacity: .7; }
+.ag-col.auj { border-color: var(--or); box-shadow: inset 0 3px 0 var(--or); }
+.ag-jour { display: flex; flex-direction: column; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--trait); }
+.ag-jour b { font-family: 'Cinzel', Georgia, serif; font-size: .82rem; }
+.ag-jour span { font-size: .76rem; color: var(--doux); }
+.ag-col.auj .ag-jour b { color: var(--or); }
+.ag-evs { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.ag-rien { margin: 6px 0; text-align: center; color: var(--trait); }
+.ag-plus { margin-top: 8px; width: 100%; }
+.ev {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; width: 100%; padding: 5px 7px; text-align: left; cursor: pointer;
+  background: var(--panneau2); border: 1px solid var(--trait); border-left: 3px solid var(--or-fonce); border-radius: 6px; color: var(--texte); font: inherit; font-size: .8rem;
+}
+.ev:hover, .ev:focus-visible { border-color: var(--or); }
+.ev-h { color: var(--or); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ev-t { flex: 1 1 100%; overflow-wrap: anywhere; line-height: 1.25; }
+.ev-n { font-size: .7rem; color: var(--doux); }
+.ag-mois { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ag-mt { text-align: center; font-family: 'Cinzel', Georgia, serif; font-size: .74rem; color: var(--doux); padding: 4px 0; }
+.ag-case { display: flex; flex-direction: column; gap: 3px; min-height: 96px; padding: 5px; background: var(--panneau); border: 1px solid var(--trait); border-radius: 6px; }
+.ag-case[data-act] { cursor: pointer; }
+.ag-case[data-act]:hover { border-color: var(--or-fonce); }
+.ag-case.hors { opacity: .45; }
+.ag-case.auj { border-color: var(--or); }
+.ag-num { font-size: .78rem; color: var(--doux); }
+.ag-case.auj .ag-num { color: var(--or); font-weight: 700; }
+.ag-case .ev { padding: 2px 5px; font-size: .72rem; }
+.ag-case .ev-t { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-case .ev-n { display: none; }
+.ag-plusn { font-size: .7rem; color: var(--doux); }
+@media (max-width: 900px) {
+  .ag-sem { grid-template-columns: 1fr; }
+  .ag-col { min-height: 0; }
+  .ag-mois .ev-h { display: none; }
+}
+
+/* ---------- Garde : pyramide de commandement ---------- */
+.py-outils { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; font-size: .85rem; color: var(--doux); }
+.py-outils label { display: flex; align-items: center; gap: 8px; }
+.py-info { font-size: .78rem; font-style: italic; }
+.pyramide { display: flex; align-items: flex-start; overflow-x: auto; padding: 6px 4px 18px; border: 1px solid var(--trait); border-radius: var(--rayon); background: radial-gradient(ellipse at 50% 0, rgba(212, 167, 58, .07), transparent 60%), var(--panneau); }
+.pyramide ul { display: flex; justify-content: center; margin: 0; padding: 18px 0 0; list-style: none; position: relative; }
+.pyramide > .py-racine { padding-top: 6px; margin: 0 auto; flex: none; }
+.pyramide li { position: relative; display: flex; flex-direction: column; align-items: center; padding: 18px 5px 0; }
+/* traits : un trait horizontal au-dessus des frères, un trait vertical vers chaque enfant */
+.pyramide li::before, .pyramide li::after { content: ''; position: absolute; top: 0; width: 50%; height: 18px; border-top: 2px solid var(--trait); }
+.pyramide li::before { right: 50%; }
+.pyramide li::after { left: 50%; border-left: 2px solid var(--trait); }
+.pyramide li:only-child::before, .pyramide li:only-child::after { border-top: 0; }
+.pyramide li:first-child::before, .pyramide li:last-child::after { border-top: 0; }
+.pyramide li:last-child::before { border-right: 2px solid var(--trait); border-top-right-radius: 6px; }
+.pyramide li:first-child::after { border-top-left-radius: 6px; }
+.pyramide ul ul::before { content: ''; position: absolute; top: 0; left: 50%; height: 18px; border-left: 2px solid var(--trait); }
+.pyramide > .py-racine > li::before, .pyramide > .py-racine > li::after { display: none; }
+.pyramide > .py-racine > li { padding-top: 0; }
+.py-n { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.py-v {
+  display: flex; align-items: center; gap: 7px; min-width: 132px; max-width: 190px; padding: 5px 9px 5px 6px; cursor: pointer; text-align: left;
+  background: var(--panneau2); border: 1px solid var(--trait); border-top: 3px solid var(--gc); border-radius: 8px; color: var(--texte); font: inherit;
+}
+.py-v:hover, .py-v:focus-visible { border-color: var(--or); border-top-color: var(--gc); outline: none; box-shadow: 0 0 0 2px rgba(212, 167, 58, .25); }
+.py-v.repos { opacity: .6; }
+.py-ecu { width: 22px; height: 26px; flex: none; }
+.py-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.py-t b { font-size: .84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.py-t small { font-size: .7rem; color: var(--doux); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.py-abs { margin-left: auto; font-size: .66rem; font-style: normal; color: var(--orange); }
+.py-pli { padding: 0 8px; font-size: .7rem; line-height: 1.5; cursor: pointer; background: var(--fond); border: 1px solid var(--trait); border-radius: 10px; color: var(--doux); }
+.py-pli:hover, .py-pli:focus-visible { color: var(--or); border-color: var(--or-fonce); }
+.py-cache { font-size: .68rem; color: var(--doux); }
+/* une rangée de simples gardes : en colonne compacte plutôt qu'en ligne */
+.pyramide .py-feuilles > li::before, .pyramide .py-feuilles > li::after { border-top: 0; }
+.py-pile { display: grid; grid-template-columns: repeat(var(--cols, 2), auto); gap: 4px; padding: 6px; border: 1px dashed var(--trait); border-radius: 8px; }
+.py-pile .py-v { min-width: 120px; }
+/* branche annexe : à part, sous le supérieur, en pointillés */
+.py-annexe { position: relative; display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: center; gap: 4px 10px; margin-top: 8px; padding: 14px 8px 6px; border: 1px dashed var(--or-fonce); border-radius: 8px; }
+.py-annexe > span { position: absolute; top: -8px; left: 10px; padding: 0 6px; background: var(--panneau); font-size: .66rem; color: var(--or-fonce); font-style: italic; }
+.pyramide .py-annexe ul { padding-top: 0; }
+.pyramide .py-annexe > ul > li { padding-top: 0; }
+.pyramide .py-annexe > ul > li::before, .pyramide .py-annexe > ul > li::after { display: none; }
+.py-annexe .py-v { border-style: dashed; border-top-style: solid; }
+.py-annexe .py-pile { border: 0; padding: 0; }
+/* filtre : les supérieurs gardés pour le contexte sont grisés */
+.pyramide.filtre .py-v:not(.trouve) { opacity: .45; }
+.py-v.trouve { box-shadow: 0 0 0 2px var(--or); }
+/* fiche détaillée */
+.dg-tete { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.dg { display: flex; flex-direction: column; }
+.dg-l { display: grid; grid-template-columns: 170px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--trait); font-size: .92rem; }
+.dg-l > span { color: var(--doux); font-size: .82rem; }
+.dg-auto { color: var(--doux); }
+.dg-hommes { max-height: 180px; overflow: auto; }
+@media (max-width: 560px) { .dg-l { grid-template-columns: 1fr; gap: 2px; } .py-pile { grid-template-columns: 1fr; } }
+
+.py-v[draggable="true"] { cursor: grab; }
+.py-v.glisse { opacity: .35; }
+.py-v.cible { border-color: var(--or); box-shadow: 0 0 0 3px var(--or); transform: scale(1.04); }
+
+/* ---------- Salaires : solde de la garde remise à un responsable ---------- */
+.remise { margin-bottom: 14px; border-left: 3px solid var(--or); }
+.rm-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.rm-tete h3 { margin: 0; }
+.rm-tot { display: flex; align-items: baseline; gap: 8px; }
+.rm-tot b { font-size: 1.35rem; color: var(--or); }
+.rm-tot small { color: var(--doux); }
+.rm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; }
+.rm-act label { display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--doux); margin-right: auto; }
+.rm-faites { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+.rm-f small { color: var(--doux); }
+.rm-tab { width: 100%; }
+.rm-tab tfoot td { border-top: 2px solid var(--trait); padding-top: 6px; }
+.rm-txt { width: 100%; margin-top: 10px; font-size: .78rem; color: var(--doux); }
