@@ -1749,10 +1749,10 @@
       zone('co-note', 'Note', m && m.note, 'maxlength="500"') +
       (m && m.aMdp ? caseC('co-reinit', 'Réinitialiser le mot de passe (il en choisira un nouveau à sa prochaine connexion)', false) : '<p class="aide">' + (m ? 'Ce compte n\'a pas encore de mot de passe : il le choisira à sa première connexion.' : 'La personne choisira son mot de passe à sa première connexion.') + '</p>') +
       (S.d.moi.admin ? '<div class="co-admin">' + caseC('co-admin', 'Admin — tous les droits sur l\'appli (sinon : les droits des membres)', m ? m.admin : false) + (m && m.grade === 'jarl' ? '<small class="aide">Un Jarl est toujours admin.</small>' : '') + '</div>' : '') +
-      (m ? caseC('co-actif', 'Compte actif (décochez pour retirer l\'accès)', m.actif) : ''),
+      (m && S.d.moi.supprime ? caseC('co-actif', 'Compte actif (décochez pour supprimer le compte et retirer l\'accès)', m.actif) : m ? '<p class="aide">Seuls le Jarl, le Chambellan et l\'Intendant peuvent supprimer un compte.</p>' : ''),
       ouvert: () => { if (m && m.grade === 'jarl' && $('co-admin')) $('co-admin').disabled = true; },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        maj(await api('enregistrerCompte', { id: m ? m.id : '', nom: val('co-nom'), grade: val('co-grade'), statut: val('co-statut'), prime: val('co-prime'), note: val('co-note'), reinitialiser: !!val('co-reinit'), actif: m ? val('co-actif') : true, admin: S.d.moi.admin ? val('co-admin') : undefined }));
+        maj(await api('enregistrerCompte', { id: m ? m.id : '', nom: val('co-nom'), grade: val('co-grade'), statut: val('co-statut'), prime: val('co-prime'), note: val('co-note'), reinitialiser: !!val('co-reinit'), actif: m ? ($('co-actif') ? val('co-actif') : m.actif) : true, admin: S.d.moi.admin ? val('co-admin') : undefined }));
         toast('Compte enregistré.'); } }] });
   }
 

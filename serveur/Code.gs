@@ -456,7 +456,7 @@ function donnees_(c) {
   const droits = {}; PAGES.forEach(p => { droits[p] = niveau_(c, p); });
   const comptes = lire_('Comptes');
   const d = {
-    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null,
+    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null,
     grades: gs, statuts: sts, reglages: reglages_(), aujourdhui: aujourdhui_(),
     // la liste des membres (noms, grades) sert partout : missions, salaires…
     membres: comptes.filter(x => x.actif === '1' || voit('comptes')).map(x => {
@@ -514,9 +514,11 @@ function enregistrerCompte_(qui, a) {
   if (!g) throw new Error('Choisissez un grade.');
   if ((g.id === 'jarl' || (ex && ex.grade === 'jarl')) && !estJarl_(qui)) throw new Error('Seul le Jarl peut nommer ou modifier un Jarl.');
   if (!statuts_().some(s => s.id === String(a.statut))) throw new Error('Choisissez un statut.');
+  const etaitActif = !ex || ex.actif === '1';
   const o = ex || { id: uid_('u'), cree_le: maintenant_(), hash: '', sel: '' };
   Object.assign(o, { nom, grade: g.id, statut: String(a.statut), prime: montant_(a.prime || 0, 'Prime'), actif: a.actif === false ? '' : '1', note: texte_(a.note, 500), modifie_par: qui.nom, modifie_le: maintenant_() });
   if (a.reinitialiser) { o.hash = ''; o.sel = ''; }
+  if (ex && etaitActif !== (o.actif === '1') && !peutSupprimerComptes_(qui)) throw new Error('Seuls le Jarl, le Chambellan et l\'Intendant peuvent supprimer ou rétablir un compte.');
   if (ex && estAdmin_(ex) && !estAdmin_(qui)) throw new Error('Seul un admin peut modifier le compte d\'un admin.');
   const admin = g.id === 'jarl' || (a.admin !== undefined ? !!a.admin : !!(ex && ex.admin === '1'));
   if (admin !== !!(ex && ex.admin === '1') && g.id !== 'jarl' && !estAdmin_(qui)) throw new Error('Seul un admin peut nommer ou retirer un admin.');
@@ -525,6 +527,12 @@ function enregistrerCompte_(qui, a) {
   ecrire_('Comptes', o);
   journal_(qui.nom, ex ? 'Compte modifié' : 'Compte créé', nom + ' (' + g.nom + ')' + (a.reinitialiser ? ' — mot de passe réinitialisé' : '') + (o.actif ? '' : ' — désactivé'));
   return donnees_(qui);
+}
+/** Supprimer (désactiver) ou rétablir un compte : réservé au Jarl, au Chambellan et à l'Intendant. */
+const GRADES_SUPPRESSION_ = ['jarl', 'chambellan', 'intendant'];
+function peutSupprimerComptes_(qui) {
+  const g = grades_().find(x => x.id === qui.grade);
+  return GRADES_SUPPRESSION_.indexOf(normal_(qui.grade)) >= 0 || (!!g && GRADES_SUPPRESSION_.indexOf(normal_(g.nom)) >= 0);
 }
 /** Depuis la page Garde : grade, statut et prime d'un membre. */
 function majMembre_(qui, a) {
