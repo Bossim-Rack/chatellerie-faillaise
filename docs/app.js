@@ -14,9 +14,9 @@
     ['-', 'Justice'], ['justice', '⚖️', 'Justice', 'justice'], ['lois', '📖', 'Lois', 'lois'], ['prison', '🔒', 'Prison', 'prison'], ['recherches', '🎯', 'Avis de recherche', 'recherches'],
     ['-', 'Finances'], ['entreprises', '🏪', 'Entreprises', 'entreprises'], ['thaneries', '🌾', 'Thaneries', 'thaneries'], ['maisons', '🏠', 'Maisons', 'maisons'],
     ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['salaires', '💰', 'Salaires', 'salaires'], ['frais', '📝', 'Notes de frais', 'frais'], ['stocks', '📦', 'Nos stocks', 'stocks'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'], ['monnaie', '⚒️', 'Frappe de monnaie', 'monnaie'], ['compagnie', '⛵', 'Compagnie Orientale', 'compagnie'],
-    ['-', 'Administration'], ['intendance', '📅', 'Planning des intendants', 'intendance'], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
+    ['-', 'Administration'], ['intendance', '📅', 'Planning des intendants', ''], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
   ];
-  const NOMS_DROITS = { intendance: 'Planning des intendants', garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
+  const NOMS_DROITS = { garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
     entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', salaires: 'Salaires', frais: 'Notes de frais (déclarer ; les admins remboursent)', stocks: 'Nos stocks', tresor: 'Trésor', bilan: 'Bilan', monnaie: 'Frappe de monnaie', compagnie: 'Compagnie Orientale', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
   const STATUTS_MISSION = { prevue: ['Prévue', '#4f86b8'], en_cours: ['En cours', '#d9822b'], terminee: ['Terminée', '#3f9b5a'], annulee: ['Annulée', '#7f8c8d'] };
   const TYPES_MISSION = ['Patrouille', 'Garde de porte', 'Escorte', 'Enquête', 'Arrestation', 'Surveillance', 'Collecte', 'Entraînement'];
@@ -216,6 +216,7 @@
     $('cx-ok').textContent = prem ? 'Créer mon mot de passe' : 'Entrer';
   }
   $('cx-nom').addEventListener('change', modeCx);
+  $('cx-public').addEventListener('click', ev => { ev.preventDefault(); history.replaceState(null, '', '#planning'); ouvrirPlanningPublic(); });
   $('cx-form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const nom = $('cx-nom').value, mdp = $('cx-mdp').value, prem = !$('cx-conf-b').hidden;
@@ -244,8 +245,26 @@
   async function charger() { maj(await api('donnees')); }
 
   // ---------- Squelette ----------
+  /** Planning visible sans connexion. */
+  async function ouvrirPlanningPublic() {
+    $('m-connexion').hidden = true; S.public = true; S.page = 'intendance';
+    $('page').innerHTML = '<div class="chargement">Ouverture du planning…</div>';
+    try { S.d = Object.assign({ membres: [] }, await api('planningPublic')); dessiner(); }
+    catch (e) { $('page').innerHTML = '<div class="chargement">' + esc(msg(e)) + '</div>'; }
+  }
+  function dessinerPublic() {
+    document.body.dataset.page = 'intendance'; document.body.classList.add('public');
+    const titre = document.querySelector('.barre .titre h1'); if (titre) titre.textContent = nomAppli();
+    document.title = 'Planning — ' + nomAppli();
+    $('nav').innerHTML = ''; $('menu-mobile').hidden = true;
+    $('moi').innerHTML = '<span class="qui">Visiteur</span><button class="btn petit" data-act="seConnecter">🔑 Se connecter</button>';
+    RENDUS.intendance();
+    const t = $('page').querySelector('.entete p, .entete small'); if (t) t.textContent = 'Lecture seule. Connectez-vous pour ajouter ou modifier un événement.';
+  }
   function dessiner() {
     if (!S.d) return;
+    if (S.public) return dessinerPublic();
+    document.body.classList.remove('public');
     const m = S.d.moi;
     // une section n'apparaît que si elle contient au moins une page visible
     const visibles = []; let section = null;
@@ -350,7 +369,7 @@
     const r = S.d.rappels || [];
     if (!r.length) return '';
     const quand = x => x.date === S.d.aujourdhui ? 'Aujourd\'hui' : x.date === ajout(S.d.aujourdhui, 1) ? 'Demain' : x.date < S.d.aujourdhui ? 'Hier' : JOURS[(dateUTC(x.date).getUTCDay() + 6) % 7] + ' ' + fmtCourt(x.date);
-    return '<section class="carte rappels"><div class="tete"><h3>🔔 Rappels</h3>' + (niv('intendance') ? '<button class="btn lien" data-act="aller" data-p="intendance">Ouvrir le planning</button>' : '') + '</div>' +
+    return '<section class="carte rappels"><div class="tete"><h3>🔔 Rappels</h3>' + (S.d.moi ? '<button class="btn lien" data-act="aller" data-p="intendance">Ouvrir le planning</button>' : '') + '</div>' +
       r.map(x => '<div class="rap' + (x.date <= S.d.aujourdhui ? ' proche' : '') + '"><div class="rap-q"><b>' + esc(quand(x)) + '</b>' + (x.heure ? '<span>' + esc(x.heure) + '</span>' : '') + '</div>' +
         '<div class="rap-t"><b>' + esc(x.titre) + '</b>' + (x.description ? '<p>' + esc(x.description) + '</p>' : '') + '<small>Ajouté par ' + esc(x.par) + '</small></div>' +
         '<button class="btn petit" data-act="rappelVu" data-id="' + esc(x.id) + '" title="Ne plus afficher ce rappel">✓ Vu</button></div>').join('') + '</section>';
@@ -363,7 +382,7 @@
     (e.heure ? '<span class="ev-h">' + esc(e.heure) + '</span>' : '') + '<span class="ev-t">' + esc(e.titre) + '</span>' +
     (e.notifier.length ? '<span class="ev-n" title="Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '">🔔' + e.notifier.length + '</span>' : '') + '</button>';
   RENDUS.intendance = () => {
-    const auj = S.d.aujourdhui, mois = S.f.ivue === 'mois', ref = S.f.idate || auj, ed = niv('intendance') >= 2;
+    const auj = S.d.aujourdhui, mois = S.f.ivue === 'mois', ref = S.f.idate || auj, ed = !!S.d.moi;   // tout compte connecté modifie ; sans connexion, lecture seule
     const MOIS_N = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
     let titre, corps;
     if (!mois) {
@@ -392,7 +411,7 @@
       corps;
   };
   function ouvrirEvenement(id, date) {
-    const e = id ? (S.d.agenda || []).find(x => x.id === id) : null, ed = niv('intendance') >= 2;
+    const e = id ? (S.d.agenda || []).find(x => x.id === id) : null, ed = !!S.d.moi;
     if (!e && !ed) return;
     const notif = e ? e.notifier : [];
     const comptes = S.d.membres.filter(m => m.actif).sort((a, b) => a.nom.localeCompare(b.nom));
@@ -410,7 +429,7 @@
           const notifier = Array.from(document.querySelectorAll('#ev-n input:checked')).map(x => x.value);
           maj(await api('enregistrerEvenement', { id: e ? e.id : '', titre: val('ev-t'), date: val('ev-d'), heure: val('ev-h'), description: val('ev-desc'), notifier }));
           toast(e ? 'Événement modifié.' : 'Événement ajouté.');
-        } }]) : []
+        } }]) : [{ t: 'Fermer' }]
     });
   }
   function ouvrirNomAppli() {
@@ -2907,6 +2926,7 @@
       else if (a === 'aller') { S.page = b.dataset.p; ecrireLocal('chat-page', S.page); dessiner(); window.scrollTo(0, 0); }
       else if (a === 'mdp') ouvrirMdp();
       else if (a === 'nomAppli') ouvrirNomAppli();
+      else if (a === 'seConnecter') { S.public = false; S.d = null; history.replaceState(null, '', location.pathname + location.search); $('nav').innerHTML = ''; $('moi').innerHTML = ''; $('page').innerHTML = ''; ouvrirConnexion(); }
       else if (a === 'remiseDetail') ouvrirRemise(false);
       else if (a === 'remiseFaire') ouvrirRemise(true);
       else if (a === 'remiseVoir') voirRemise(id);
@@ -3042,6 +3062,7 @@
   // ---------- Démarrage ----------
   (async () => {
     if (!window.CONFIG || !window.CONFIG.api) { $('page').innerHTML = '<div class="chargement">Le serveur n\'est pas encore configuré : renseigne son adresse dans docs/config.js (voir le README).</div>'; return; }
+    if (!S.jeton && location.hash === '#planning') return ouvrirPlanningPublic();
     if (!S.jeton) { $('page').innerHTML = ''; ouvrirConnexion(); return; }
     try { await charger(); } catch (e) { if (S.jeton) deconnecter(msg(e)); }
   })();

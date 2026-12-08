@@ -1277,3 +1277,9 @@ td.act .btn-prime { display: block; width: 100%; margin: 0 0 4px; white-space: n
 .rm-tab { width: 100%; }
 .rm-tab tfoot td { border-top: 2px solid var(--trait); padding-top: 6px; }
 .rm-txt { width: 100%; margin-top: 10px; font-size: .78rem; color: var(--doux); }
+
+/* lien vers le planning public, sous le bouton de connexion */
+.cx-public { display: block; margin-top: 14px; text-align: center; font-size: .88rem; color: var(--or); }
+.cx-public:hover, .cx-public:focus-visible { color: var(--texte); }
+body.public .nav { display: none; }
+body.public main { max-width: 1200px; margin: 0 auto; }

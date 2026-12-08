@@ -50,7 +50,7 @@ const TABLES = {
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
-const PAGES = ['garde', 'missions', 'planning', 'intendance', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
+const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
 /** Droits proposés pour les pages ajoutées après coup, tant que le Jarl ne les a pas réglés lui-même pour ce grade. */
 const DROITS_NOUVEAUX = {
   intendant: { stocks: 2, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
@@ -128,8 +128,8 @@ const ACTIONS = {
   validerCompagnie: ['compagnie', 2, (c, a) => validerCompagnie_(c, a)],
   budgetCompagnie: ['compagnie', 2, (c, a) => budgetCompagnie_(c, a)],
   enregistrerNomAppli: ['admin', 2, (c, a) => enregistrerNomAppli_(c, a)],
-  enregistrerEvenement: ['intendance', 2, (c, a) => enregistrerEvenement_(c, a)],
-  supprimerEvenement: ['intendance', 2, (c, a) => supprimerEvenement_(c, a)],
+  enregistrerEvenement: [null, 2, (c, a) => enregistrerEvenement_(c, a)],
+  supprimerEvenement: [null, 2, (c, a) => supprimerEvenement_(c, a)],
   rappelVu: [null, 0, (c, a) => rappelVu_(c, a)],
   ajusterSolde: ['tresor', 2, (c, a) => ajusterSolde_(c, a)],
   annulerPaiement: ['tresor', 2, (c, a) => annulerPaiement_(c, a)],
@@ -169,6 +169,7 @@ const ACTIONS = {
 };
 const PUBLIQUES = {
   listeConnexion: () => listeConnexion_(),
+  planningPublic: () => planningPublic_(),
   connexion: (a) => connexion_(a),
   deconnexion: (a) => { if (a && a.jeton) CacheService.getScriptCache().remove('s_' + a.jeton); return true; }
 };
@@ -465,7 +466,7 @@ function donnees_(c) {
       return p;
     })
   };
-  if (voit('intendance')) d.agenda = lire_('Agenda').map(x => Object.assign(sans_(x), { notifier: listeIds_(x.notifier), vus: listeIds_(x.vus) }));
+  d.agenda = lire_('Agenda').map(x => Object.assign(sans_(x), { notifier: listeIds_(x.notifier), vus: listeIds_(x.vus) }));
   {   // rappels : événements d'aujourd'hui aux 7 prochains jours (et ceux d'hier), pour le compte connecté, pas encore marqués vus
     const auj = aujourdhui_(), hier = ajoutJours_(auj, -1), fin = ajoutJours_(auj, 7);
     d.rappels = lire_('Agenda').filter(x => x.date >= hier && x.date <= fin && listeIds_(x.notifier).indexOf(c.id) >= 0 && listeIds_(x.vus).indexOf(c.id) < 0)
@@ -707,6 +708,12 @@ function supprimerEvenement_(qui, a) {
   supprimer_('Agenda', [e._ligne]);
   journal_(qui.nom, 'Planning : événement supprimé', e.date + ' — ' + e.titre);
   return donnees_(qui);
+}
+/** Planning des intendants visible sans connexion (lecture seule, sans les comptes notifiés). */
+function planningPublic_() {
+  const r = reglages_();
+  return { aujourdhui: aujourdhui_(), reglages: { nom_appli: r.nom_appli },
+    agenda: lire_('Agenda').map(x => ({ id: x.id, date: x.date, heure: x.heure, titre: x.titre, description: x.description, notifier: [], vus: [] })) };
 }
 /** Le compte connecté masque un rappel de sa page d'accueil. */
 function rappelVu_(qui, a) {
