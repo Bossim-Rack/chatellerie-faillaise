@@ -103,6 +103,8 @@ const ACTIONS = {
   enregistrerStatut: ['admin', 2, (c, a) => enregistrerStatut_(c, a)],
   supprimerStatut: ['admin', 2, (c, a) => supprimerStatut_(c, a)],
   enregistrerReglages: ['admin', 2, (c, a) => enregistrerReglages_(c, a)],
+  enregistrerDiscord: ['admin', 2, (c, a) => enregistrerDiscord_(c, a)],
+  essaiDiscord: ['admin', 2, (c, a) => essaiDiscord_(c, a)],
   enregistrerMission: ['missions', 2, (c, a) => enregistrerMission_(c, a)],
   supprimerMission: ['missions', 2, (c, a) => supprimerMission_(c, a)],
   payerSalaires: ['salaires', 2, (c, a) => payerSalaires_(c, a)],
@@ -270,6 +272,57 @@ function lundi_(s) {
   return d.toISOString().slice(0, 10);
 }
 function semaine_(v) { const s = dateValide_(v); if (!s) throw new Error('Semaine invalide.'); return lundi_(s); }
+// ---------- Discord : un message sur un salon à chaque événement du planning ----------
+/* Le lien du webhook est rangé dans Reglages (id « discord_webhook ») et n'est jamais envoyé aux non-admins.
+   Code.gs ne fait que préparer les messages (SORTIES_) ; la couche Cloudflare les envoie une fois l'enregistrement réussi. */
+let SORTIES_ = [];
+const RE_WEBHOOK_ = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
+const COULEURS_SECTEUR_ = { intendance: 0x2e6fd1, garde: 0xc0392b, diplomatie: 0x2e9e5b };
+const NOMS_SECTEUR_ = { intendance: '🏛 Intendance', garde: '⚔ Garde', diplomatie: '🕊 Diplomatie' };
+const JOURS_FR_ = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MOIS_FR_ = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+function dateLongue_(d) { const k = new Date(d + 'T12:00:00Z'); return JOURS_FR_[k.getUTCDay()] + ' ' + k.getUTCDate() + (k.getUTCDate() === 1 ? 'er' : '') + ' ' + MOIS_FR_[k.getUTCMonth()] + ' ' + k.getUTCFullYear(); }
+const webhookDiscord_ = () => String((lire_('Reglages').find(x => x.id === 'discord_webhook') || {}).valeur || '');
+function annoncerDiscord_(qui, e, quoi, site) {
+  const url = webhookDiscord_();
+  if (!url) return;
+  const quand = (e.recurrence ? (e.recurrence === 'hebdo' ? 'Chaque ' + JOURS_FR_[new Date(e.date + 'T12:00:00Z').getUTCDay()] : 'Chaque mois, le ' + Number(e.date.slice(8)))
+      + ' à partir du ' + dateLongue_(e.date) + (e.fin ? ' jusqu\'au ' + dateLongue_(e.fin) : '') : dateLongue_(e.date).replace(/^./, c => c.toUpperCase()))
+    + (e.heure ? ' à ' + e.heure.replace(':', 'h') : '');
+  const lien = /^https:\/\/[^\s"<>]+$/.test(String(site || '')) ? String(site).split('#')[0] + '#planning' : '';
+  const embed = {
+    author: { name: quoi === 'modifie' ? 'Événement modifié dans le planning' : 'Nouvel événement dans le planning' },
+    title: String(e.titre).slice(0, 250), color: COULEURS_SECTEUR_[e.secteur] || COULEURS_SECTEUR_.intendance,
+    fields: [{ name: 'Quand', value: quand.slice(0, 1000), inline: false }, { name: 'Secteur', value: NOMS_SECTEUR_[e.secteur] || NOMS_SECTEUR_.intendance, inline: true }],
+    footer: { text: (quoi === 'modifie' ? 'Modifié par ' : 'Ajouté par ') + qui.nom }, timestamp: new Date().toISOString()
+  };
+  if (e.description) embed.description = String(e.description).slice(0, 2000);
+  if (lien) embed.url = lien;
+  SORTIES_.push({ url, corps: { username: String(reglages_().nom_appli || 'Planning').slice(0, 80), embeds: [embed], allowed_mentions: { parse: [] } } });
+}
+function enregistrerDiscord_(qui, a) {
+  const url = String(a.url || '').trim();
+  if (url && !RE_WEBHOOK_.test(url)) throw new Error('Ce n\'est pas un lien de webhook Discord. Il commence par https://discord.com/api/webhooks/…');
+  const o = lire_('Reglages').find(x => x.id === 'discord_webhook') || { id: 'discord_webhook' };
+  o.valeur = url; ecrire_('Reglages', o);
+  journal_(qui.nom, 'Discord', url ? 'Webhook du planning enregistré' : 'Webhook du planning retiré');
+  return donnees_(qui);
+}
+function essaiDiscord_(qui, a) {
+  const url = webhookDiscord_();
+  if (!url) throw new Error('Enregistrez d\'abord le lien du webhook.');
+  SORTIES_.push({ url, essai: true, corps: { username: String(reglages_().nom_appli || 'Planning').slice(0, 80), allowed_mentions: { parse: [] },
+    embeds: [{ title: 'Message d\'essai', description: 'Le planning est bien relié à ce salon. Chaque nouvel événement y sera annoncé.', color: COULEURS_SECTEUR_.intendance, footer: { text: 'Essai lancé par ' + qui.nom } }] } });
+  return true;
+}
+/** Les réglages envoyés au navigateur : le lien du webhook Discord n'est montré qu'aux admins (les autres savent seulement s'il existe). */
+function reglagesVisibles_(c) {
+  const r = reglages_(), url = r.discord_webhook || '';
+  delete r.discord_webhook;
+  r.discord_actif = url ? '1' : '';
+  if (estAdmin_(c)) r.discord_webhook = url;
+  return r;
+}
 function reglages_() {
   const r = Object.assign({}, REGLAGES_DEFAUT);
   lire_('Reglages').forEach(x => { r[x.id] = x.valeur; });
@@ -463,7 +516,7 @@ function donnees_(c) {
   const comptes = lire_('Comptes');
   const d = {
     moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c), sauvegarde: peutSupprimerComptes_(c) || estAdmin_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null,
-    grades: gs, statuts: sts, reglages: reglages_(), aujourdhui: aujourdhui_(),
+    grades: gs, statuts: sts, reglages: reglagesVisibles_(c), aujourdhui: aujourdhui_(),
     // la liste des membres (noms, grades) sert partout : missions, salaires…
     membres: comptes.filter(x => x.actif === '1' || voit('comptes')).map(x => {
       const p = comptePublic_(x);
@@ -756,7 +809,11 @@ function enregistrerEvenement_(qui, a) {
   // un rappel modifié (date, heure ou titre) réapparaît chez tout le monde
   const change = ex && (ex.date !== date || ex.heure !== heure || ex.titre !== titre || (ex.recurrence || '') !== recurrence);
   Object.assign(o, { date, heure, titre, secteur, recurrence, fin: finR, description: texte_(a.description, 1000), notifier: JSON.stringify(notifier), vus: change ? '[]' : (o.vus || '[]') });
+  const avant = ex ? [ex.secteur || 'intendance', ex.fin || ''].join('|') : '';
   ecrire_('Agenda', o);
+  // Discord : chaque nouvel événement, et un événement déplacé (date, heure, titre, répétition ou secteur changés)
+  if (!ex) annoncerDiscord_(qui, o, 'nouveau', a.site);
+  else if (change || avant !== [secteur, finR].join('|')) annoncerDiscord_(qui, o, 'modifie', a.site);
   journal_(qui.nom, ex ? 'Planning : événement modifié' : 'Planning : nouvel événement', date + (heure ? ' ' + heure : '') + (recurrence ? ' (' + RECURRENCES_[recurrence] + ')' : '') + ' — ' + titre + (notifier.length ? ' (' + notifier.length + ' rappel(s))' : ''));
   return donnees_(qui);
 }

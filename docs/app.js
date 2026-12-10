@@ -450,8 +450,8 @@
         [{ t: e ? 'Enregistrer' : 'Ajouter', cls: 'or', f: async () => {
           const notifier = Array.from(document.querySelectorAll('#ev-n input:checked')).map(x => x.value);
           const sct = document.querySelector('#ev-s input:checked');
-          maj(await api('enregistrerEvenement', { id: e ? e.id : '', secteur: sct ? sct.value : 'intendance', recurrence: val('ev-r'), fin: val('ev-r') ? val('ev-fin') : '', titre: val('ev-t'), date: val('ev-d'), heure: val('ev-h'), description: val('ev-desc'), notifier }));
-          toast(e ? 'Événement modifié.' : 'Événement ajouté.');
+          maj(await api('enregistrerEvenement', { id: e ? e.id : '', secteur: sct ? sct.value : 'intendance', recurrence: val('ev-r'), fin: val('ev-r') ? val('ev-fin') : '', site: location.origin + location.pathname, titre: val('ev-t'), date: val('ev-d'), heure: val('ev-h'), description: val('ev-desc'), notifier }));
+          toast(e ? 'Événement modifié.' : 'Événement ajouté' + (S.d.reglages.discord_actif ? ' et annoncé sur Discord.' : '.'));
         } }]) : [{ t: 'Fermer' }]
     });
   }
@@ -1871,7 +1871,13 @@
       '<h3 style="margin-top:20px">Grades</h3>' + tableau([['Grade'], ['Rang', 'num'], ['Solde / sem.', 'num'], ['Garde'], ['Membres', 'num'], ['', 'act']], S.d.grades.map(g => '<tr><td>' + badge(g.nom, g.couleur) + '</td><td class="num">' + g.rang + '</td><td class="num">' + (g.garde || g.salaire > 0 ? esc(fmtS(g.salaire)) : '<small>—</small>') + '</td><td>' + (g.garde ? '✓' : '') + '</td><td class="num">' + nb(g.id) + '</td><td class="act">' + (ed ? '<button class="btn petit" data-act="grade" data-id="' + esc(g.id) + '">Modifier</button>' : '') + '</td></tr>')) +
       '<h3 style="margin-top:20px">Statuts</h3>' + tableau([['Statut'], ['Solde versé ?'], ['Membres', 'num'], ['', 'act']], S.d.statuts.map(s => '<tr><td>' + badge(s.nom, s.couleur) + '</td><td>' + (s.paye ? '<span class="etat ok">oui</span>' : '<span class="etat neutre">non</span>') + '</td><td class="num">' + S.d.membres.filter(m => m.actif && m.statut === s.id).length + '</td><td class="act">' + (ed ? '<button class="btn petit" data-act="statut" data-id="' + esc(s.id) + '">Modifier</button>' : '') + '</td></tr>')) +
       '<h3 style="margin-top:20px">Réglages</h3><div class="carte"><div class="rang">' + entree('rg-taux', 'Taxe par défaut (% des recettes)', r.taux_defaut, 'type="number" min="0" max="100" step="0.5"' + (ed ? '' : ' disabled')) + entree('rg-cit', 'Citoyenneté par semaine', r.citoyennete, 'type="number" min="0" step="1"' + (ed ? '' : ' disabled')) +
-        entree('rg-lanc', 'Début du registre (les retards comptent à partir de cette semaine)', r.lancement, 'type="date"' + (ed ? '' : ' disabled')) + '</div>' + (ed ? '<button class="btn or" data-act="reglages">Enregistrer les réglages</button>' : '') + '</div>';
+        entree('rg-lanc', 'Début du registre (les retards comptent à partir de cette semaine)', r.lancement, 'type="date"' + (ed ? '' : ' disabled')) + '</div>' + (ed ? '<button class="btn or" data-act="reglages">Enregistrer les réglages</button>' : '') + '</div>' +
+      (S.d.moi.admin && 'discord_webhook' in r ? '<h3 style="margin-top:20px">Discord</h3><div class="carte discord-c">' +
+        '<p>Chaque nouvel événement du planning (et chaque événement déplacé) est annoncé sur un salon Discord, avec la couleur de son secteur.</p>' +
+        '<ol class="aide"><li>Dans Discord : paramètres du salon → <b>Intégrations</b> → <b>Webhooks</b> → <b>Nouveau webhook</b>.</li><li>Donnez-lui un nom et une image si vous voulez, puis <b>Copier l\'URL du webhook</b>.</li><li>Collez le lien ci-dessous et enregistrez, puis envoyez un essai.</li></ol>' +
+        entree('rg-discord', 'Lien du webhook', r.discord_webhook, 'type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false"') +
+        '<p class="aide">' + (r.discord_webhook ? '<span class="etat ok">Relié</span> Ce lien permet d\'écrire dans le salon : ne le partagez pas.' : '<span class="etat neutre">Pas relié</span> Aucun message n\'est envoyé.') + '</p>' +
+        '<div class="boutons-c"><button class="btn or" data-act="discordOk">Enregistrer</button>' + (r.discord_webhook ? '<button class="btn" data-act="discordEssai">Envoyer un message d\'essai</button><button class="btn danger" data-act="discordRetirer">Retirer</button>' : '') + '</div></div>' : '');
   };
   function ouvrirGrade(id) {
     const g = id ? S.d.grades.find(x => x.id === id) : null, sys = g && g.systeme;
@@ -3273,6 +3279,9 @@
       else if (a === 'retour') retourPret(id, b.dataset.e);
       else if (a === 'exportTresor') exporterTresor();
       else if (a === 'exportRetards') exporterRetards();
+      else if (a === 'discordOk') { maj(await api('enregistrerDiscord', { url: $('rg-discord').value })); toast(S.d.reglages.discord_webhook ? 'Webhook enregistré. Envoyez un essai pour vérifier.' : 'Webhook retiré.'); }
+      else if (a === 'discordEssai') { await api('essaiDiscord'); toast('Message d\'essai envoyé : regardez le salon Discord.'); }
+      else if (a === 'discordRetirer') { if (confirm('Retirer le webhook ? Plus aucun événement ne sera annoncé sur Discord.')) { maj(await api('enregistrerDiscord', { url: '' })); toast('Webhook retiré.'); } }
       else if (a === 'reglages') { maj(await api('enregistrerReglages', { taux_defaut: $('rg-taux').value, citoyennete: $('rg-cit').value, lancement: $('rg-lanc').value })); toast('Réglages enregistrés.'); }
     } catch (e) { toast(msg(e), true); }
   }

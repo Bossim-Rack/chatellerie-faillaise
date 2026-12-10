@@ -170,6 +170,19 @@ async function precharger_(db, req) {
 }
 
 /* ---------------- Exécution d'un appel ---------------- */
+/** Envoie un message sortant (webhook). Rend '' si tout va bien, sinon l'erreur en clair (l'enregistrement, lui, est déjà fait). */
+async function envoyer_(m) {
+  try {
+    const r = await fetch(m.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m.corps), signal: AbortSignal.timeout(8000) });
+    if (r.ok) return '';
+    const t = (await r.text().catch(() => '')).slice(0, 200);
+    console.log('Webhook refusé : ' + r.status + ' ' + t);
+    return r.status === 404 || r.status === 401 ? 'Discord ne reconnaît pas ce webhook (il a peut-être été supprimé). Recréez-le dans Discord et recollez le lien.' : 'Discord a refusé le message (erreur ' + r.status + ').';
+  } catch (e) {
+    console.log('Webhook injoignable : ' + String(e && e.message || e));
+    return 'Discord est injoignable pour le moment. Réessayez dans un instant.';
+  }
+}
 async function executer_(env, req, tache) {
   for (let essai = 0; ; essai++) {
     let ctx;
@@ -182,7 +195,7 @@ async function executer_(env, req, tache) {
       continue;
     }
     // --- partie synchrone : Code.gs travaille en mémoire ---
-    CTX = ctx; MEMO_ = {};
+    CTX = ctx; MEMO_ = {}; SORTIES_ = [];
     let reponse;
     try {
       if (!ctx.tables.Grades.length) installer();   // base toute neuve (aperçu local)
@@ -190,7 +203,7 @@ async function executer_(env, req, tache) {
     } catch (e) {
       reponse = { ok: false, erreur: String(e && e.message || e) };
     }
-    const ops = ctx.ops; CTX = null;
+    const ops = ctx.ops, sorties = reponse.ok ? SORTIES_ : []; CTX = null; SORTIES_ = [];
     // --- écritures : une seule transaction ---
     if (ops.length) {
       try { await env.DB.batch(ops.map(o => env.DB.prepare(o.sql).bind(...o.params))); }
@@ -198,6 +211,12 @@ async function executer_(env, req, tache) {
         if (reponse.ok && essai < 2 && /constraint|UNIQUE/i.test(String(e && e.message || e))) continue;   // collision avec un autre appel simultané : on rejoue
         if (reponse.ok) reponse = { ok: false, erreur: 'Enregistrement impossible, réessayez dans un instant. (' + String(e && e.message || e).slice(0, 120) + ')' };
       }
+    }
+    // --- messages sortants (Discord), seulement une fois l'enregistrement réussi ---
+    if (reponse.ok && sorties.length) {
+      const res = await Promise.all(sorties.map(envoyer_));
+      const rate = res.find((r, i) => sorties[i].essai && r);
+      if (rate) reponse = { ok: false, erreur: rate };
     }
     return reponse;
   }
