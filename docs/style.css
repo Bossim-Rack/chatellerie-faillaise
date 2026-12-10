@@ -1307,3 +1307,17 @@ td .civ.garde-c, td .civ.clan-c { margin-left: 4px; font-size: .72rem; }
 .cc-membres ul { margin: 4px 0 0; padding-left: 18px; columns: 2; column-gap: 18px; }
 .cc-membres li small { color: var(--encre-douce); }
 .cl-membres { max-height: 220px; overflow: auto; margin-top: 6px; }
+
+/* ---------- Planning : secteurs (intendance / garde / diplomatie) ---------- */
+.ev { border-left: 4px solid var(--sc, var(--or-fonce)); background: color-mix(in srgb, var(--sc, transparent) 26%, var(--panneau2)); }
+.ev:hover, .ev:focus-visible { border-color: var(--sc, var(--or)); }
+.ag-leg { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: -4px 0 12px; font-size: .8rem; color: var(--doux); }
+.ag-leg span, .ev-sect-l { display: inline-flex; align-items: center; gap: 6px; }
+.ag-leg i, .ev-sect i, .ev-sect-l i { width: 12px; height: 12px; border-radius: 3px; background: var(--sc); flex: none; }
+.ev-sect { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.ev-sect label { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid var(--trait); border-radius: 999px; cursor: pointer; font-size: .88rem; background: var(--panneau2); }
+.ev-sect input { position: absolute; opacity: 0; pointer-events: none; }
+.ev-sect label:has(input:checked) { border-color: var(--sc); background: color-mix(in srgb, var(--sc) 22%, var(--panneau2)); color: var(--texte); font-weight: 600; }
+.ev-sect label:has(input:focus-visible) { outline: 2px solid var(--sc); outline-offset: 2px; }
+.ev-sect-l { margin: 0 0 6px; font-weight: 600; color: var(--sc); }
+.rappels .rap { border-left: 4px solid var(--sc, transparent); padding-left: 10px; }

@@ -44,7 +44,7 @@ const TABLES = {
   Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere', 'budget'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
   Primes: ['id', 'membre', 'semaine', 'montant', 'motif', 'par', 'le'],
   Frais: ['id', 'membre', 'nom', 'date', 'montant', 'motif', 'statut', 'traite_par', 'traite_le', 'commentaire', 'mouvement', 'le'],   // notes de frais : statut attente | validee | refusee
-  Agenda: ['id', 'date', 'heure', 'titre', 'description', 'notifier', 'vus', 'par', 'le'],   // planning des intendants ; notifier / vus = listes JSON d'ids de comptes
+  Agenda: ['id', 'date', 'heure', 'titre', 'description', 'notifier', 'vus', 'par', 'le', 'secteur'],   // secteur : intendance | garde | diplomatie   // planning des intendants ; notifier / vus = listes JSON d'ids de comptes
   Gardes: ['id', 'nom', 'grade', 'bataillon', 'fonction', 'thanerie', 'incorporation', 'serment', 'salaire', 'compte', 'statut', 'note', 'modifie_par', 'modifie_le', 'superieur'],   // superieur = id de la fiche du supérieur direct (vide : rattachement automatique) ; effectifs de la garde (sans compte obligatoire ; compte = compte associé)   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail']
@@ -712,6 +712,7 @@ function enregistrerNomAppli_(qui, a) {
 }
 
 // ---------- Planning des intendants : événements + rappels sur la page d'accueil des comptes notifiés ----------
+const SECTEURS_AGENDA_ = ['intendance', 'garde', 'diplomatie'];
 const listeIds_ = v => { try { const l = JSON.parse(v || '[]'); return Array.isArray(l) ? l.map(String) : []; } catch (e) { return []; } };
 function enregistrerEvenement_(qui, a) {
   const tous = lire_('Agenda'), ex = a.id ? tous.find(x => x.id === String(a.id)) : null;
@@ -724,10 +725,11 @@ function enregistrerEvenement_(qui, a) {
   if (heure && !/^([01]\d|2[0-3]):[0-5]\d$/.test(heure)) throw new Error('Heure invalide (hh:mm).');
   const comptes = lire_('Comptes').filter(c => c.actif === '1').map(c => c.id);
   const notifier = (Array.isArray(a.notifier) ? a.notifier : []).map(String).filter(id => comptes.indexOf(id) >= 0);
+  const secteur = SECTEURS_AGENDA_.indexOf(String(a.secteur || '')) >= 0 ? String(a.secteur) : 'intendance';
   const o = ex || { id: uid_('ev'), par: qui.nom, le: maintenant_(), vus: '[]' };
   // un rappel modifié (date, heure ou titre) réapparaît chez tout le monde
   const change = ex && (ex.date !== date || ex.heure !== heure || ex.titre !== titre);
-  Object.assign(o, { date, heure, titre, description: texte_(a.description, 1000), notifier: JSON.stringify(notifier), vus: change ? '[]' : (o.vus || '[]') });
+  Object.assign(o, { date, heure, titre, secteur, description: texte_(a.description, 1000), notifier: JSON.stringify(notifier), vus: change ? '[]' : (o.vus || '[]') });
   ecrire_('Agenda', o);
   journal_(qui.nom, ex ? 'Planning : événement modifié' : 'Planning : nouvel événement', date + (heure ? ' ' + heure : '') + ' — ' + titre + (notifier.length ? ' (' + notifier.length + ' rappel(s))' : ''));
   return donnees_(qui);
@@ -742,7 +744,8 @@ function supprimerEvenement_(qui, a) {
 function planningPublic_() {
   const r = reglages_();
   return { aujourdhui: aujourdhui_(), reglages: { nom_appli: r.nom_appli },
-    agenda: lire_('Agenda').map(x => ({ id: x.id, date: x.date, heure: x.heure, titre: x.titre, description: x.description, notifier: [], vus: [] })) };
+    grades: lire_('Grades').filter(g => /diplomate/i.test(g.nom)).map(g => ({ id: g.id, nom: g.nom, couleur: g.couleur })),
+    agenda: lire_('Agenda').map(x => ({ id: x.id, date: x.date, heure: x.heure, titre: x.titre, secteur: x.secteur || 'intendance', description: x.description, notifier: [], vus: [] })) };
 }
 /** Le compte connecté masque un rappel de sa page d'accueil. */
 function rappelVu_(qui, a) {

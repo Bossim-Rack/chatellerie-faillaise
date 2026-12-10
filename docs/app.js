@@ -373,7 +373,7 @@
     if (!r.length) return '';
     const quand = x => x.date === S.d.aujourdhui ? 'Aujourd\'hui' : x.date === ajout(S.d.aujourdhui, 1) ? 'Demain' : x.date < S.d.aujourdhui ? 'Hier' : JOURS[(dateUTC(x.date).getUTCDay() + 6) % 7] + ' ' + fmtCourt(x.date);
     return '<section class="carte rappels"><div class="tete"><h3>🔔 Rappels</h3>' + (S.d.moi ? '<button class="btn lien" data-act="aller" data-p="intendance">Ouvrir le planning</button>' : '') + '</div>' +
-      r.map(x => '<div class="rap' + (x.date <= S.d.aujourdhui ? ' proche' : '') + '"><div class="rap-q"><b>' + esc(quand(x)) + '</b>' + (x.heure ? '<span>' + esc(x.heure) + '</span>' : '') + '</div>' +
+      r.map(x => '<div class="rap' + (x.date <= S.d.aujourdhui ? ' proche' : '') + '" style="--sc:' + esc(couleurSecteur(secteurEv(x)[0])) + '"><div class="rap-q"><b>' + esc(quand(x)) + '</b>' + (x.heure ? '<span>' + esc(x.heure) + '</span>' : '') + '</div>' +
         '<div class="rap-t"><b>' + esc(x.titre) + '</b>' + (x.description ? '<p>' + esc(x.description) + '</p>' : '') + '<small>Ajouté par ' + esc(x.par) + '</small></div>' +
         '<button class="btn petit" data-act="rappelVu" data-id="' + esc(x.id) + '" title="Ne plus afficher ce rappel">✓ Vu</button></div>').join('') + '</section>';
   };
@@ -381,9 +381,14 @@
   // ---------- Planning des intendants ----------
   const evsDu = date => (S.d.agenda || []).filter(e => e.date === date).sort((a, b) => (a.heure || '99').localeCompare(b.heure || '99') || a.titre.localeCompare(b.titre));
   const nomCompte = id => { const m = S.d.membres.find(x => x.id === id); return m ? m.nom : '?'; };
-  const pastilleEv = e => '<button class="ev" data-act="evOuvrir" data-id="' + esc(e.id) + '" title="' + esc(e.titre + (e.description ? ' — ' + e.description : '')) + '">' +
+  // secteurs du planning : intendance en bleu, garde en rouge, diplomatie dans la couleur du grade « Diplomate »
+  const SECTEURS = [['intendance', 'Intendance', '🏛'], ['garde', 'Garde', '⚔'], ['diplomatie', 'Diplomatie', '🕊']];
+  const couleurSecteur = s => s === 'garde' ? '#c0392b' : s === 'diplomatie' ? ((S.d.grades || []).find(g => normal(g.nom) === 'diplomate') || { couleur: '#5d6d7e' }).couleur : '#2e6fd1';
+  const secteurEv = e => SECTEURS.find(x => x[0] === e.secteur) || SECTEURS[0];
+  const pastilleEv = e => '<button class="ev" style="--sc:' + esc(couleurSecteur(secteurEv(e)[0])) + '" data-act="evOuvrir" data-id="' + esc(e.id) + '" title="' + esc(secteurEv(e)[1] + ' — ' + e.titre + (e.description ? ' — ' + e.description : '')) + '">' +
     (e.heure ? '<span class="ev-h">' + esc(e.heure) + '</span>' : '') + '<span class="ev-t">' + esc(e.titre) + '</span>' +
     (e.notifier.length ? '<span class="ev-n" title="Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '">🔔' + e.notifier.length + '</span>' : '') + '</button>';
+  const legendeSecteurs = () => '<div class="ag-leg">' + SECTEURS.map(x => '<span style="--sc:' + esc(couleurSecteur(x[0])) + '"><i></i>' + x[1] + '</span>').join('') + '</div>';
   RENDUS.intendance = () => {
     const auj = S.d.aujourdhui, mois = S.f.ivue === 'mois', ref = S.f.idate || auj, ed = !!S.d.moi;   // tout compte connecté modifie ; sans connexion, lecture seule
     const MOIS_N = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -411,7 +416,7 @@
     $('page').innerHTML = entete('Planning des intendants', 'Les comptes notifiés voient un rappel sur leur page d\'accueil à partir de 7 jours avant l\'événement.') +
       '<div class="ag-barre"><div class="onglets ag-vues"><button class="' + (mois ? '' : 'on') + '" data-act="ivue" data-v="sem">Hebdomadaire</button><button class="' + (mois ? 'on' : '') + '" data-act="ivue" data-v="mois">Mensuel</button></div>' +
       '<div class="ag-nav"><button class="btn petit" data-act="inav" data-d="-1" aria-label="Précédent">◀</button><b>' + esc(titre) + '</b><button class="btn petit" data-act="inav" data-d="1" aria-label="Suivant">▶</button><button class="btn petit" data-act="inav" data-d="0">Aujourd\'hui</button></div></div>' +
-      corps;
+      legendeSecteurs() + corps;
   };
   function ouvrirEvenement(id, date) {
     const e = id ? (S.d.agenda || []).find(x => x.id === id) : null, ed = !!S.d.moi;
@@ -421,16 +426,18 @@
     fenetre({
       titre: e ? (ed ? 'Modifier l\'événement' : e.titre) : 'Nouvel événement',
       html: ed ? '<div class="rang">' + entree('ev-t', 'Titre', e ? e.titre : '', 'maxlength="80"') + '</div>' +
+        '<div class="champ"><span>Secteur</span><div class="ev-sect" id="ev-s" role="radiogroup">' + SECTEURS.map(x => '<label style="--sc:' + esc(couleurSecteur(x[0])) + '"><input type="radio" name="ev-s" value="' + x[0] + '"' + (secteurEv(e || {})[0] === x[0] ? ' checked' : '') + '><i></i>' + x[2] + ' ' + x[1] + '</label>').join('') + '</div></div>' +
         '<div class="rang">' + entree('ev-d', 'Date', e ? e.date : date || S.d.aujourdhui, 'type="date"') + entree('ev-h', 'Heure', e ? e.heure : '', 'type="time"') + '</div>' +
         zone('ev-desc', 'Description', e ? e.description : '', 'rows="3" maxlength="1000"') +
         champ('', 'Qui notifier (rappel sur sa page d\'accueil)', '<div class="coches" id="ev-n">' + comptes.map(m => '<label class="' + (notif.indexOf(m.id) >= 0 ? 'on' : '') + '"><input type="checkbox" value="' + esc(m.id) + '"' + (notif.indexOf(m.id) >= 0 ? ' checked' : '') + '> ' + esc(m.nom) + '</label>').join('') + '</div>') +
         (e ? '<p class="aide">Ajouté par ' + esc(e.par) + '.</p>' : '')
-        : '<p><b>' + esc(fmtJ(e.date)) + (e.heure ? ' à ' + esc(e.heure) : '') + '</b></p>' + (e.description ? '<p>' + esc(e.description) + '</p>' : '') + (e.notifier.length ? '<p class="aide">Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '</p>' : ''),
+        : '<p class="ev-sect-l" style="--sc:' + esc(couleurSecteur(secteurEv(e)[0])) + '"><i></i>' + secteurEv(e)[2] + ' ' + secteurEv(e)[1] + '</p><p><b>' + esc(fmtJ(e.date)) + (e.heure ? ' à ' + esc(e.heure) : '') + '</b></p>' + (e.description ? '<p>' + esc(e.description) + '</p>' : '') + (e.notifier.length ? '<p class="aide">Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '</p>' : ''),
       ouvert: () => { if ($('ev-n')) $('ev-n').addEventListener('change', ev => { ev.target.closest('label').classList.toggle('on', ev.target.checked); }); if ($('ev-t') && !e) $('ev-t').focus(); },
       boutons: ed ? [].concat(e ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer « ' + e.titre + ' » ?', f: async () => { maj(await api('supprimerEvenement', { id: e.id })); toast('Événement supprimé.'); } }] : [],
         [{ t: e ? 'Enregistrer' : 'Ajouter', cls: 'or', f: async () => {
           const notifier = Array.from(document.querySelectorAll('#ev-n input:checked')).map(x => x.value);
-          maj(await api('enregistrerEvenement', { id: e ? e.id : '', titre: val('ev-t'), date: val('ev-d'), heure: val('ev-h'), description: val('ev-desc'), notifier }));
+          const sct = document.querySelector('#ev-s input:checked');
+          maj(await api('enregistrerEvenement', { id: e ? e.id : '', secteur: sct ? sct.value : 'intendance', titre: val('ev-t'), date: val('ev-d'), heure: val('ev-h'), description: val('ev-desc'), notifier }));
           toast(e ? 'Événement modifié.' : 'Événement ajouté.');
         } }]) : [{ t: 'Fermer' }]
     });
