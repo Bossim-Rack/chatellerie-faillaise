@@ -381,9 +381,9 @@
   // ---------- Planning des intendants ----------
   const evsDu = date => (S.d.agenda || []).filter(e => e.date === date).sort((a, b) => (a.heure || '99').localeCompare(b.heure || '99') || a.titre.localeCompare(b.titre));
   const nomCompte = id => { const m = S.d.membres.find(x => x.id === id); return m ? m.nom : '?'; };
-  // secteurs du planning : intendance en bleu, garde en rouge, diplomatie dans la couleur du grade « Diplomate »
+  // secteurs du planning : intendance en bleu, garde en rouge, diplomatie en vert
   const SECTEURS = [['intendance', 'Intendance', '🏛'], ['garde', 'Garde', '⚔'], ['diplomatie', 'Diplomatie', '🕊']];
-  const couleurSecteur = s => s === 'garde' ? '#c0392b' : s === 'diplomatie' ? ((S.d.grades || []).find(g => normal(g.nom) === 'diplomate') || { couleur: '#5d6d7e' }).couleur : '#2e6fd1';
+  const couleurSecteur = s => s === 'garde' ? '#c0392b' : s === 'diplomatie' ? '#2e9e5b' : '#2e6fd1';
   const secteurEv = e => SECTEURS.find(x => x[0] === e.secteur) || SECTEURS[0];
   const pastilleEv = e => '<button class="ev" style="--sc:' + esc(couleurSecteur(secteurEv(e)[0])) + '" data-act="evOuvrir" data-id="' + esc(e.id) + '" title="' + esc(secteurEv(e)[1] + ' — ' + e.titre + (e.description ? ' — ' + e.description : '')) + '">' +
     (e.heure ? '<span class="ev-h">' + esc(e.heure) + '</span>' : '') + '<span class="ev-t">' + esc(e.titre) + '</span>' +
