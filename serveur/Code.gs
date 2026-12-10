@@ -26,7 +26,8 @@ const TABLES = {
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries', 'thanerie', 'ferme_le'],   // thanerie : entreprise dépendant d'une thanerie (pas de taxe à la Châtellerie)
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux'],
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
-  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere'],
+  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde'],   // clan = id du clan ; garde = '1' (citoyenneté offerte)
+  Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le'],
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
   Tresor: ['id', 'date', 'semaine', 'sens', 'categorie', 'montant', 'libelle', 'ref', 'par', 'le'],
@@ -61,7 +62,7 @@ const DROITS_NOUVEAUX = {
   garde: { lois: 1, planning: 1, armurerie: 1, justice: 1, prison: 1, recherches: 1 },
   recrue: { lois: 1, planning: 1, recherches: 1 }
 };
-const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', lancement: '', taux_empire: '5', nom_appli: 'Châtellerie de Faillaise' };
+const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', citoyennete_clan: '30', lancement: '', taux_empire: '5', nom_appli: 'Châtellerie de Faillaise' };
 
 // =====================================================================
 //  Point d'entrée : la page envoie { action, jeton, args } en POST
@@ -85,6 +86,7 @@ const ACTIONS = {
   donnees: [null, 0, (c) => { initBareme_(); verrou_(loyersAuto_); return donnees_(c); }],
   monMotDePasse: [null, 0, (c, a) => monMotDePasse_(c, a)],
   enregistrerCompte: ['comptes', 2, (c, a) => enregistrerCompte_(c, a)],
+  supprimerCompte: ['comptes', 2, (c, a) => supprimerCompte_(c, a)],
   majMembre: ['garde', 2, (c, a) => majMembre_(c, a)],
   enregistrerFicheGarde: ['garde', 2, (c, a) => enregistrerFicheGarde_(c, a)],
   muterGardes: ['garde', 2, (c, a) => muterGardes_(c, a)],
@@ -120,6 +122,9 @@ const ACTIONS = {
   lirePlan: ['maisons', 1, (c, a) => lirePlan_(a)],
   reperesPlan: ['maisons', 2, (c, a) => reperesPlan_(c, a)],
   enregistrerCitoyen: ['citoyennete', 2, (c, a) => enregistrerCitoyen_(c, a)],
+  enregistrerClan: ['citoyennete', 2, (c, a) => enregistrerClan_(c, a)],
+  supprimerClan: ['citoyennete', 2, (c, a) => supprimerClan_(c, a)],
+  citoyensGardes: ['citoyennete', 2, (c, a) => citoyensGardes_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
   payerEmpire: ['tresor', 2, (c, a) => payerEmpire_(c, a)],
@@ -491,7 +496,7 @@ function donnees_(c) {
     d.entreprisesLieux = lire_('Etablissements').filter(e => e.categorie === 'entreprise')
       .map(e => ({ id: e.id, nom: e.nom, type: e.type, proprietaire: cits[e.proprietaire_id] || e.proprietaire || '', adresse: e.adresse, actif: e.actif, loyer: e.loyer, depuis: e.depuis }));
   }
-  if (voit('citoyennete') || bil) d.citoyens = lire_('Citoyens').map(sans_);
+  if (voit('citoyennete') || bil) { d.citoyens = lire_('Citoyens').map(sans_); d.clans = lire_('Clans').map(sans_); }
   else if (voit('entreprises') || voit('thaneries') || voit('maisons')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
   const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil, taxe_empire: voit('tresor') || bil };
   // loyers des entreprises installées sur un lieu du plan : visibles depuis la page Maisons (carte « Loyers perçus »)
@@ -526,6 +531,22 @@ function enregistrerCompte_(qui, a) {
   if (!tous.some(x => x.actif === '1' && x.grade === 'jarl' && x !== o) && !(o.actif === '1' && o.grade === 'jarl')) throw new Error('Il faut garder au moins un Jarl actif.');
   ecrire_('Comptes', o);
   journal_(qui.nom, ex ? 'Compte modifié' : 'Compte créé', nom + ' (' + g.nom + ')' + (a.reinitialiser ? ' — mot de passe réinitialisé' : '') + (o.actif ? '' : ' — désactivé'));
+  return donnees_(qui);
+}
+/** Bouton « Supprimer le compte » (ou « Rétablir ») : le compte est désactivé, son historique reste dans les registres. */
+function supprimerCompte_(qui, a) {
+  if (!peutSupprimerComptes_(qui)) throw new Error('Seuls le Jarl, le Chambellan et l\'Intendant peuvent supprimer ou rétablir un compte.');
+  const tous = lire_('Comptes'), c = tous.find(x => x.id === String(a.id || ''));
+  if (!c) throw new Error('Compte introuvable.');
+  const retablir = !!a.retablir;
+  if (!retablir) {
+    if (c.id === qui.id) throw new Error('Vous ne pouvez pas supprimer votre propre compte.');
+    if (c.grade === 'jarl' && !estJarl_(qui)) throw new Error('Seul le Jarl peut supprimer le compte d\'un Jarl.');
+    if (c.grade === 'jarl' && !tous.some(x => x !== c && x.actif === '1' && x.grade === 'jarl')) throw new Error('Il faut garder au moins un Jarl actif.');
+  } else if (tous.some(x => x !== c && x.actif === '1' && normal_(x.nom) === normal_(c.nom))) throw new Error('Un autre compte actif porte déjà le nom « ' + c.nom + ' ».');
+  c.actif = retablir ? '1' : ''; c.modifie_par = qui.nom; c.modifie_le = maintenant_();
+  ecrire_('Comptes', c);
+  journal_(qui.nom, retablir ? 'Compte rétabli' : 'Compte supprimé', c.nom);
   return donnees_(qui);
 }
 /** Supprimer (désactiver) ou rétablir un compte : réservé au Jarl, au Chambellan et à l'Intendant. */
@@ -1220,7 +1241,7 @@ function declarer_(qui, a) {
     ids.forEach(id => {
       const c = cits.find(x => x.id === id);
       if (!c || deja[id]) return;
-      const m = Number(c.montant !== '' ? c.montant : reglages_().citoyennete) || 0;
+      const m = montantCit_(c);
       if (!m) return;
       payer_(qui, 'citoyennete', c.id, semCit, m, 'Citoyenneté ' + c.nom + ' (avec la déclaration de ' + e.nom + ')');
       n++; total += m;
@@ -1386,6 +1407,62 @@ function lirePlan_(a) {
 }
 
 // ---------- Citoyenneté ----------
+/** Montant hebdomadaire d'un citoyen : garde → 0 ; montant propre ; membre d'un clan banneret → tarif des clans ; sinon le tarif normal. */
+function montantCit_(c) {
+  if (c.garde === '1') return 0;
+  if (String(c.montant || '').trim() !== '') return Number(c.montant) || 0;
+  const r = reglages_();
+  if (c.clan) { const k = lire_('Clans').find(x => x.id === c.clan && x.actif === '1'); if (k && k.banneret === '1') return Number(r.citoyennete_clan) || 0; }
+  return Number(r.citoyennete) || 0;
+}
+/** Recense ou modifie un clan ; « membres » = ids des citoyens qui en font partie (les autres en sont retirés). */
+function enregistrerClan_(qui, a) {
+  const tous = lire_('Clans'), ex = a.id ? tous.find(x => x.id === String(a.id)) : null;
+  if (a.id && !ex) throw new Error('Clan introuvable.');
+  const nom = texte_(a.nom, 60);
+  if (!nom) throw new Error('Donnez le nom du clan.');
+  if (tous.some(x => x !== ex && x.actif === '1' && normal_(x.nom) === normal_(nom))) throw new Error('Le clan « ' + nom + ' » est déjà recensé.');
+  const o = ex || { id: uid_('k'), actif: '1' };
+  Object.assign(o, { nom, lieu: texte_(a.lieu, 80), chef: texte_(a.chef, 60), banneret: a.banneret ? '1' : '', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Clans', o);
+  if (Array.isArray(a.membres)) {
+    const ids = a.membres.map(String);
+    lire_('Citoyens').forEach(c => {
+      const dedans = ids.indexOf(c.id) >= 0;
+      if (dedans && c.clan !== o.id) { c.clan = o.id; ecrire_('Citoyens', c); }
+      else if (!dedans && c.clan === o.id) { c.clan = ''; ecrire_('Citoyens', c); }
+    });
+  }
+  if (a.tarif !== undefined && String(a.tarif).trim() !== '') {
+    const t = String(montant_(a.tarif, 'Citoyenneté des clans bannerets'));
+    const g = lire_('Reglages').find(x => x.id === 'citoyennete_clan') || { id: 'citoyennete_clan' };
+    if (g.valeur !== t) { g.valeur = t; ecrire_('Reglages', g); }
+  }
+  journal_(qui.nom, ex ? 'Clan modifié' : 'Clan recensé', nom + (o.banneret === '1' ? ' (banneret)' : '') + (Array.isArray(a.membres) ? ' — ' + a.membres.length + ' membre(s)' : ''));
+  return donnees_(qui);
+}
+function supprimerClan_(qui, a) {
+  const k = trouver_('Clans', a.id, 'Clan');
+  lire_('Citoyens').filter(c => c.clan === k.id).forEach(c => { c.clan = ''; ecrire_('Citoyens', c); });
+  supprimer_('Clans', [k._ligne]);
+  journal_(qui.nom, 'Clan supprimé', k.nom);
+  return donnees_(qui);
+}
+/** Carte citoyen d'un garde : créée si besoin (citoyenneté offerte), sinon la carte existante est marquée « garde ». */
+function citoyenDuGarde_(qui, g) {
+  const cits = lire_('Citoyens'), c = cits.find(x => x.actif === '1' && normal_(x.nom) === normal_(g.nom));
+  if (c) { if (c.garde !== '1') { c.garde = '1'; c.modifie_par = qui.nom; c.modifie_le = maintenant_(); ecrire_('Citoyens', c); return 'marquee'; } return ''; }
+  const debut = lundi_(dateValide_(g.incorporation) || aujourdhui_());
+  ecrire_('Citoyens', { id: uid_('c'), nom: g.nom, montant: '', depuis: debut, premiere: dateValide_(g.incorporation) || aujourdhui_(), actif: '1', statut: 'roturier', ethnie: '', fonction: 'Garde', note: '', clan: '', garde: '1', modifie_par: qui.nom, modifie_le: maintenant_() });
+  return 'creee';
+}
+/** Crée (ou marque) les cartes citoyen de tous les gardes en service qui n'en ont pas. */
+function citoyensGardes_(qui) {
+  let creees = 0, marquees = 0;
+  lire_('Gardes').filter(g => g.statut !== 'parti').forEach(g => { const r = citoyenDuGarde_(qui, g); if (r === 'creee') creees++; else if (r === 'marquee') marquees++; });
+  journal_(qui.nom, 'Citoyenneté : cartes des gardes', creees + ' créée(s), ' + marquees + ' marquée(s) « garde »');
+  const d = donnees_(qui); d.resultat = { creees, marquees }; return d;
+}
 function enregistrerCitoyen_(qui, a) {
   const tous = lire_('Citoyens');
   const ex = a.id ? tous.find(x => x.id === String(a.id)) : null;
@@ -1398,6 +1475,12 @@ function enregistrerCitoyen_(qui, a) {
   Object.assign(o, { nom, montant: String(a.montant == null ? '' : a.montant).trim() === '' ? '' : String(montant_(a.montant)), depuis,
     statut: a.statut === 'noble' ? 'noble' : 'roturier', ethnie: texte_(a.ethnie, 40), fonction: texte_(a.fonction, 60), premiere: dateValide_(a.premiere) || depuis,
     actif: a.actif === false ? '' : '1', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
+  if (a.clan !== undefined) {
+    const clan = String(a.clan || '');
+    if (clan && !lire_('Clans').some(k => k.id === clan && k.actif === '1')) throw new Error('Clan introuvable.');
+    o.clan = clan;
+  }
+  if (a.garde !== undefined) o.garde = a.garde ? '1' : '';
   ecrire_('Citoyens', o);
   journal_(qui.nom, ex ? 'Citoyen modifié' : 'Citoyen inscrit', nom);
   return donnees_(qui);
@@ -1409,7 +1492,8 @@ function encaisserCitoyennete_(qui, a) {
   const semaines = (Array.isArray(a.semaines) ? a.semaines : []).map(semaine_).filter((s, i, t) => t.indexOf(s) === i).sort();
   if (!semaines.length) throw new Error('Choisissez au moins une semaine.');
   if (semaines.length > 52) throw new Error('52 semaines au maximum en une fois.');
-  const m = Number(c.montant !== '' ? c.montant : reglages_().citoyennete) || 0;
+  const m = montantCit_(c);
+  if (!m) throw new Error(c.nom + ' ne paie pas de citoyenneté (' + (c.garde === '1' ? 'garde' : 'montant à 0') + ').');
   semaines.forEach(s => payer_(qui, 'citoyennete', c.id, s, m, 'Citoyenneté ' + c.nom, a.note));
   journal_(qui.nom, 'Citoyenneté', c.nom + ' : ' + semaines.length + ' semaine(s), ' + (m * semaines.length) + ' septimes');
   return donnees_(qui);
@@ -2072,6 +2156,7 @@ function enregistrerFicheGarde_(qui, a) {
     compte, statut: STATUTS_GARDE_.indexOf(a.statut) >= 0 ? a.statut : 'actif', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Gardes', o);
   journal_(qui.nom, ex ? 'Garde : fiche modifiée' : 'Garde : nouvelle recrue inscrite', nom + ' (' + grade + ')');
+  if (!ex && o.statut !== 'parti') citoyenDuGarde_(qui, o);   // une recrue reçoit sa carte citoyen (citoyenneté offerte)
   return donnees_(qui);
 }
 /** Place un ou plusieurs gardes sous un autre chef (glisser-déposer dans la pyramide, ou transfert de tous les hommes d'un chef). superieur vide = rattachement automatique. */
