@@ -44,7 +44,7 @@ const TABLES = {
   Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere', 'budget'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
   Primes: ['id', 'membre', 'semaine', 'montant', 'motif', 'par', 'le'],
   Frais: ['id', 'membre', 'nom', 'date', 'montant', 'motif', 'statut', 'traite_par', 'traite_le', 'commentaire', 'mouvement', 'le'],   // notes de frais : statut attente | validee | refusee
-  Agenda: ['id', 'date', 'heure', 'titre', 'description', 'notifier', 'vus', 'par', 'le', 'secteur'],   // secteur : intendance | garde | diplomatie   // planning des intendants ; notifier / vus = listes JSON d'ids de comptes
+  Agenda: ['id', 'date', 'heure', 'titre', 'description', 'notifier', 'vus', 'par', 'le', 'secteur', 'recurrence', 'fin'],   // recurrence : '' | hebdo | mensuel ; fin : dernière date (vide = sans fin)   // secteur : intendance | garde | diplomatie   // planning des intendants ; notifier / vus = listes JSON d'ids de comptes
   Gardes: ['id', 'nom', 'grade', 'bataillon', 'fonction', 'thanerie', 'incorporation', 'serment', 'salaire', 'compte', 'statut', 'note', 'modifie_par', 'modifie_le', 'superieur'],   // superieur = id de la fiche du supérieur direct (vide : rattachement automatique) ; effectifs de la garde (sans compte obligatoire ; compte = compte associé)   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail']
@@ -87,6 +87,7 @@ const ACTIONS = {
   monMotDePasse: [null, 0, (c, a) => monMotDePasse_(c, a)],
   enregistrerCompte: ['comptes', 2, (c, a) => enregistrerCompte_(c, a)],
   supprimerCompte: ['comptes', 2, (c, a) => supprimerCompte_(c, a)],
+  autoriserSauvegarde: [null, 0, (c, a) => autoriserSauvegarde_(c, a)],
   majMembre: ['garde', 2, (c, a) => majMembre_(c, a)],
   enregistrerFicheGarde: ['garde', 2, (c, a) => enregistrerFicheGarde_(c, a)],
   muterGardes: ['garde', 2, (c, a) => muterGardes_(c, a)],
@@ -461,7 +462,7 @@ function donnees_(c) {
   const droits = {}; PAGES.forEach(p => { droits[p] = niveau_(c, p); });
   const comptes = lire_('Comptes');
   const d = {
-    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null,
+    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c), sauvegarde: peutSupprimerComptes_(c) || estAdmin_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null,
     grades: gs, statuts: sts, reglages: reglages_(), aujourdhui: aujourdhui_(),
     // la liste des membres (noms, grades) sert partout : missions, salaires…
     membres: comptes.filter(x => x.actif === '1' || voit('comptes')).map(x => {
@@ -474,8 +475,12 @@ function donnees_(c) {
   d.agenda = lire_('Agenda').map(x => Object.assign(sans_(x), { notifier: listeIds_(x.notifier), vus: listeIds_(x.vus) }));
   {   // rappels : événements d'aujourd'hui aux 7 prochains jours (et ceux d'hier), pour le compte connecté, pas encore marqués vus
     const auj = aujourdhui_(), hier = ajoutJours_(auj, -1), fin = ajoutJours_(auj, 7);
-    d.rappels = lire_('Agenda').filter(x => x.date >= hier && x.date <= fin && listeIds_(x.notifier).indexOf(c.id) >= 0 && listeIds_(x.vus).indexOf(c.id) < 0)
-      .map(x => ({ id: x.id, date: x.date, heure: x.heure, titre: x.titre, description: x.description, par: x.par }))
+    d.rappels = [];
+    lire_('Agenda').filter(x => listeIds_(x.notifier).indexOf(c.id) >= 0).forEach(x => {
+      const vus = listeIds_(x.vus);
+      occurrences_(x, hier, fin).forEach(dt => { if (vus.indexOf(x.recurrence ? c.id + '@' + dt : c.id) < 0) d.rappels.push({ id: x.id, date: dt, heure: x.heure, titre: x.titre, description: x.description, par: x.par, secteur: x.secteur || 'intendance', recurrence: x.recurrence || '' }); });
+    });
+    d.rappels = d.rappels
       .sort((p, q) => (p.date + p.heure).localeCompare(q.date + q.heure));
   }
   if (voit('frais')) d.frais = lire_('Frais').filter(x => estAdmin_(c) || x.membre === c.id).map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 })).sort((a, b) => String(b.le).localeCompare(String(a.le)));
@@ -551,6 +556,13 @@ function supprimerCompte_(qui, a) {
 }
 /** Supprimer (désactiver) ou rétablir un compte : réservé au Jarl, au Chambellan et à l'Intendant. */
 const GRADES_SUPPRESSION_ = ['jarl', 'chambellan', 'intendant'];
+/** Sauvegardes (Cloudflare) : réservées au Jarl, au Chambellan, à l'Intendant et aux administrateurs. Le téléchargement est noté au journal. */
+function autoriserSauvegarde_(qui, a) {
+  if (!peutSupprimerComptes_(qui) && !estAdmin_(qui)) throw new Error('Seuls le Jarl, le Chambellan et l\'Intendant peuvent télécharger les sauvegardes.');
+  const quoi = { exporterTout: 'Sauvegarde téléchargée', lireSauvegarde: 'Sauvegarde automatique téléchargée', sauvegarderMaintenant: 'Sauvegarde rangée' }[a.quoi];
+  if (quoi) journal_(qui.nom, quoi, a.le ? String(a.le).slice(0, 16).replace('T', ' ') : '');
+  return true;
+}
 function peutSupprimerComptes_(qui) {
   const g = grades_().find(x => x.id === qui.grade);
   return GRADES_SUPPRESSION_.indexOf(normal_(qui.grade)) >= 0 || (!!g && GRADES_SUPPRESSION_.indexOf(normal_(g.nom)) >= 0);
@@ -713,6 +725,17 @@ function enregistrerNomAppli_(qui, a) {
 
 // ---------- Planning des intendants : événements + rappels sur la page d'accueil des comptes notifiés ----------
 const SECTEURS_AGENDA_ = ['intendance', 'garde', 'diplomatie'];
+const RECURRENCES_ = { hebdo: 'chaque semaine', mensuel: 'chaque mois' };
+/** Dates d'un événement (répété ou non) comprises entre de et a (inclus). */
+function occurrences_(x, de, a) {
+  if (!x.recurrence) return x.date >= de && x.date <= a ? [x.date] : [];
+  const l = [], j = new Date(x.date + 'T12:00:00Z');
+  for (let d = de > x.date ? de : x.date; d <= a && (!x.fin || d <= x.fin); d = ajoutJours_(d, 1)) {
+    const k = new Date(d + 'T12:00:00Z');
+    if (x.recurrence === 'hebdo' ? k.getUTCDay() === j.getUTCDay() : k.getUTCDate() === j.getUTCDate()) l.push(d);
+  }
+  return l;
+}
 const listeIds_ = v => { try { const l = JSON.parse(v || '[]'); return Array.isArray(l) ? l.map(String) : []; } catch (e) { return []; } };
 function enregistrerEvenement_(qui, a) {
   const tous = lire_('Agenda'), ex = a.id ? tous.find(x => x.id === String(a.id)) : null;
@@ -726,12 +749,15 @@ function enregistrerEvenement_(qui, a) {
   const comptes = lire_('Comptes').filter(c => c.actif === '1').map(c => c.id);
   const notifier = (Array.isArray(a.notifier) ? a.notifier : []).map(String).filter(id => comptes.indexOf(id) >= 0);
   const secteur = SECTEURS_AGENDA_.indexOf(String(a.secteur || '')) >= 0 ? String(a.secteur) : 'intendance';
+  const recurrence = RECURRENCES_[a.recurrence] ? String(a.recurrence) : '';
+  const finR = recurrence && a.fin ? dateValide_(a.fin) : '';
+  if (finR && finR < date) throw new Error('La date de fin de la répétition est avant la première date.');
   const o = ex || { id: uid_('ev'), par: qui.nom, le: maintenant_(), vus: '[]' };
   // un rappel modifié (date, heure ou titre) réapparaît chez tout le monde
-  const change = ex && (ex.date !== date || ex.heure !== heure || ex.titre !== titre);
-  Object.assign(o, { date, heure, titre, secteur, description: texte_(a.description, 1000), notifier: JSON.stringify(notifier), vus: change ? '[]' : (o.vus || '[]') });
+  const change = ex && (ex.date !== date || ex.heure !== heure || ex.titre !== titre || (ex.recurrence || '') !== recurrence);
+  Object.assign(o, { date, heure, titre, secteur, recurrence, fin: finR, description: texte_(a.description, 1000), notifier: JSON.stringify(notifier), vus: change ? '[]' : (o.vus || '[]') });
   ecrire_('Agenda', o);
-  journal_(qui.nom, ex ? 'Planning : événement modifié' : 'Planning : nouvel événement', date + (heure ? ' ' + heure : '') + ' — ' + titre + (notifier.length ? ' (' + notifier.length + ' rappel(s))' : ''));
+  journal_(qui.nom, ex ? 'Planning : événement modifié' : 'Planning : nouvel événement', date + (heure ? ' ' + heure : '') + (recurrence ? ' (' + RECURRENCES_[recurrence] + ')' : '') + ' — ' + titre + (notifier.length ? ' (' + notifier.length + ' rappel(s))' : ''));
   return donnees_(qui);
 }
 function supprimerEvenement_(qui, a) {
@@ -745,13 +771,14 @@ function planningPublic_() {
   const r = reglages_();
   return { aujourdhui: aujourdhui_(), reglages: { nom_appli: r.nom_appli },
     grades: lire_('Grades').filter(g => /diplomate/i.test(g.nom)).map(g => ({ id: g.id, nom: g.nom, couleur: g.couleur })),
-    agenda: lire_('Agenda').map(x => ({ id: x.id, date: x.date, heure: x.heure, titre: x.titre, secteur: x.secteur || 'intendance', description: x.description, notifier: [], vus: [] })) };
+    agenda: lire_('Agenda').map(x => ({ id: x.id, date: x.date, heure: x.heure, titre: x.titre, secteur: x.secteur || 'intendance', recurrence: x.recurrence || '', fin: x.fin || '', description: x.description, notifier: [], vus: [] })) };
 }
 /** Le compte connecté masque un rappel de sa page d'accueil. */
 function rappelVu_(qui, a) {
   const e = lire_('Agenda').find(x => x.id === String(a.id || ''));
   if (!e || listeIds_(e.notifier).indexOf(qui.id) < 0) throw new Error('Rappel introuvable.');
-  const vus = listeIds_(e.vus); if (vus.indexOf(qui.id) < 0) vus.push(qui.id);
+  const cle = e.recurrence ? qui.id + '@' + (dateValide_(a.date) || '') : qui.id, limite = ajoutJours_(aujourdhui_(), -14);
+  const vus = listeIds_(e.vus).filter(v => v.indexOf('@') < 0 || v.split('@')[1] >= limite); if (vus.indexOf(cle) < 0) vus.push(cle);
   e.vus = JSON.stringify(vus); ecrire_('Agenda', e);
   return donnees_(qui);
 }
@@ -854,7 +881,7 @@ function purgerHistorique_() {
   effacer('Declarations', x => x.semaine < debut);
   effacer('Primes', x => x.semaine < debut);
   effacer('Frais', x => x.statut !== 'attente' && lundi_(x.date) < debut);
-  effacer('Agenda', x => x.date && lundi_(x.date) < debut);
+  effacer('Agenda', x => x.date && !(x.recurrence && (!x.fin || lundi_(x.fin) >= debut)) && lundi_(x.recurrence ? x.fin : x.date) < debut);
   effacer('Planning', x => x.semaine < debut);
   effacer('Prets', x => x.etat !== 'prete' && (dateValide_(x.retour) || dateValide_(x.sortie) || debut) < debut);
   effacer('Missions', x => (x.statut === 'terminee' || x.statut === 'annulee') && (dateValide_(x.fin) || dateValide_(x.debut) || debut) < debut);

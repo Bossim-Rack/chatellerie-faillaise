@@ -203,6 +203,55 @@ async function executer_(env, req, tache) {
   }
 }
 
+/* ---------------- Sauvegardes ----------------
+ * Format identique à celui que lit outils/importer-d1.mjs : { feuilles: { Table: [[colonnes…], [valeurs…], …] }, props }.
+ * Pour restaurer : npm run api:importer -- sauvegarde.json --remote
+ * Une copie est rangée automatiquement chaque lundi (table _sauvegardes, 8 dernières gardées). */
+const GARDER_SAUVEGARDES_ = 8, MORCEAU_ = 800000;
+async function instantane_(db) {
+  const noms = Object.keys(TABLES);
+  const r = await db.batch(noms.map(n => db.prepare('SELECT * FROM ' + q_(n) + ' ORDER BY rid')).concat([db.prepare('SELECT cle, valeur FROM _proprietes')]));
+  const feuilles = {};
+  noms.forEach((n, i) => { feuilles[n] = [TABLES[n]].concat((r[i].results || []).map(l => TABLES[n].map(h => l[h] == null ? '' : String(l[h])))); });
+  const props = {};
+  (r[noms.length].results || []).forEach(l => { if (l.cle !== 'DB_ID' && l.cle !== 'SCHEMA') props[l.cle] = l.valeur; });
+  return { appli: NOM_APPLI, le: new Date().toISOString(), feuilles, props };
+}
+async function tableSauvegardes_(db) {
+  await db.prepare('CREATE TABLE IF NOT EXISTS _sauvegardes (le TEXT NOT NULL, part INTEGER NOT NULL, lignes INTEGER, taille INTEGER, donnees TEXT, PRIMARY KEY (le, part))').run();
+}
+async function ranger_(db, motif) {
+  await tableSauvegardes_(db);
+  const inst = await instantane_(db), txt = JSON.stringify(inst);
+  const lignes = Object.values(inst.feuilles).reduce((t, f) => t + f.length - 1, 0), st = [];
+  for (let i = 0, p = 0; i < txt.length; i += MORCEAU_, p++) st.push(db.prepare('INSERT OR REPLACE INTO _sauvegardes (le, part, lignes, taille, donnees) VALUES (?, ?, ?, ?, ?)').bind(inst.le, p, lignes, txt.length, txt.slice(i, i + MORCEAU_)));
+  st.push(db.prepare('DELETE FROM _sauvegardes WHERE le NOT IN (SELECT DISTINCT le FROM _sauvegardes ORDER BY le DESC LIMIT ' + GARDER_SAUVEGARDES_ + ')'));
+  await db.batch(st);
+  return inst.le;
+}
+async function listeSauvegardes_(db) {
+  await tableSauvegardes_(db);
+  const r = await db.prepare('SELECT le, MAX(lignes) AS lignes, MAX(taille) AS taille FROM _sauvegardes GROUP BY le ORDER BY le DESC').all();
+  return (r.results || []).map(x => ({ le: x.le, lignes: Number(x.lignes) || 0, taille: Number(x.taille) || 0 }));
+}
+async function lireSauvegarde_(db, le) {
+  await tableSauvegardes_(db);
+  const r = await db.prepare('SELECT donnees FROM _sauvegardes WHERE le = ? ORDER BY part').bind(String(le || '')).all();
+  if (!(r.results || []).length) throw new Error('Sauvegarde introuvable.');
+  return JSON.parse(r.results.map(x => x.donnees).join(''));
+}
+/** Actions de sauvegarde : le droit est vérifié par Code.gs (autoriserSauvegarde), puis la base est lue telle quelle. */
+async function sauvegarde_(env, req) {
+  const a = req.args || {};
+  const ok = await executer_(env, { action: 'autoriserSauvegarde' }, () => traiter({ action: 'autoriserSauvegarde', jeton: req.jeton, args: { quoi: req.action, le: a.le } }));
+  if (!ok.ok) return ok;
+  if (req.action === 'exporterTout') return { ok: true, data: await instantane_(env.DB) };
+  if (req.action === 'listeSauvegardes') return { ok: true, data: await listeSauvegardes_(env.DB) };
+  if (req.action === 'lireSauvegarde') return { ok: true, data: await lireSauvegarde_(env.DB, a.le) };
+  if (req.action === 'sauvegarderMaintenant') { await ranger_(env.DB, 'manuel'); return { ok: true, data: await listeSauvegardes_(env.DB) }; }
+}
+const ACTIONS_SAUVEGARDE_ = ['exporterTout', 'listeSauvegardes', 'lireSauvegarde', 'sauvegarderMaintenant'];
+
 const ENTETES_ = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Content-Type': 'application/json; charset=utf-8' };
 const repondre_ = o => new Response(JSON.stringify(o), { headers: ENTETES_ });
 
@@ -212,12 +261,16 @@ export default {
     if (requete.method !== 'POST') return repondre_({ ok: true, data: NOM_APPLI + ' — serveur en ligne' });
     let req;
     try { req = JSON.parse(await requete.text() || '{}'); } catch (e) { return repondre_({ ok: false, erreur: 'Requête illisible.' }); }
-    try { return repondre_(await executer_(env, req, () => traiter(req))); }
+    try {
+      if (ACTIONS_SAUVEGARDE_.indexOf(String(req.action || '')) >= 0) return repondre_(await sauvegarde_(env, req));
+      return repondre_(await executer_(env, req, () => traiter(req)));
+    }
     catch (e) { return repondre_({ ok: false, erreur: 'Serveur indisponible : ' + String(e && e.message || e).slice(0, 200) }); }
   },
   /** Chaque lundi (voir api/wrangler.toml) : inscrit les loyers de la semaine, même si personne n'ouvre l'appli. */
   async scheduled(evenement, env) {
     const r = await executer_(env, { action: 'cron' }, () => { loyersAuto_(); return true; });
     if (!r.ok) console.log('Loyers automatiques : ' + r.erreur);
+    try { await ranger_(env.DB, 'auto'); } catch (e) { console.log('Sauvegarde automatique : ' + String(e && e.message || e)); }
   }
 };

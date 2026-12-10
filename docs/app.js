@@ -272,7 +272,9 @@
     if (!visibles.some(p => p[0] === S.page)) S.page = 'accueil';
     $('nav').innerHTML = visibles.map(p => p[0] === '-' ? '<div class="sep-t">' + esc(p[1]) + '</div>' :
       '<button data-page="' + p[0] + '" class="' + (S.page === p[0] ? 'on' : '') + '"><span>' + p[1] + '</span>' + esc(p[2]) + (p[3] && p[3] !== 'frais' && niv(p[3]) === 1 ? '<span class="lect" title="Lecture seule">lecture</span>' : '') + '</button>').join('');
-    $('moi').innerHTML = '<span class="qui">' + esc(m.nom) + '</span>' + badgeGrade(m.grade) + '<button class="btn petit" data-act="mdp" title="Mon mot de passe" aria-label="Mon mot de passe">🔑<span class="txt"> Mon mot de passe</span></button><button class="btn petit" data-act="quitter" title="Déconnexion" aria-label="Déconnexion">⎋<span class="txt"> Déconnexion</span></button>';
+    $('moi').innerHTML = '<button class="btn petit" data-act="chercher" title="Rechercher une personne (Ctrl+K)" aria-label="Rechercher une personne">🔍<span class="txt"> Rechercher</span></button>' +
+      (m.sauvegarde ? '<button class="btn petit" data-act="sauvegardes" title="Sauvegardes" aria-label="Sauvegardes">💾<span class="txt"> Sauvegarde</span></button>' : '') +
+      '<span class="qui">' + esc(m.nom) + '</span>' + badgeGrade(m.grade) + '<button class="btn petit" data-act="mdp" title="Mon mot de passe" aria-label="Mon mot de passe">🔑<span class="txt"> Mon mot de passe</span></button><button class="btn petit" data-act="quitter" title="Déconnexion" aria-label="Déconnexion">⎋<span class="txt"> Déconnexion</span></button>';
     $('menu-mobile').hidden = false;
     const titre = document.querySelector('.barre .titre h1');
     if (titre) titre.innerHTML = esc(nomAppli()) + (niv('admin') >= 2 ? '<button class="btn-nom" data-act="nomAppli" title="Modifier le nom" aria-label="Modifier le nom">✎</button>' : '');
@@ -375,20 +377,29 @@
     return '<section class="carte rappels"><div class="tete"><h3>🔔 Rappels</h3>' + (S.d.moi ? '<button class="btn lien" data-act="aller" data-p="intendance">Ouvrir le planning</button>' : '') + '</div>' +
       r.map(x => '<div class="rap' + (x.date <= S.d.aujourdhui ? ' proche' : '') + '" style="--sc:' + esc(couleurSecteur(secteurEv(x)[0])) + '"><div class="rap-q"><b>' + esc(quand(x)) + '</b>' + (x.heure ? '<span>' + esc(x.heure) + '</span>' : '') + '</div>' +
         '<div class="rap-t"><b>' + esc(x.titre) + '</b>' + (x.description ? '<p>' + esc(x.description) + '</p>' : '') + '<small>Ajouté par ' + esc(x.par) + '</small></div>' +
-        '<button class="btn petit" data-act="rappelVu" data-id="' + esc(x.id) + '" title="Ne plus afficher ce rappel">✓ Vu</button></div>').join('') + '</section>';
+        '<button class="btn petit" data-act="rappelVu" data-id="' + esc(x.id) + '" data-date="' + esc(x.date) + '" title="Ne plus afficher ce rappel">✓ Vu</button></div>').join('') + '</section>';
   };
 
   // ---------- Planning des intendants ----------
-  const evsDu = date => (S.d.agenda || []).filter(e => e.date === date).sort((a, b) => (a.heure || '99').localeCompare(b.heure || '99') || a.titre.localeCompare(b.titre));
+  const REPET = { hebdo: 'Chaque semaine', mensuel: 'Chaque mois' };
+  /** L'événement a-t-il lieu ce jour-là ? (événements répétés : même jour de la semaine, ou même jour du mois, jusqu'à la date de fin) */
+  const aLieu = (e, d) => !e.recurrence ? e.date === d : d >= e.date && (!e.fin || d <= e.fin) && (e.recurrence === 'hebdo' ? dateUTC(d).getUTCDay() === dateUTC(e.date).getUTCDay() : dateUTC(d).getUTCDate() === dateUTC(e.date).getUTCDate());
+  const masques = () => String(S.f.isect || '').split(',').filter(Boolean);
+  /** Missions prévues ou en cours, montrées dans le planning du jour de début au jour de fin (secteur Garde). */
+  const missionsDu = d => retiree('missions') ? [] : (S.d.missions || []).filter(m => m.debut && (m.statut === 'prevue' || m.statut === 'en_cours') && d >= m.debut && d <= (m.fin && m.fin >= m.debut && m.fin <= ajout(m.debut, 30) ? m.fin : m.debut))
+    .map(m => ({ id: m.id, mission: true, date: d, heure: '', titre: m.titre, description: [m.type, m.lieu].filter(Boolean).join(' · '), secteur: 'garde', notifier: [] }));
+  const evsDu = date => (S.d.agenda || []).filter(e => aLieu(e, date)).concat(missionsDu(date)).filter(e => masques().indexOf(e.secteur || 'intendance') < 0)
+    .sort((a, b) => (a.heure || '99').localeCompare(b.heure || '99') || a.titre.localeCompare(b.titre));
   const nomCompte = id => { const m = S.d.membres.find(x => x.id === id); return m ? m.nom : '?'; };
   // secteurs du planning : intendance en bleu, garde en rouge, diplomatie en vert
   const SECTEURS = [['intendance', 'Intendance', '🏛'], ['garde', 'Garde', '⚔'], ['diplomatie', 'Diplomatie', '🕊']];
   const couleurSecteur = s => s === 'garde' ? '#c0392b' : s === 'diplomatie' ? '#2e9e5b' : '#2e6fd1';
   const secteurEv = e => SECTEURS.find(x => x[0] === e.secteur) || SECTEURS[0];
-  const pastilleEv = e => '<button class="ev" style="--sc:' + esc(couleurSecteur(secteurEv(e)[0])) + '" data-act="evOuvrir" data-id="' + esc(e.id) + '" title="' + esc(secteurEv(e)[1] + ' — ' + e.titre + (e.description ? ' — ' + e.description : '')) + '">' +
-    (e.heure ? '<span class="ev-h">' + esc(e.heure) + '</span>' : '') + '<span class="ev-t">' + esc(e.titre) + '</span>' +
+  const pastilleEv = e => '<button class="ev' + (e.mission ? ' ev-mission' : '') + '" style="--sc:' + esc(couleurSecteur(secteurEv(e)[0])) + '" data-act="' + (e.mission ? 'evMission' : 'evOuvrir') + '" data-id="' + esc(e.id) + '" title="' + esc((e.mission ? 'Mission' : secteurEv(e)[1]) + ' — ' + e.titre + (e.recurrence ? ' (' + REPET[e.recurrence].toLowerCase() + ')' : '') + (e.description ? ' — ' + e.description : '')) + '">' +
+    (e.heure ? '<span class="ev-h">' + esc(e.heure) + '</span>' : '') + '<span class="ev-t">' + (e.mission ? '⚔ ' : '') + esc(e.titre) + (e.recurrence ? ' <span class="ev-r" aria-label="' + esc(REPET[e.recurrence]) + '">↻</span>' : '') + '</span>' +
     (e.notifier.length ? '<span class="ev-n" title="Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '">🔔' + e.notifier.length + '</span>' : '') + '</button>';
-  const legendeSecteurs = () => '<div class="ag-leg">' + SECTEURS.map(x => '<span style="--sc:' + esc(couleurSecteur(x[0])) + '"><i></i>' + x[1] + '</span>').join('') + '</div>';
+  const legendeSecteurs = () => '<div class="ag-leg"><span class="ag-leg-t">Afficher :</span>' + SECTEURS.map(x => '<button type="button" class="' + (masques().indexOf(x[0]) >= 0 ? 'off' : '') + '" aria-pressed="' + (masques().indexOf(x[0]) < 0) + '" data-act="isect" data-s="' + x[0] + '" style="--sc:' + esc(couleurSecteur(x[0])) + '"><i></i>' + x[1] + '</button>').join('') +
+    (!retiree('missions') && (S.d.missions || []).length ? '<small class="aide">⚔ = mission de la garde</small>' : '') + '<small class="aide">↻ = événement répété</small></div>';
   RENDUS.intendance = () => {
     const auj = S.d.aujourdhui, mois = S.f.ivue === 'mois', ref = S.f.idate || auj, ed = !!S.d.moi;   // tout compte connecté modifie ; sans connexion, lecture seule
     const MOIS_N = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -427,17 +438,19 @@
       titre: e ? (ed ? 'Modifier l\'événement' : e.titre) : 'Nouvel événement',
       html: ed ? '<div class="rang">' + entree('ev-t', 'Titre', e ? e.titre : '', 'maxlength="80"') + '</div>' +
         '<div class="champ"><span>Secteur</span><div class="ev-sect" id="ev-s" role="radiogroup">' + SECTEURS.map(x => '<label style="--sc:' + esc(couleurSecteur(x[0])) + '"><input type="radio" name="ev-s" value="' + x[0] + '"' + (secteurEv(e || {})[0] === x[0] ? ' checked' : '') + '><i></i>' + x[2] + ' ' + x[1] + '</label>').join('') + '</div></div>' +
-        '<div class="rang">' + entree('ev-d', 'Date', e ? e.date : date || S.d.aujourdhui, 'type="date"') + entree('ev-h', 'Heure', e ? e.heure : '', 'type="time"') + '</div>' +
+        '<div class="rang">' + entree('ev-d', e && e.recurrence ? 'Première date' : 'Date', e ? e.date : date || S.d.aujourdhui, 'type="date"') + entree('ev-h', 'Heure', e ? e.heure : '', 'type="time"') + '</div>' +
+        '<div class="rang">' + choix('ev-r', 'Répéter', [['', 'Une seule fois'], ['hebdo', 'Chaque semaine (même jour)'], ['mensuel', 'Chaque mois (même date)']], e ? e.recurrence || '' : '') +
+          '<span id="ev-fin-b"' + (e && e.recurrence ? '' : ' hidden') + '>' + entree('ev-fin', 'Jusqu\'au (facultatif)', e ? e.fin || '' : '', 'type="date"') + '</span></div>' +
         zone('ev-desc', 'Description', e ? e.description : '', 'rows="3" maxlength="1000"') +
         champ('', 'Qui notifier (rappel sur sa page d\'accueil)', '<div class="coches" id="ev-n">' + comptes.map(m => '<label class="' + (notif.indexOf(m.id) >= 0 ? 'on' : '') + '"><input type="checkbox" value="' + esc(m.id) + '"' + (notif.indexOf(m.id) >= 0 ? ' checked' : '') + '> ' + esc(m.nom) + '</label>').join('') + '</div>') +
         (e ? '<p class="aide">Ajouté par ' + esc(e.par) + '.</p>' : '')
-        : '<p class="ev-sect-l" style="--sc:' + esc(couleurSecteur(secteurEv(e)[0])) + '"><i></i>' + secteurEv(e)[2] + ' ' + secteurEv(e)[1] + '</p><p><b>' + esc(fmtJ(e.date)) + (e.heure ? ' à ' + esc(e.heure) : '') + '</b></p>' + (e.description ? '<p>' + esc(e.description) + '</p>' : '') + (e.notifier.length ? '<p class="aide">Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '</p>' : ''),
-      ouvert: () => { if ($('ev-n')) $('ev-n').addEventListener('change', ev => { ev.target.closest('label').classList.toggle('on', ev.target.checked); }); if ($('ev-t') && !e) $('ev-t').focus(); },
-      boutons: ed ? [].concat(e ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer « ' + e.titre + ' » ?', f: async () => { maj(await api('supprimerEvenement', { id: e.id })); toast('Événement supprimé.'); } }] : [],
+        : '<p class="ev-sect-l" style="--sc:' + esc(couleurSecteur(secteurEv(e)[0])) + '"><i></i>' + secteurEv(e)[2] + ' ' + secteurEv(e)[1] + '</p><p><b>' + (e.recurrence ? esc(REPET[e.recurrence]) + ' à partir du ' + esc(fmtJ(e.date)) + (e.fin ? ' jusqu\'au ' + esc(fmtJ(e.fin)) : '') : esc(fmtJ(e.date))) + (e.heure ? ' à ' + esc(e.heure) : '') + '</b></p>' + (e.description ? '<p>' + esc(e.description) + '</p>' : '') + (e.notifier.length ? '<p class="aide">Rappel pour : ' + esc(e.notifier.map(nomCompte).join(', ')) + '</p>' : ''),
+      ouvert: () => { if ($('ev-r')) $('ev-r').addEventListener('change', () => { $('ev-fin-b').hidden = !$('ev-r').value; }); if ($('ev-n')) $('ev-n').addEventListener('change', ev => { ev.target.closest('label').classList.toggle('on', ev.target.checked); }); if ($('ev-t') && !e) $('ev-t').focus(); },
+      boutons: ed ? [].concat(e ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer « ' + e.titre + ' »' + (e.recurrence ? ' et toutes ses répétitions' : '') + ' ?', f: async () => { maj(await api('supprimerEvenement', { id: e.id })); toast('Événement supprimé.'); } }] : [],
         [{ t: e ? 'Enregistrer' : 'Ajouter', cls: 'or', f: async () => {
           const notifier = Array.from(document.querySelectorAll('#ev-n input:checked')).map(x => x.value);
           const sct = document.querySelector('#ev-s input:checked');
-          maj(await api('enregistrerEvenement', { id: e ? e.id : '', secteur: sct ? sct.value : 'intendance', titre: val('ev-t'), date: val('ev-d'), heure: val('ev-h'), description: val('ev-desc'), notifier }));
+          maj(await api('enregistrerEvenement', { id: e ? e.id : '', secteur: sct ? sct.value : 'intendance', recurrence: val('ev-r'), fin: val('ev-r') ? val('ev-fin') : '', titre: val('ev-t'), date: val('ev-d'), heure: val('ev-h'), description: val('ev-desc'), notifier }));
           toast(e ? 'Événement modifié.' : 'Événement ajouté.');
         } }]) : [{ t: 'Fermer' }]
     });
@@ -2827,11 +2840,12 @@
       const r = retardsEtab(e);
       const nonDecl = r.taxes.filter(s => !etatEtab(e, s).d), declNonPayee = r.taxes.filter(s => etatEtab(e, s).d);
       const mt = declNonPayee.reduce((t, s) => t + num(etatEtab(e, s).d.taxe), 0) + r.loyers.length * num(e.loyer);
-      if (mt || nonDecl.length) l.push({ qui: e.nom, quoi: (e.categorie === 'thanerie' ? 'Thanerie' : 'Entreprise') + ' : ' + [r.loyers.length ? r.loyers.length + ' loyer(s)' : '', declNonPayee.length ? declNonPayee.length + ' taxe(s) déclarée(s)' : '', nonDecl.length ? nonDecl.length + ' semaine(s) non déclarée(s)' : ''].filter(Boolean).join(', '), montant: mt, page: e.categorie === 'thanerie' ? 'thaneries' : 'entreprises' });
+      const pr = e.proprietaire_id ? ((S.d.citoyens || []).find(c => c.id === e.proprietaire_id) || {}).nom : e.proprietaire;
+      if (mt || nonDecl.length) l.push({ type: e.categorie === 'thanerie' ? 'thanerie' : 'entreprise', depuis: r.taxes[0], nb: r.taxes.length, proprio: pr || '', qui: e.nom, quoi: (e.categorie === 'thanerie' ? 'Thanerie' : 'Entreprise') + ' : ' + [r.loyers.length ? r.loyers.length + ' loyer(s)' : '', declNonPayee.length ? declNonPayee.length + ' taxe(s) déclarée(s)' : '', nonDecl.length ? nonDecl.length + ' semaine(s) non déclarée(s)' : ''].filter(Boolean).join(', '), montant: mt, page: e.categorie === 'thanerie' ? 'thaneries' : 'entreprises' });
     });
-    (S.d.maisons || []).forEach(h => { const r = retardsMaison(h); if (r.length) l.push({ qui: h.nom + (h.occupant ? ' (' + h.occupant + ')' : ''), quoi: 'Maison : ' + r.length + ' loyer(s)', montant: r.length * num(h.loyer), page: 'maisons' }); });
-    (S.d.citoyens || []).forEach(c => { const r = etatCit(c).retard; if (r.length) l.push({ qui: c.nom, quoi: 'Citoyenneté : ' + r.length + ' semaine(s)', montant: r.length * montantCit(c), page: 'citoyennete' }); });
-    if (niv('justice')) (S.d.affaires || []).filter(impayee).forEach(a => l.push({ qui: a.personne, quoi: 'Amende du ' + fmtJ(a.date), montant: a.amende, page: 'justice' }));
+    (S.d.maisons || []).forEach(h => { const r = retardsMaison(h); if (r.length) l.push({ type: 'maison', depuis: r[0], nb: r.length, qui: h.nom + (h.occupant ? ' (' + h.occupant + ')' : ''), quoi: 'Maison : ' + r.length + ' loyer(s)', montant: r.length * num(h.loyer), page: 'maisons' }); });
+    (S.d.citoyens || []).forEach(c => { const r = etatCit(c).retard; if (r.length) l.push({ type: 'citoyennete', depuis: r[0], nb: r.length, qui: c.nom, quoi: 'Citoyenneté : ' + r.length + ' semaine(s)', montant: r.length * montantCit(c), page: 'citoyennete' }); });
+    if (niv('justice')) (S.d.affaires || []).filter(impayee).forEach(a => l.push({ type: 'amende', depuis: lundi(a.date), nb: 1, qui: a.personne, quoi: 'Amende du ' + fmtJ(a.date), montant: a.amende, page: 'justice' }));
     return l.sort((a, b) => b.montant - a.montant);
   }
   // ---------- Pages à construire ----------
@@ -2942,13 +2956,14 @@
   }
 
   RENDUS.bilan = () => {
+    if (S.f.bvue === 'rapport') return rendreRapport();
     const nb = Number(S.f.bper || 12), B = donneesBilan(nb), ws = B.ws;
     const tE = ws.reduce((t, s) => t + B.parSem[s].entree, 0), tS = ws.reduce((t, s) => t + B.parSem[s].sortie, 0);
     const pv = prevision(), pE = pv.entrees.reduce((t, x) => t + x[1], 0), pS = pv.sorties.reduce((t, x) => t + x[1], 0);
     const rets = classementRetards(), totR = rets.reduce((t, r) => t + r.montant, 0);
     const catsE = Object.keys(B.cats).filter(k => k.startsWith('entree|')).sort((a, b) => B.cats[b] - B.cats[a]), catsS = Object.keys(B.cats).filter(k => k.startsWith('sortie|')).sort((a, b) => B.cats[b] - B.cats[a]);
     const ligneCat = (k, tot) => '<tr><td>' + esc(k.split('|')[1]) + '</td><td class="num">' + esc(fmtS(B.cats[k])) + '</td><td class="num"><span class="barre-p"><i style="width:' + (tot ? Math.round(B.cats[k] / tot * 100) : 0) + '%"></i></span> ' + (tot ? Math.round(B.cats[k] / tot * 100) : 0) + ' %</td></tr>';
-    $('page').innerHTML = entete('Bilan', 'Les finances de la Châtellerie d\'un coup d\'œil : l\'évolution du trésor, d\'où vient l\'argent et où il part, ce qui est attendu la semaine prochaine et les plus gros retards.',
+    $('page').innerHTML = ongletsBilan() + entete('Bilan', 'Les finances de la Châtellerie d\'un coup d\'œil : l\'évolution du trésor, d\'où vient l\'argent et où il part, ce qui est attendu la semaine prochaine et les plus gros retards.',
       '<select class="mini" data-f="bper" aria-label="Période">' + [[4, '4 dernières semaines'], [8, '8 dernières semaines'], [12, '12 dernières semaines'], [26, '6 derniers mois'], [52, '12 derniers mois']].map(o => '<option value="' + o[0] + '"' + (nb === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
       '<button class="btn" data-act="exportTresor">⬇ Trésor en PDF</button>') +
       '<div class="chiffres"><div class="chiffre"><b>' + esc(fmtS(B.soldes[ws[ws.length - 1]])) + '</b><small>solde actuel du trésor</small></div><div class="chiffre"><b>' + esc(fmtS(tE)) + '</b><small>entrées sur la période</small></div><div class="chiffre"><b>' + esc(fmtS(tS)) + '</b><small>sorties sur la période</small></div>' +
@@ -2987,6 +3002,155 @@
     telecharger('retards-faillaise-' + S.d.aujourdhui + '.csv', [['Qui', 'Quoi', 'Montant']].concat(classementRetards().map(r => [r.qui, r.quoi, r.montant])));
   }
 
+  // =====================================================================
+  //  Bilan : rapport d'une semaine (imprimable, pour la cour)
+  // =====================================================================
+  const ongletsBilan = () => '<div class="onglets imp-non"><button class="' + (S.f.bvue === 'rapport' ? '' : 'on') + '" data-act="bvue" data-v="">Vue d\'ensemble</button><button class="' + (S.f.bvue === 'rapport' ? 'on' : '') + '" data-act="bvue" data-v="rapport">Rapport de la semaine</button></div>';
+  function rendreRapport() {
+    const w = S.sem.brap || semCour(), fin = ajout(w, 6), dans = d => d && d >= w && d <= fin;
+    const tr = S.d.tresor || [], signe = x => (x.sens === 'sortie' ? -1 : 1) * num(x.montant);
+    const avant = tr.filter(x => x.semaine < w).reduce((t, x) => t + signe(x), 0), sem = tr.filter(x => x.semaine === w);
+    const parCat = sens => { const o = {}; sem.filter(x => (x.sens === 'sortie') === (sens === 'sortie')).forEach(x => { o[x.categorie || 'Autre'] = (o[x.categorie || 'Autre'] || 0) + num(x.montant); }); return Object.keys(o).sort((a, b) => o[b] - o[a]).map(k => [k, o[k]]); };
+    const E = parCat('entree'), So = parCat('sortie'), tE = E.reduce((t, x) => t + x[1], 0), tS = So.reduce((t, x) => t + x[1], 0);
+    const lignesCat = (l, tot) => l.length ? l.map(x => '<div class="ligne-p"><span>' + esc(x[0]) + '</span><b>' + esc(fmtS(x[1])) + '</b></div>').join('') + '<div class="ligne-p total"><span>Total</span><b>' + esc(fmtS(tot)) + '</b></div>' : vide('Rien cette semaine.');
+    const pay = type => (S.d.paiements || []).filter(p => p.type === type && p.semaine === w && num(p.montant) > 0);
+    const cit = pay('citoyennete'), tax = pay('taxe');
+    const nouveauxC = (S.d.citoyens || []).filter(c => dans(c.depuis)), recrues = (S.d.gardes || []).filter(g => dans(g.incorporation));
+    const gardesActifs = (S.d.gardes || []).filter(g => g.statut === 'actif').length, absents = (S.d.gardes || []).filter(g => g.statut === 'absent').length;
+    const decl = (S.d.declarations || []).filter(d => d.semaine === w);
+    const evs = []; for (let i = 0; i < 7; i++) { const d = ajout(w, i); (S.d.agenda || []).filter(e => aLieu(e, d)).forEach(e => evs.push([d, e])); }
+    const affaires = (S.d.affaires || []).filter(a => dans(a.date)), detenus = (S.d.detentions || []).filter(x => dans(x.entree));
+    const rets = classementRetards(), totR = rets.reduce((t, r) => t + r.montant, 0);
+    const bloc = (titre, html) => '<section class="carte rp-bloc"><h3>' + titre + '</h3>' + html + '</section>';
+    const kv = (k, v, cl) => '<div class="ligne-p"><span>' + esc(k) + '</span><b' + (cl ? ' class="' + cl + '"' : '') + '>' + v + '</b></div>';
+    $('page').innerHTML = ongletsBilan() + entete('Rapport de la semaine', 'Le résumé d\'une semaine pour la cour : le trésor, ce qui a été encaissé, la garde, le planning et les retards. Bouton « Imprimer » pour en faire une feuille ou un PDF.',
+      selSemaine('brap') + '<button class="btn" data-act="imprimer">🖨 Imprimer</button>') +
+      '<div class="rapport-sem"><p class="rp-titre">' + esc(nomAppli()) + ' — rapport de la ' + esc(fmtSem(w)) + '</p>' +
+      '<div class="chiffres"><div class="chiffre"><b>' + esc(fmtS(avant)) + '</b><small>trésor au début</small></div><div class="chiffre"><b>+ ' + esc(fmtS(tE)) + '</b><small>entrées</small></div><div class="chiffre"><b>− ' + esc(fmtS(tS)) + '</b><small>sorties</small></div>' +
+        '<div class="chiffre' + (avant + tE - tS < 0 ? ' alerte' : '') + '"><b>' + esc(fmtS(avant + tE - tS)) + '</b><small>trésor à la fin</small></div></div>' +
+      '<div class="grille deux">' + bloc('D\'où vient l\'argent', lignesCat(E, tE)) + bloc('Où part l\'argent', lignesCat(So, tS)) + '</div>' +
+      '<div class="grille deux">' +
+        bloc('Encaissements', kv('Citoyennetés payées', cit.length + ' · ' + esc(fmtS(cit.reduce((t, p) => t + num(p.montant), 0)))) + kv('Taxes d\'entreprises payées', tax.length + ' · ' + esc(fmtS(tax.reduce((t, p) => t + num(p.montant), 0)))) +
+          kv('Déclarations reçues', String(decl.length)) + kv('Nouveaux citoyens', String(nouveauxC.length)) + (nouveauxC.length ? '<p class="aide rp-noms">' + esc(nouveauxC.slice(0, 12).map(c => c.nom).join(', ') + (nouveauxC.length > 12 ? '… et ' + (nouveauxC.length - 12) + ' autre(s)' : '')) + '</p>' : '')) +
+        bloc('La garde', kv('Gardes en service', String(gardesActifs)) + kv('Absents', String(absents)) + kv('Recrues de la semaine', recrues.length ? esc(recrues.map(g => g.nom).join(', ')) : '0') +
+          (S.d.affaires ? kv('Affaires de justice', String(affaires.length)) : '') + (S.d.detentions ? kv('Nouveaux détenus', detenus.length ? esc(detenus.map(x => x.personne).join(', ')) : '0') : '')) +
+      '</div>' +
+      bloc('Planning de la semaine', evs.length ? evs.map(([d, e]) => '<div class="rp-ev" style="--sc:' + esc(couleurSecteur(secteurEv(e)[0])) + '"><i></i><b>' + esc(JOURS[(dateUTC(d).getUTCDay() + 6) % 7] + ' ' + fmtCourt(d)) + (e.heure ? ' · ' + esc(e.heure) : '') + '</b> ' + esc(e.titre) + ' <small>(' + secteurEv(e)[1] + ')</small></div>').join('') : vide('Aucun événement.')) +
+      bloc('Retards à ce jour', rets.length ? '<p>' + rets.length + ' débiteur(s), <b>' + esc(fmtS(totR)) + '</b> au total.</p>' + rets.slice(0, 8).map(r => kv(r.qui, r.montant ? esc(fmtS(r.montant)) : '?', 'etat retard')).join('') + (rets.length > 8 ? '<p class="aide">… et ' + (rets.length - 8) + ' autre(s) : voir « Les plus gros retards » dans la vue d\'ensemble.</p>' : '') : vide('Aucun retard.')) +
+      '<p class="aide rp-pied">Rapport établi le ' + esc(fmtJ(S.d.aujourdhui)) + ' par ' + esc(S.d.moi.nom) + '.</p></div>';
+  }
+
+  // =====================================================================
+  //  Recherche et dossier d'une personne : tout ce que l'appli sait sur un nom
+  // =====================================================================
+  function annuaire() {
+    const A = new Map();
+    const ajoute = (nom, quoi) => { nom = String(nom || '').trim(); if (!nom) return; const k = normal(nom); if (!A.has(k)) A.set(k, { nom, quoi: new Set() }); A.get(k).quoi.add(quoi); };
+    (S.d.membres || []).forEach(m => ajoute(m.nom, 'Compte'));
+    (S.d.gardes || []).forEach(g => ajoute(g.nom, 'Garde'));
+    (S.d.citoyens || []).forEach(c => ajoute(c.nom, 'Citoyen'));
+    (S.d.clans || []).forEach(k => ajoute(k.chef, 'Chef de clan'));
+    (S.d.etablissements || []).forEach(e => { ajoute(e.proprietaire_id ? (citoyen(e.proprietaire_id) || {}).nom : e.proprietaire, 'Propriétaire'); salariesDe(e).forEach(id => ajoute((citoyen(id) || {}).nom, 'Salarié')); });
+    (S.d.maisons || []).forEach(h => ajoute(h.occupant, 'Maison'));
+    (S.d.affaires || []).forEach(a => ajoute(a.personne, 'Justice'));
+    (S.d.detentions || []).forEach(x => ajoute(x.personne, 'Prison'));
+    (S.d.avis || []).forEach(x => ajoute(x.personne, 'Recherché'));
+    return A;
+  }
+  function ouvrirRecherche() {
+    const A = annuaire();
+    const liste = q => { q = normal(q); const l = [...A.values()].filter(p => !q || normal(p.nom).indexOf(q) >= 0).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).slice(0, 40);
+      return l.length ? l.map(p => '<button type="button" class="rp-res" data-n="' + esc(p.nom) + '"><b>' + esc(p.nom) + '</b><span>' + [...p.quoi].map(esc).join(' · ') + '</span></button>').join('') : vide('Aucun nom ne correspond.'); };
+    fenetre({ titre: 'Rechercher une personne',
+      html: '<input id="rp-q" class="recherche" placeholder="Nom d\'un citoyen, d\'un garde, d\'un propriétaire…" autocomplete="off" style="width:100%"><div id="rp-l" class="rp-liste">' + liste('') + '</div>',
+      ouvert: () => {
+        $('rp-q').addEventListener('input', () => { $('rp-l').innerHTML = liste(val('rp-q')); });
+        $('rp-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.stopPropagation(); ev.preventDefault(); const p = $('rp-l').querySelector('.rp-res'); if (p) ouvrirDossier(p.dataset.n); } });
+        $('rp-l').addEventListener('click', ev => { const p = ev.target.closest('.rp-res'); if (p) ouvrirDossier(p.dataset.n); });
+        setTimeout(() => $('rp-q').focus(), 30);
+      },
+      boutons: [{ t: 'Fermer' }] });
+  }
+  function ouvrirDossier(nom) {
+    const k = normal(nom), meme = x => normal(x) === k;
+    const cpt = (S.d.membres || []).find(m => meme(m.nom)), gd = (S.d.gardes || []).find(g => meme(g.nom) || (cpt && g.compte === cpt.id));
+    const ct = (S.d.citoyens || []).find(c => meme(c.nom));
+    const sect = [], vu = p => niv(p) > 0;
+    const kv = (a, b) => b === '' || b == null ? '' : '<div class="ligne-p"><span>' + esc(a) + '</span><b>' + b + '</b></div>';
+    const aller = p => vu(p) ? '<button class="btn petit" data-aller="' + p + '">Ouvrir la page</button>' : '';
+    const bloc = (titre, html, page) => sect.push('<section class="ds-bloc"><div class="tete"><h4>' + titre + '</h4>' + (page ? aller(page) : '') + '</div>' + html + '</section>');
+    if (ct) {
+      const e = etatCit(ct), m = montantCit(ct), kl = clanDe(ct);
+      bloc('📜 Citoyenneté', kv('Statut', esc(ct.statut === 'noble' ? 'Noble' : 'Roturier') + (ct.actif !== '1' ? ' · <span class="etat neutre">inactif</span>' : '')) + kv('Fonction', esc(ct.fonction || '')) + kv('Ethnie', esc(ct.ethnie || '')) +
+        kv('Clan', kl ? esc(kl.nom) + (kl.banneret === '1' ? ' (banneret)' : '') : '') + kv('Citoyenneté', m ? esc(fmtS(m)) + ' / semaine <small>(' + esc(origineMontant(ct)) + ')</small>' : '<span class="etat ok">offerte</span>') +
+        kv('Inscrit depuis', ct.depuis ? esc(fmtJ(ct.depuis)) : '') + kv('Payée jusqu\'au', e.jusqu ? esc(fmtJ(e.jusqu)) : '') +
+        kv('Retard', e.retard.length ? '<span class="etat retard">' + e.retard.length + ' semaine(s) · ' + esc(fmtS(e.retard.length * m)) + '</span>' : '<span class="etat ok">à jour</span>') + (ct.note ? '<p class="aide">' + esc(ct.note) + '</p>' : ''), 'citoyennete');
+    }
+    if (gd) {
+      const sup = gd.superieur ? (S.d.gardes || []).find(g => g.id === gd.superieur) : null;
+      bloc('🛡 Garde', kv('Grade', badge(gd.grade || '—', couleurGarde(gd))) + kv('Bataillon', esc(gd.bataillon || '')) + kv('Fonction', esc(gd.fonction || '')) + kv('État', esc({ actif: 'En service', absent: 'Absent', parti: 'Parti' }[gd.statut] || gd.statut || '')) +
+        kv('Supérieur direct', sup ? esc(sup.nom) : '') + kv('Incorporé le', gd.incorporation ? esc(fmtJ(gd.incorporation)) : '') + kv('Solde', num(gd.salaire) ? esc(fmtS(num(gd.salaire))) + ' / semaine' : ''), 'garde');
+    }
+    if (cpt) bloc('👤 Compte', kv('Grade', badgeGrade(cpt.grade)) + kv('Statut', badgeStatut(cpt.statut)) + kv('Compte', cpt.actif ? 'actif' : '<span class="etat neutre">désactivé</span>'), 'comptes');
+    const clansChef = (S.d.clans || []).filter(x => x.actif === '1' && meme(x.chef));
+    if (clansChef.length) bloc('⚑ Chef de clan', clansChef.map(x => kv(x.nom, esc(x.lieu || '') + (x.banneret === '1' ? ' · banneret' : ''))).join(''), 'citoyennete');
+    const etabs = (S.d.etablissements || []).filter(e => e.actif === '1' && (meme(e.proprietaire_id ? (citoyen(e.proprietaire_id) || {}).nom : e.proprietaire) || (ct && salariesDe(e).indexOf(ct.id) >= 0)));
+    const maisons = (S.d.maisons || []).filter(h => h.actif === '1' && meme(h.occupant));
+    if (etabs.length || maisons.length) bloc('🏪 Biens et emplois', etabs.map(e => { const r = retardsEtab(e); return kv(e.nom, (meme(e.proprietaire_id ? (citoyen(e.proprietaire_id) || {}).nom : e.proprietaire) ? 'propriétaire' : 'salarié') + ' · ' + (e.categorie === 'thanerie' ? 'thanerie' : 'entreprise') + (r.taxes.length ? ' · <span class="etat retard">' + r.taxes.length + ' taxe(s) en retard</span>' : '')); }).join('') +
+      maisons.map(h => kv(h.nom, esc(h.adresse || 'maison') + (num(h.loyer) ? ' · loyer ' + esc(fmtS(num(h.loyer))) : ''))).join(''));
+    const prets = cpt ? (S.d.prets || []).filter(p => p.membre === cpt.id && !p.retour) : [];
+    if (prets.length) bloc('🗡 Équipement prêté', prets.map(p => kv(p.nomEquipement, p.quantite + ' depuis le ' + esc(fmtJ(p.sortie)))).join(''), 'armurerie');
+    const aff = (S.d.affaires || []).filter(a => meme(a.personne)), det = (S.d.detentions || []).filter(x => meme(x.personne)), avis = (S.d.avis || []).filter(x => meme(x.personne));
+    if (aff.length || det.length || avis.length) bloc('⚖ Justice', aff.map(a => kv('Affaire du ' + fmtJ(a.date), (a.amende ? esc(fmtS(a.amende)) + (impayee(a) ? ' <span class="etat retard">impayée</span>' : ' <span class="etat ok">réglée</span>') : '') + (a.prison ? ' · ' + a.prison + ' j de prison' : ''))).join('') +
+      det.map(x => kv('Détention', esc(x.statut === 'detenu' ? 'en cellule depuis le ' + fmtJ(x.entree) : 'du ' + fmtJ(x.entree) + (x.sortie ? ' au ' + fmtJ(x.sortie) : '')))).join('') +
+      avis.filter(x => x.statut === 'recherche').map(x => kv('Avis de recherche', '<span class="etat retard">recherché</span>' + (x.prime ? ' · prime ' + esc(fmtS(x.prime)) : ''))).join(''));
+    const dettes = classementRetards().filter(r => meme(r.qui) || meme(r.proprio || ''));
+    const totD = dettes.reduce((t, r) => t + r.montant, 0);
+    const tete = '<div class="ds-tete">' + (ct ? badge(ct.statut === 'noble' ? 'Noble' : 'Citoyen', '#b8862b') : '') + (gd ? badge('Garde · ' + (gd.grade || ''), couleurGarde(gd)) : '') + (cpt ? badgeGrade(cpt.grade) : '') +
+      (dettes.length ? '<span class="etat retard">Doit ' + esc(fmtS(totD)) + '</span>' : (ct || etabs.length ? '<span class="etat ok">Aucune dette</span>' : '')) + '</div>';
+    if (dettes.length) sect.unshift('<section class="ds-bloc ds-dettes"><h4>⏳ Ce qu\'il doit</h4>' + dettes.map(r => kv(r.qui === nom || meme(r.qui) ? r.quoi : r.qui + ' — ' + r.quoi, r.montant ? '<span class="etat retard">' + esc(fmtS(r.montant)) + '</span>' : '?')).join('') + '</section>');
+    fenetre({ titre: nom, large: true,
+      html: tete + (sect.length ? sect.join('') : vide('L\'appli ne connaît rien d\'autre sur ce nom.')),
+      ouvert: () => { $('mg-corps').onclick = ev => { const b = ev.target.closest('[data-aller]'); if (!b) return; fermer(); S.page = b.dataset.aller; ecrireLocal('chat-page', S.page); dessiner(); window.scrollTo(0, 0); }; },
+      boutons: [{ t: '◀ Autre recherche', f: async () => { setTimeout(ouvrirRecherche, 0); } }, { t: 'Fermer' }] });
+  }
+  document.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && S.d && S.d.moi && !S.public) { ev.preventDefault(); ouvrirRecherche(); } });
+
+  // =====================================================================
+  //  Sauvegardes : téléchargement complet + copies automatiques du lundi
+  // =====================================================================
+  const enregistrerFichier = (nom, contenu, type) => { const u = URL.createObjectURL(new Blob([contenu], { type })); const a = document.createElement('a'); a.href = u; a.download = nom; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
+  const nomSauvegarde = (le, ext) => 'sauvegarde-faillaise-' + String(le || new Date().toISOString()).slice(0, 16).replace(/[T:]/g, '-') + '.' + ext;
+  async function versExcel(inst, nom) {
+    if (!window.XLSX) await new Promise((ok, ko) => { const el = document.createElement('script'); el.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; el.onload = ok; el.onerror = () => ko(new Error('Impossible de charger l\'outil Excel. Vérifiez la connexion et réessayez.')); document.head.appendChild(el); });
+    const X = window.XLSX, cl = X.utils.book_new();
+    Object.keys(inst.feuilles).forEach(n => {
+      let f = inst.feuilles[n];
+      if (n === 'Comptes') { const cache = ['hash', 'sel'].map(h => f[0].indexOf(h)); f = f.map(l => l.filter((_, i) => cache.indexOf(i) < 0)); }   // pas de mots de passe dans la version lisible
+      if (n === 'Plans') f = [f[0]];
+      X.utils.book_append_sheet(cl, X.utils.aoa_to_sheet(f), n.slice(0, 31));
+    });
+    X.writeFile(cl, nom);
+  }
+  async function ouvrirSauvegardes() {
+    const taille = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' Mo' : Math.max(1, Math.round(n / 1e3)) + ' Ko';
+    const dessinerListe = l => l.length ? '<table class="t"><tbody>' + l.map(x => '<tr><td>' + esc(fmtJ(x.le.slice(0, 10))) + ' <small>' + esc(x.le.slice(11, 16)) + ' UTC</small></td><td class="num"><small>' + x.lignes + ' lignes · ' + taille(x.taille) + '</small></td><td class="act"><button class="btn petit" data-sv="' + esc(x.le) + '" data-fmt="json">⬇ .json</button> <button class="btn petit" data-sv="' + esc(x.le) + '" data-fmt="xlsx">⬇ Excel</button></td></tr>').join('') + '</tbody></table>' : vide('Aucune copie automatique pour l\'instant : la première sera faite lundi matin.');
+    fenetre({ titre: '💾 Sauvegardes', large: true,
+      html: '<p>Télécharge une copie complète de toutes les données de l\'appli.</p>' +
+        '<div class="boutons-c"><button class="btn or" id="sv-json">⬇ Tout télécharger (.json)</button><button class="btn" id="sv-xlsx">⬇ Version Excel, pour lire</button><button class="btn" id="sv-ranger">Ranger une copie maintenant</button></div>' +
+        '<p class="aide" style="margin-top:10px">Le fichier <b>.json</b> sert à restaurer l\'appli (dans le dossier du projet : <code>npm run api:importer -- fichier.json --remote</code>). Il contient les empreintes des mots de passe : garde-le pour toi. La version Excel n\'en contient pas.</p>' +
+        '<h4 style="margin-top:16px">Copies automatiques</h4><p class="aide">Une copie est rangée sur le serveur chaque lundi matin ; les 8 dernières sont gardées.</p><div id="sv-l"><p class="aide">Chargement…</p></div>',
+      ouvert: async () => {
+        const occupe = async (b, f) => { b.disabled = true; try { await f(); } catch (e) { toast(msg(e), true); } finally { b.disabled = false; } };
+        $('sv-json').onclick = ev => occupe(ev.target, async () => { const d = await api('exporterTout'); enregistrerFichier(nomSauvegarde(d.le, 'json'), JSON.stringify(d), 'application/json'); toast('Sauvegarde téléchargée.'); });
+        $('sv-xlsx').onclick = ev => occupe(ev.target, async () => { const d = await api('exporterTout'); await versExcel(d, nomSauvegarde(d.le, 'xlsx')); toast('Version Excel téléchargée.'); });
+        $('sv-ranger').onclick = ev => occupe(ev.target, async () => { $('sv-l').innerHTML = dessinerListe(await api('sauvegarderMaintenant')); toast('Copie rangée sur le serveur.'); });
+        $('sv-l').onclick = ev => { const b = ev.target.closest('[data-sv]'); if (b) occupe(b, async () => { const d = await api('lireSauvegarde', { le: b.dataset.sv }); if (b.dataset.fmt === "xlsx") await versExcel(d, nomSauvegarde(d.le, 'xlsx')); else enregistrerFichier(nomSauvegarde(d.le, 'json'), JSON.stringify(d), 'application/json'); }); };
+        try { $('sv-l').innerHTML = dessinerListe(await api('listeSauvegardes')); } catch (e) { $('sv-l').innerHTML = '<p class="erreur">' + esc(msg(e)) + '</p>'; }
+      },
+      boutons: [{ t: 'Fermer' }] });
+  }
+
   // ---------- Mon mot de passe ----------
   function ouvrirMdp() {
     fenetre({ titre: 'Mon mot de passe', html: entree('mp-a', 'Mot de passe actuel', '', 'type="password" autocomplete="current-password"') + entree('mp-n', 'Nouveau mot de passe', '', 'type="password" autocomplete="new-password"') + entree('mp-c', 'Confirmez le nouveau', '', 'type="password" autocomplete="new-password"'),
@@ -3014,7 +3178,14 @@
       else if (a === 'inav') { const d = Number(b.dataset.d); if (!d) S.f.idate = S.d.aujourdhui; else if (S.f.ivue === 'mois') { const x = dateUTC((S.f.idate || S.d.aujourdhui).slice(0, 8) + '01'); x.setUTCMonth(x.getUTCMonth() + d); S.f.idate = iso(x); } else S.f.idate = ajout(S.f.idate || S.d.aujourdhui, 7 * d); dessiner(); }
       else if (a === 'evNouveau') ouvrirEvenement(null, b.dataset.date);
       else if (a === 'evOuvrir') ouvrirEvenement(id);
-      else if (a === 'rappelVu') { maj(await api('rappelVu', { id })); toast('Rappel masqué.'); }
+      else if (a === 'rappelVu') { maj(await api('rappelVu', { id, date: b.dataset.date })); toast('Rappel masqué.'); }
+      else if (a === 'chercher') ouvrirRecherche();
+      else if (a === 'sauvegardes') ouvrirSauvegardes();
+      else if (a === 'dossier') ouvrirDossier(b.dataset.n);
+      else if (a === 'imprimer') window.print();
+      else if (a === 'bvue') { S.f.bvue = b.dataset.v; dessiner(); }
+      else if (a === 'isect') { const l = masques(), k = b.dataset.s, i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); S.f.isect = l.join(','); dessiner(); }
+      else if (a === 'evMission') { if (niv('missions')) { S.page = 'missions'; dessiner(); window.scrollTo(0, 0); } }
       else if (a === 'quitter') deconnecter('À bientôt.');
       else if (a === 'membre') ouvrirMembre(id);
       else if (a === 'ficheGarde') ouvrirFicheGarde(id);

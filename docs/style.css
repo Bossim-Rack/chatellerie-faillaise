@@ -1321,3 +1321,49 @@ td .civ.garde-c, td .civ.clan-c { margin-left: 4px; font-size: .72rem; }
 .ev-sect label:has(input:focus-visible) { outline: 2px solid var(--sc); outline-offset: 2px; }
 .ev-sect-l { margin: 0 0 6px; font-weight: 600; color: var(--sc); }
 .rappels .rap { border-left: 4px solid var(--sc, transparent); padding-left: 10px; }
+
+/* ---------- Planning : filtre par secteur, répétitions, missions ---------- */
+.ag-leg { align-items: center; }
+.ag-leg button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--trait); border-radius: 999px; background: var(--panneau2); color: var(--texte); font: inherit; font-size: .8rem; cursor: pointer; }
+.ag-leg button i { width: 12px; height: 12px; border-radius: 3px; background: var(--sc); flex: none; }
+.ag-leg button:hover { border-color: var(--sc); }
+.ag-leg button.off { opacity: .45; text-decoration: line-through; }
+.ag-leg button.off i { background: transparent; box-shadow: inset 0 0 0 2px var(--sc); }
+.ag-leg .aide { margin: 0; font-size: .74rem; }
+.ag-leg-t { color: var(--doux); }
+.ev-r { color: var(--doux); font-size: .85em; }
+.ev.ev-mission { border-style: dashed; border-left-style: solid; }
+
+/* ---------- Débiteurs, rapport, dossier, recherche ---------- */
+.ligne-p.total { border-top: 1px solid var(--trait); border-bottom: 0; margin-top: 4px; padding-top: 6px; }
+.rapport-sem .rp-titre { font-family: 'Cinzel', Georgia, serif; color: var(--or); font-size: 1.05rem; margin: 0 0 12px; }
+.rapport-sem .grille { margin-bottom: 14px; }
+.rp-bloc h3 { margin-top: 0; }
+.rapport-sem > .rp-bloc { margin-bottom: 14px; }
+.rp-ev { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; border-bottom: 1px solid rgba(74,59,40,.4); }
+.rp-ev i { width: 10px; height: 10px; border-radius: 3px; background: var(--sc); flex: none; align-self: center; }
+.rp-pied { margin-top: 10px; }
+.rp-liste { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; max-height: 55vh; overflow: auto; }
+.rp-res { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 8px 10px; text-align: left; background: var(--panneau2); border: 1px solid var(--trait); border-radius: 6px; color: var(--texte); font: inherit; cursor: pointer; }
+.rp-res:hover, .rp-res:focus-visible { border-color: var(--or); }
+.rp-res span { font-size: .78rem; color: var(--doux); text-align: right; }
+.ds-tete { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+.ds-bloc { padding: 10px 12px; margin-bottom: 10px; background: var(--panneau2); border: 1px solid var(--trait); border-radius: var(--rayon); }
+.ds-bloc .tete { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+.ds-bloc h4 { margin: 0; font-family: 'Cinzel', Georgia, serif; font-size: .9rem; color: var(--or); }
+.ds-dettes { border-color: rgba(192,57,43,.6); }
+.ds-dettes h4 { color: #e07a6e; margin-bottom: 6px; }
+
+/* ---------- Impression (rapport de la semaine, débiteurs) ---------- */
+@media print {
+  body { background: #fff !important; color: #111 !important; }
+  .barre, #nav, #menu-mobile, .imp-non, .entete .droite, .entete .aide, .filtres, .onglets, #toast, .btn { display: none !important; }
+  main, #page { margin: 0 !important; padding: 0 !important; max-width: none !important; }
+  .carte, .chiffre, .entete, .tableau-b, .ds-bloc { background: #fff !important; border-color: #bbb !important; box-shadow: none !important; color: #111 !important; }
+  .entete h2, .rp-titre, .carte h3 { color: #5a3d0c !important; }
+  .chiffre b, .ligne-p b, td, th { color: #111 !important; }
+  .ligne-p { border-color: #ddd !important; }
+  .rp-bloc, .carte { break-inside: avoid; }
+  * { animation: none !important; }
+}
+.rp-noms { margin: 4px 0 0; font-size: .8rem; }

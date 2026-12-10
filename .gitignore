@@ -13,3 +13,6 @@ api/.wrangler/
 *.xlsx
 fusion.json
 outils/registre-import.json
+
+# sauvegardes téléchargées depuis l appli (contiennent les empreintes de mots de passe)
+sauvegarde-*.json
