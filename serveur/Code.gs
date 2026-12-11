@@ -39,6 +39,7 @@ const TABLES = {
   Rapports: ['id', 'mission', 'auteur', 'texte', 'statut', 'remarque', 'valide_par', 'le', 'modifie_le'],
   Equipements: ['id', 'nom', 'categorie', 'quantite', 'valeur', 'note', 'modifie_par', 'modifie_le', 'famille', 'rachat'],   // rachat : prix de rachat à l'unité   // famille : catégorie de « Nos stocks » (vide = Armurerie)
   Prets: ['id', 'equipement', 'membre', 'quantite', 'sortie', 'retour', 'etat', 'retenue', 'retenue_paiement', 'note', 'par', 'le'],
+  Dotations: ['id', 'nom', 'categorie', 'quantite', 'etat', 'emplacement', 'note', 'modifie_par', 'modifie_le'],   // équipement de la garde (inventaire indépendant de « Nos stocks »)
   Planning: ['id', 'semaine', 'jour', 'creneau', 'poste', 'membres', 'note', 'modifie_par', 'modifie_le'],
   Lois: ['id', 'numero', 'titre', 'categories', 'texte', 'mots_cles', 'infractions', 'statut', 'date', 'modifie_par', 'modifie_le', 'type'],
   Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere', 'budget', 'reserve', 'plafond'],   // reserve : nom de l'entreprise à qui le contrat est réservé ; commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
@@ -51,15 +52,15 @@ const TABLES = {
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
-const PAGES = ['garde', 'missions', 'planning', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
+const PAGES = ['garde', 'inventaire', 'missions', 'planning', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
 /** Droits proposés pour les pages ajoutées après coup, tant que le Jarl ne les a pas réglés lui-même pour ce grade. */
 const DROITS_NOUVEAUX = {
-  intendant: { stocks: 2, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
-  capitaine: { stocks: 1, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 1, annonces: 2 },
-  lieutenant: { lois: 1, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, annonces: 1 },
+  intendant: { inventaire: 2, stocks: 2, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
+  capitaine: { inventaire: 2, stocks: 1, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 1, annonces: 2 },
+  lieutenant: { inventaire: 2, lois: 1, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, annonces: 1 },
   percepteur: { lois: 1, justice: 1, bilan: 1 },
-  sergent: { lois: 1, planning: 1, armurerie: 1, justice: 2, prison: 2, recherches: 2 },
-  garde: { lois: 1, planning: 1, armurerie: 1, justice: 1, prison: 1, recherches: 1 },
+  sergent: { inventaire: 1, lois: 1, planning: 1, armurerie: 1, justice: 2, prison: 2, recherches: 2 },
+  garde: { inventaire: 1, lois: 1, planning: 1, armurerie: 1, justice: 1, prison: 1, recherches: 1 },
   recrue: { lois: 1, planning: 1, recherches: 1 }
 };
 const REGLAGES_DEFAUT = { taux_defaut: '10', citoyennete: '20', citoyennete_clan: '30', lancement: '', taux_empire: '5', nom_appli: 'Châtellerie de Faillaise' };
@@ -162,6 +163,10 @@ const ACTIONS = {
   ecrireRapport: [null, 0, (c, a) => verrou_(() => ecrireRapport_(c, a))],
   supprimerRapport: [null, 0, (c, a) => verrou_(() => supprimerRapport_(c, a))],
   validerRapport: ['missions', 2, (c, a) => validerRapport_(c, a)],
+  // Équipement de la garde
+  enregistrerDotation: ['inventaire', 2, (c, a) => enregistrerDotation_(c, a)],
+  ajusterDotation: ['inventaire', 2, (c, a) => ajusterDotation_(c, a)],
+  supprimerDotation: ['inventaire', 2, (c, a) => supprimerDotation_(c, a)],
   // Logistique
   enregistrerEquipement: ['armurerie', 2, (c, a) => enregistrerEquipement_(c, a, false)],
   supprimerEquipement: ['armurerie', 2, (c, a) => supprimerEquipement_(c, a, false)],
@@ -1915,6 +1920,8 @@ function donneesPlus_(c, d, voit) {
   d.prets = prets.map(p => Object.assign(sans_(p), { quantite: Number(p.quantite) || 0, retenue: Number(p.retenue) || 0, nomEquipement: (eqs.find(e => e.id === p.equipement) || {}).nom || '?' }));
   if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } let dn = null; try { dn = x.derniere ? JSON.parse(x.derniere) : null; } catch (e) { dn = null; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, budget: x.budget === '' || x.budget == null ? null : Number(x.budget) || 0, reserve: x.reserve || '', plafond: Number(x.plafond) > 0 ? Number(x.plafond) : null, modifie_par: x.modifie_par, modifie_le: x.modifie_le, derniere: dn }; });
   if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0, rachat: Number(e.rachat) || 0 }));
+  // Équipement de la garde
+  if (voit('inventaire')) d.dotations = lire_('Dotations').map(x => Object.assign(sans_(x), { quantite: Number(x.quantite) || 0 }));
   // Planning : tout pour ceux qui le voient, sinon seulement mes gardes
   d.planning = lire_('Planning').filter(p => voit('planning') || (p.membres || '').split(',').indexOf(c.id) >= 0)
     .map(p => Object.assign(sans_(p), { jour: Number(p.jour) || 0, membres: p.membres ? p.membres.split(',') : [] }));
@@ -2569,5 +2576,38 @@ function supprimerLoi_(qui, a) {
   const l = trouver_('Lois', a.id, 'Loi');
   supprimer_('Lois', [l._ligne]);
   journal_(qui.nom, 'Loi supprimée', (l.numero ? l.numero + ' — ' : '') + l.titre);
+  return donnees_(qui);
+}
+
+// =====================================================================
+//  Équipement de la garde : inventaire propre à la garde (armures, armes…), indépendant de « Nos stocks » et du trésor
+// =====================================================================
+const ETATS_DOTATION_ = ['neuf', 'bon', 'use', 'reparer', 'hs'];
+function enregistrerDotation_(qui, a) {
+  const ex = a.id ? trouver_('Dotations', a.id, 'Équipement') : null;
+  const nom = texte_(a.nom, 80);
+  if (!nom) throw new Error('Donnez un nom à l\'équipement.');
+  const etat = ETATS_DOTATION_.indexOf(a.etat) >= 0 ? a.etat : 'bon';
+  if (lire_('Dotations').some(x => (!ex || x.id !== ex.id) && normal_(x.nom) === normal_(nom) && (x.etat || 'bon') === etat)) throw new Error('« ' + nom + ' » existe déjà dans cet état : changez plutôt sa quantité.');
+  const q = entier_(a.quantite, 0, 100000);
+  const o = ex || { id: uid_('dt') };
+  Object.assign(o, { nom, categorie: texte_(a.categorie, 40) || 'Divers', quantite: String(q), etat, emplacement: texte_(a.emplacement, 80), note: texte_(a.note, 500), modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Dotations', o);
+  journal_(qui.nom, 'Équipement de la garde : ' + (ex ? 'modifié' : 'ajouté'), nom + ' × ' + q + ' (' + o.categorie + ')');
+  return donnees_(qui);
+}
+function ajusterDotation_(qui, a) {
+  const o = trouver_('Dotations', a.id, 'Équipement');
+  const avant = Number(o.quantite) || 0, apres = Math.max(0, Math.min(100000, avant + Math.round(Number(a.delta) || 0)));
+  if (apres === avant) return donnees_(qui);
+  Object.assign(o, { quantite: String(apres), modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Dotations', o);
+  journal_(qui.nom, 'Équipement de la garde : quantité', o.nom + ' : ' + avant + ' → ' + apres);
+  return donnees_(qui);
+}
+function supprimerDotation_(qui, a) {
+  const o = trouver_('Dotations', a.id, 'Équipement');
+  supprimer_('Dotations', [o._ligne]);
+  journal_(qui.nom, 'Équipement de la garde : retiré', o.nom + ' × ' + o.quantite);
   return donnees_(qui);
 }

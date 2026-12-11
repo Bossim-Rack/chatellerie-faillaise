@@ -10,13 +10,13 @@
   // Pages : [id, icône, nom, clé de droit] ; ['-', 'Titre'] = début d'une section du menu
   const PAGES = [
     ['accueil', '🏰', 'Accueil', null],
-    ['-', 'La garde'], ['garde', '🛡️', 'Garde', 'garde'], ['missions', '⚔️', 'Missions', 'missions'], ['planning', '🗓️', 'Planning', 'planning'], ['armurerie', '🗡️', 'Armurerie', 'armurerie'],
+    ['-', 'La garde'], ['garde', '🛡️', 'Garde', 'garde'], ['inventaire', '🗡️', 'Équipement', 'inventaire'], ['missions', '⚔️', 'Missions', 'missions'], ['planning', '🗓️', 'Planning', 'planning'], ['armurerie', '🗡️', 'Armurerie', 'armurerie'],
     ['-', 'Justice'], ['justice', '⚖️', 'Justice', 'justice'], ['lois', '📖', 'Lois', 'lois'], ['prison', '🔒', 'Prison', 'prison'], ['recherches', '🎯', 'Avis de recherche', 'recherches'],
     ['-', 'Finances'], ['entreprises', '🏪', 'Entreprises', 'entreprises'], ['thaneries', '🌾', 'Thaneries', 'thaneries'], ['maisons', '🏠', 'Maisons', 'maisons'],
     ['citoyennete', '📜', 'Citoyenneté', 'citoyennete'], ['salaires', '💰', 'Salaires', 'salaires'], ['frais', '📝', 'Notes de frais', 'frais'], ['stocks', '📦', 'Nos stocks', 'stocks'], ['tresor', '🪙', 'Trésor', 'tresor'], ['livre', '📒', 'Livre de comptes', 'tresor'], ['bilan', '📊', 'Bilan', 'bilan'], ['monnaie', '⚒️', 'Frappe de monnaie', 'monnaie'], ['compagnie', '⛵', 'Compagnie Orientale', 'compagnie'],
     ['-', 'Administration'], ['intendance', '📅', 'Planning des intendants', ''], ['annonces', '📢', 'Annonces', 'annonces'], ['comptes', '👥', 'Comptes', 'comptes'], ['journal', '🧾', 'Journal', 'journal'], ['admin', '👑', 'Grades et droits', 'admin']
   ];
-  const NOMS_DROITS = { garde: 'Garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
+  const NOMS_DROITS = { garde: 'Garde', inventaire: 'Équipement de la garde', missions: 'Missions', planning: 'Planning', armurerie: 'Armurerie', justice: 'Justice (affaires, amendes, barème)', lois: 'Lois', prison: 'Prison', recherches: 'Avis de recherche',
     entreprises: 'Entreprises', thaneries: 'Thaneries', maisons: 'Maisons', citoyennete: 'Citoyenneté', salaires: 'Salaires', frais: 'Notes de frais (déclarer ; les admins remboursent)', stocks: 'Nos stocks', tresor: 'Trésor', bilan: 'Bilan', monnaie: 'Frappe de monnaie', compagnie: 'Compagnie Orientale', annonces: 'Annonces (publier)', comptes: 'Comptes', journal: 'Journal', admin: 'Grades et droits' };
   const STATUTS_MISSION = { prevue: ['Prévue', '#4f86b8'], en_cours: ['En cours', '#d9822b'], terminee: ['Terminée', '#3f9b5a'], annulee: ['Annulée', '#7f8c8d'] };
   const TYPES_MISSION = ['Patrouille', 'Garde de porte', 'Escorte', 'Enquête', 'Arrestation', 'Surveillance', 'Collecte', 'Entraînement'];
@@ -2311,6 +2311,45 @@
           toast('Planning mis à jour.'); } }]) });
   }
 
+  // ---------- Équipement de la garde (inventaire indépendant de « Nos stocks ») ----------
+  const ETATS_DOT = { neuf: ['Neuf', '#3f9b5a'], bon: ['Bon état', '#4f86b8'], use: ['Usé', '#b08a2e'], reparer: ['À réparer', '#d9822b'], hs: ['Hors d\'usage', '#c0392b'] };
+  const CATS_DOT = ['Armures', 'Casques', 'Boucliers', 'Armes', 'Arcs et flèches', 'Tenues', 'Matériel'];
+  RENDUS.inventaire = () => {
+    const ed = niv('inventaire') >= 2, l0 = S.d.dotations || [], q = normal(S.f.dtq || ''), cat = S.f.dtcat || '';
+    const cats = [...new Set(l0.map(x => x.categorie || 'Divers'))].sort((a, b) => { const i = CATS_DOT.indexOf(a), j = CATS_DOT.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b, 'fr'); });
+    const l = l0.filter(x => (!cat || (x.categorie || 'Divers') === cat) && (!q || normal(x.nom + ' ' + x.categorie + ' ' + x.emplacement + ' ' + x.note).indexOf(q) >= 0));
+    const tot = l0.reduce((t, x) => t + x.quantite, 0), rep = l0.filter(x => x.etat === 'reparer' || x.etat === 'hs').reduce((t, x) => t + x.quantite, 0);
+    const ligne = x => '<tr><td><b>' + esc(x.nom) + '</b>' + (x.note ? '<br><small class="meta">' + esc(x.note) + '</small>' : '') + '</td>' +
+      '<td class="num"><span class="dt-q">' + (ed ? '<button class="btn petit" data-act="dotQ" data-id="' + esc(x.id) + '" data-d="-1" aria-label="Retirer une pièce"' + (x.quantite ? '' : ' disabled') + '>−</button>' : '') + '<b>' + x.quantite + '</b>' + (ed ? '<button class="btn petit" data-act="dotQ" data-id="' + esc(x.id) + '" data-d="1" aria-label="Ajouter une pièce">+</button>' : '') + '</span></td>' +
+      '<td>' + badge((ETATS_DOT[x.etat] || ETATS_DOT.bon)[0], (ETATS_DOT[x.etat] || ETATS_DOT.bon)[1]) + '</td>' +
+      '<td>' + (x.emplacement ? '📍 ' + esc(x.emplacement) : '<span class="meta">—</span>') + '</td>' +
+      '<td class="act">' + (ed ? '<button class="btn petit" data-act="dotation" data-id="' + esc(x.id) + '">Modifier</button>' : '') + '</td></tr>';
+    const groupes = cats.filter(c => !cat || c === cat).map(c => { const lc = l.filter(x => (x.categorie || 'Divers') === c).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')); return lc.length ? '<h3 class="dt-cat">' + esc(c) + ' <small>' + lc.reduce((t, x) => t + x.quantite, 0) + ' pièce(s)</small></h3>' + tableau([['Équipement'], ['Quantité', 'num'], ['État'], ['Rangé'], ['', 'act']], lc.map(ligne)) : ''; }).join('');
+    $('page').innerHTML = entete('Équipement de la garde', 'L\'inventaire des armures, armes et du matériel de la garde. Il est indépendant de « Nos stocks » et du trésor.',
+      '<input class="recherche" data-f="dtq" placeholder="Chercher…" value="' + esc(S.f.dtq || '') + '">' + (l0.length ? '<button class="btn" data-act="exportDot">⬇ Exporter</button>' : '') + (ed ? '<button class="btn or" data-act="dotation">+ Ajouter un équipement</button>' : '')) +
+      '<div class="chiffres"><div class="chiffre"><b>' + tot + '</b><small>pièces au total</small></div><div class="chiffre"><b>' + l0.length + '</b><small>types d\'équipement</small></div><div class="chiffre' + (rep ? ' alerte' : '') + '"><b>' + rep + '</b><small>à réparer ou hors d\'usage</small></div></div>' +
+      (cats.length > 1 ? onglets('dtcat', [['', 'Tout', l0.length]].concat(cats.map(c => [c, c, l0.filter(x => (x.categorie || 'Divers') === c).length])), '') : '') +
+      (groupes ? '<div class="dt-liste">' + groupes + '</div>' : vide(l0.length ? 'Aucun équipement ne correspond.' : 'L\'inventaire est vide. Ajoutez la première pièce avec « + Ajouter un équipement ».'));
+  };
+  function ouvrirDotation(id) {
+    const x = id ? (S.d.dotations || []).find(e => e.id === id) : null;
+    const cats = [...new Set(CATS_DOT.concat((S.d.dotations || []).map(e => e.categorie).filter(Boolean)))];
+    const empl = [...new Set((S.d.dotations || []).map(e => e.emplacement).filter(Boolean))];
+    fenetre({ titre: x ? x.nom : 'Nouvel équipement', html:
+      '<div class="rang">' + entree('dt-nom', 'Nom', x && x.nom, 'maxlength="80" placeholder="Ex. : Armure de fer de la garde"') + champ('', 'Catégorie', '<input id="dt-cat" list="dt-cats" maxlength="40" value="' + esc(x ? x.categorie : (S.f.dtcat || '')) + '"><datalist id="dt-cats">' + cats.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
+      '<div class="rang">' + entree('dt-q', 'Quantité', x ? x.quantite : 1, 'type="number" min="0" step="1"') + choix('dt-etat', 'État', Object.keys(ETATS_DOT).map(k => [k, ETATS_DOT[k][0]]), x ? x.etat : 'bon') + '</div>' +
+      champ('', 'Rangé où ? (facultatif)', '<input id="dt-em" list="dt-ems" maxlength="80" placeholder="Ex. : Râtelier de la caserne" value="' + esc(x ? x.emplacement : '') + '"><datalist id="dt-ems">' + empl.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') +
+      zone('dt-note', 'Note', x && x.note, 'maxlength="500"'),
+      boutons: (x ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Retirer « ' + x.nom + ' » de l\'inventaire de la garde ?', f: async () => { maj(await api('supprimerDotation', { id: x.id })); toast('Équipement retiré.'); } }] : [])
+        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('enregistrerDotation', { id: x ? x.id : '', nom: val('dt-nom'), categorie: val('dt-cat'), quantite: val('dt-q'), etat: val('dt-etat'), emplacement: val('dt-em'), note: val('dt-note') })); toast(x ? 'Équipement mis à jour.' : 'Équipement ajouté.'); } }]) });
+  }
+  function exporterDotations() {
+    const l = (S.d.dotations || []).slice().sort((a, b) => (a.categorie || '').localeCompare(b.categorie || '', 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+    telecharger('equipement-garde-' + S.d.aujourdhui + '.csv', [['Catégorie', 'Équipement', 'Quantité', 'État', 'Rangé', 'Note']]
+      .concat(l.map(x => [x.categorie, x.nom, x.quantite, (ETATS_DOT[x.etat] || ETATS_DOT.bon)[0], x.emplacement || '', x.note || '']))
+      .concat([['Total', '', l.reduce((t, x) => t + x.quantite, 0), '', '', '']]), 'Équipement de la garde — ' + fmtJ(S.d.aujourdhui));
+  }
+
   // ---------- Armurerie ----------
   const ETATS_PRET = { prete: ['En prêt', '#4f86b8'], rendu: ['Rendu', '#3f9b5a'], abime: ['Rendu abîmé', '#d9822b'], perdu: ['Perdu', '#c0392b'] };
   const enPret = id => (S.d.prets || []).filter(p => p.equipement === id && p.etat === 'prete').reduce((t, p) => t + p.quantite, 0);
@@ -3300,6 +3339,9 @@
       else if (a === 'garde') ouvrirGarde(id, b.dataset.j, b.dataset.c);
       else if (a === 'copierPl') { const sem = S.sem.planning || semCour(); if (confirm('Recopier les gardes de la semaine précédente sur la ' + fmtSem(sem) + ' ?')) { maj(await api('copierPlanning', { semaine: sem })); toast('Planning recopié.'); } }
       else if (a === 'equipement') ouvrirEquipement(id);
+      else if (a === 'dotation') ouvrirDotation(id);
+      else if (a === 'dotQ') { b.disabled = true; maj(await api('ajusterDotation', { id, delta: Number(b.dataset.d) })); }
+      else if (a === 'exportDot') exporterDotations();
       else if (a === 'produit') ouvrirProduit(id);
       else if (a === 'compagnie') ouvrirCompagnie(id);
       else if (a === 'validerCmp') validerCommande(id);

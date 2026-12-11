@@ -1382,3 +1382,12 @@ td .civ.garde-c, td .civ.clan-c { margin-left: 4px; font-size: .72rem; }
 .fr-max { margin: 0 0 10px; }
 .fr-max small { color: var(--doux); }
 .discord-c + .discord-c { margin-top: 12px; }
+
+/* Équipement de la garde */
+.dt-cat { margin: 22px 0 8px; display: flex; align-items: baseline; gap: 10px; }
+.dt-cat small { font-weight: 400; opacity: .7; font-size: .8em; }
+.dt-q { display: inline-flex; align-items: center; gap: 8px; }
+.dt-q b { min-width: 2ch; text-align: center; }
+.dt-q .btn.petit { min-width: 32px; padding-inline: 0; }
+.dt-liste .t { table-layout: fixed; min-width: 640px; }
+.dt-liste .t th:nth-child(2) { width: 150px; } .dt-liste .t th:nth-child(3) { width: 140px; } .dt-liste .t th:nth-child(4) { width: 30%; } .dt-liste .t th:nth-child(5) { width: 100px; }
