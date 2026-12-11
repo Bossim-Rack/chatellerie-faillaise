@@ -1367,3 +1367,17 @@ td .civ.garde-c, td .civ.clan-c { margin-left: 4px; font-size: .72rem; }
   * { animation: none !important; }
 }
 .rp-noms { margin: 4px 0 0; font-size: .8rem; }
+
+/* ---------- Compagnie : contrat réservé ---------- */
+.ban-reserve {
+  width: 92%; margin: -4px 0 2px; padding: 4px 6px 5px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  background: rgba(122, 74, 30, .12); border: 1px dashed #7a4a1e; border-radius: 4px; transform: rotate(-1.2deg);
+}
+.ban-reserve span { font: 700 .66rem 'Cinzel', serif; color: #6b3a1a; letter-spacing: .02em; text-transform: uppercase; }
+.ban-reserve b { font: 600 1.05rem 'Caveat', cursive; color: #3b2814; line-height: 1.1; overflow-wrap: anywhere; }
+
+/* ---------- Frappe de monnaie : lots et plafond ---------- */
+.fr-recoit small.fr-plafond { color: var(--doux); font-size: .8rem; }
+.fr-recoit small b { font: inherit; font-weight: 700; color: #b9f0b9; }
+.fr-max { margin: 0 0 10px; }
+.fr-max small { color: var(--doux); }

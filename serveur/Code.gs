@@ -41,7 +41,7 @@ const TABLES = {
   Prets: ['id', 'equipement', 'membre', 'quantite', 'sortie', 'retour', 'etat', 'retenue', 'retenue_paiement', 'note', 'par', 'le'],
   Planning: ['id', 'semaine', 'jour', 'creneau', 'poste', 'membres', 'note', 'modifie_par', 'modifie_le'],
   Lois: ['id', 'numero', 'titre', 'categories', 'texte', 'mots_cles', 'infractions', 'statut', 'date', 'modifie_par', 'modifie_le', 'type'],
-  Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere', 'budget'],   // commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
+  Compagnie: ['id', 'lignes', 'montant', 'realise_par', 'modifie_par', 'modifie_le', 'derniere', 'budget', 'reserve', 'plafond'],   // reserve : nom de l'entreprise à qui le contrat est réservé ; commandes de la Compagnie Orientale : une ligne par compagnie (lignes = [{produit, quantite}])
   Primes: ['id', 'membre', 'semaine', 'montant', 'motif', 'par', 'le'],
   Frais: ['id', 'membre', 'nom', 'date', 'montant', 'motif', 'statut', 'traite_par', 'traite_le', 'commentaire', 'mouvement', 'le'],   // notes de frais : statut attente | validee | refusee
   Agenda: ['id', 'date', 'heure', 'titre', 'description', 'notifier', 'vus', 'par', 'le', 'secteur', 'recurrence', 'fin'],   // recurrence : '' | hebdo | mensuel ; fin : dernière date (vide = sans fin)   // secteur : intendance | garde | diplomatie   // planning des intendants ; notifier / vus = listes JSON d'ids de comptes
@@ -706,6 +706,10 @@ function validerCompagnie_(qui, a) {
   const frappe = id === 'frappe', fois = frappe ? entier_(a.fois || 1, 1, 10000) : 1;   // la frappe peut être répétée plusieurs fois d'un coup
   const base = Number(o.montant) || 0, montant = Math.round(base * fois * 100) / 100;
   lignes = lignes.map(l => ({ produit: l.produit, quantite: (Number(l.quantite) || 0) * fois }));
+  if (frappe && Number(o.plafond) > 0 && base > 0) {   // contrat de frappe plafonné : on ne livre que des lots entiers, sans dépasser le plafond
+    const maxLots = Math.floor(Number(o.plafond) / base);
+    if (fois > maxLots) throw new Error('Le contrat est plafonné à ' + Number(o.plafond) + ' septimes : au plus ' + maxLots + ' lot' + (maxLots > 1 ? 's' : '') + ' (' + fois + ' demandés).');
+  }
   if (!lignes.length) throw new Error(frappe ? 'Indiquez d\'abord les ressources à fournir (bouton Modifier).' : 'La commande est vide.');
   if (!(montant > 0)) throw new Error('Indiquez d\'abord le montant accordé (bouton Modifier).');
   {   // la commande n'est validée que si nos stocks la couvrent entièrement : les produits livrés en sortent
@@ -722,14 +726,14 @@ function validerCompagnie_(qui, a) {
   const nom = NOMS_COMPAGNIES_[id] || id;
   if (frappe) {   // la carte de frappe garde ses ressources et son montant : c'est un barème, pas une commande
     const eqs = lire_('Equipements'), detail = lignes.map(l => l.quantite + ' × ' + ((eqs.find(x => x.id === l.produit) || {}).nom || '?')).join(', ');
-    mouvement_(qui, 'entree', 'Frappe de monnaie', montant, 'Frappe de monnaie' + (fois > 1 ? ' (× ' + fois + ')' : '') + ' contre ' + detail + (o.realise_par ? ' — réalisée par ' + o.realise_par : ''), '', 'cmp-frappe');
+    mouvement_(qui, 'entree', 'Frappe de monnaie', montant, 'Frappe de monnaie : ' + fois + ' lot' + (fois > 1 ? 's' : '') + ' contre ' + detail + (o.realise_par ? ' — réalisée par ' + o.realise_par : ''), '', 'cmp-frappe');
     Object.assign(o, { derniere: JSON.stringify({ montant, fois, par: qui.nom, le: maintenant_(), produits: lignes.length, stocks: true }) });
     ecrire_('Compagnie', o);
-    journal_(qui.nom, 'Frappe de monnaie', montant + ' septimes au coffre' + (fois > 1 ? ' (' + fois + ' frappes)' : '') + ', ressources retirées des stocks : ' + detail);
+    journal_(qui.nom, 'Frappe de monnaie', montant + ' septimes au coffre (' + fois + ' lot' + (fois > 1 ? 's' : '') + ')' + ', ressources retirées des stocks : ' + detail);
     return donnees_(qui);
   }
-  mouvement_(qui, 'entree', 'Compagnie Orientale', montant, 'Commande livrée — ' + nom + (o.realise_par ? ' (réalisée par ' + o.realise_par + ')' : ''), '', 'cmp-' + id);
-  Object.assign(o, { lignes: '[]', montant: '0', realise_par: '', modifie_par: qui.nom, modifie_le: maintenant_(),
+  mouvement_(qui, 'entree', 'Compagnie Orientale', montant, 'Commande livrée — ' + nom + (o.reserve ? ' (contrat réservé à ' + o.reserve + ')' : '') + (o.realise_par ? ' (réalisée par ' + o.realise_par + ')' : ''), '', 'cmp-' + id);
+  Object.assign(o, { lignes: '[]', montant: '0', realise_par: '', reserve: '', modifie_par: qui.nom, modifie_le: maintenant_(),
     derniere: JSON.stringify({ montant, par: qui.nom, le: maintenant_(), produits: lignes.length, stocks: true }) });
   ecrire_('Compagnie', o);
   journal_(qui.nom, 'Compagnie Orientale : commande validée', nom + ' — ' + montant + ' septimes au coffre, produits retirés des stocks');
@@ -749,6 +753,8 @@ function enregistrerCompagnie_(qui, a) {
   const o = lire_('Compagnie').find(x => x.id === id) || { id };
   Object.assign(o, { lignes: JSON.stringify(lignes), montant: String(montant_(a.montant || 0, 'Montant')), realise_par: texte_(a.realise_par, 80), modifie_par: qui.nom, modifie_le: maintenant_() });
   if (a.budget !== undefined) o.budget = String(a.budget) === '' ? '' : String(montant_(a.budget, 'Budget alloué'));
+  if (a.reserve !== undefined && id !== 'frappe') o.reserve = texte_(a.reserve, 80);
+  if (a.plafond !== undefined && id === 'frappe') o.plafond = String(a.plafond).trim() === '' ? '' : String(montant_(a.plafond, 'Plafond du contrat'));
   ecrire_('Compagnie', o);
   journal_(qui.nom, id === 'frappe' ? 'Frappe de monnaie : barème modifié' : 'Compagnie Orientale : commande modifiée', id + ' — ' + lignes.length + ' produit(s), ' + o.montant + ' septimes');
   return donnees_(qui);
@@ -1880,7 +1886,7 @@ function donneesPlus_(c, d, voit) {
   const eqs = lire_('Equipements');
   const prets = lire_('Prets').filter(p => voit('armurerie') || voit('salaires') || p.membre === c.id);
   d.prets = prets.map(p => Object.assign(sans_(p), { quantite: Number(p.quantite) || 0, retenue: Number(p.retenue) || 0, nomEquipement: (eqs.find(e => e.id === p.equipement) || {}).nom || '?' }));
-  if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } let dn = null; try { dn = x.derniere ? JSON.parse(x.derniere) : null; } catch (e) { dn = null; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, budget: x.budget === '' || x.budget == null ? null : Number(x.budget) || 0, modifie_par: x.modifie_par, modifie_le: x.modifie_le, derniere: dn }; });
+  if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } let dn = null; try { dn = x.derniere ? JSON.parse(x.derniere) : null; } catch (e) { dn = null; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, budget: x.budget === '' || x.budget == null ? null : Number(x.budget) || 0, reserve: x.reserve || '', plafond: Number(x.plafond) > 0 ? Number(x.plafond) : null, modifie_par: x.modifie_par, modifie_le: x.modifie_le, derniere: dn }; });
   if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0, rachat: Number(e.rachat) || 0 }));
   // Planning : tout pour ceux qui le voient, sinon seulement mes gardes
   d.planning = lire_('Planning').filter(p => voit('planning') || (p.membres || '').split(',').indexOf(c.id) >= 0)

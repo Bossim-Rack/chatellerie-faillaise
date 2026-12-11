@@ -36,7 +36,7 @@
   const semCour = () => lundi(S.d.aujourdhui);
   function semaines(debut, fin) { const out = []; for (let s = lundi(debut); s <= fin && out.length < 520; s = ajout(s, 7)) out.push(s); return out; }
   /** Pages retirées de l'appli (données conservées dans la base : retirer un nom de cette liste les fait revenir). */
-  const PAGES_RETIREES = ['justice', 'lois', 'prison', 'recherches', 'missions', 'planning', 'annonces', 'monnaie'];   // monnaie : la frappe est sur la page Compagnie Orientale
+  const PAGES_RETIREES = ['justice', 'lois', 'prison', 'recherches', 'missions', 'planning', 'annonces', 'monnaie', 'armurerie'];   // monnaie : la frappe est sur la page Compagnie Orientale
   const retiree = p => PAGES_RETIREES.indexOf(p) >= 0;
   const nomAppli = () => (S.d && S.d.reglages && S.d.reglages.nom_appli) || 'Châtellerie de Faillaise';
   const niv = p => !p ? 2 : PAGES_RETIREES.indexOf(p) >= 0 ? 0 : (S.d && S.d.moi.droits[p]) || 0;
@@ -2861,7 +2861,7 @@
     ['cote-dor', 'Compagnie commerciale de la côte d\'Or'], ['tourbevase', 'Comptoir Tourbevase'], ['senchal', 'Consortium des Sucreries de Senchal'],
     ['elegance', 'Élégance Divine, Tailleur Impérial'], ['acier', 'Confrérie de l\'Acier de Cyrodiil'], ['daguefilante', 'Guilde des Armuriers de Daguefilante']
   ];
-  const commande = id => (S.d.compagnie || []).find(x => x.id === id) || { id, lignes: [], montant: 0, realise_par: '', budget: null };
+  const commande = id => (S.d.compagnie || []).find(x => x.id === id) || { id, lignes: [], montant: 0, realise_par: '', budget: null, reserve: '' };
   const produitStock = id => (S.d.equipements || []).find(e => e.id === id);
   const septims = n => Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' Septims';
   RENDUS.compagnie = () => {
@@ -2875,6 +2875,7 @@
           '<header class="ban-tete"><h3>' + esc(nom) + '</h3></header>' +
           '<img class="ban-blason" src="images/compagnie/' + id + '.png" alt="">' +
           '<div class="ban-corps">' +
+            (c.reserve ? '<div class="ban-reserve"><span>Contrat réservé à</span><b>' + esc(c.reserve) + '</b></div>' : '') +
             (lignes.length ? lignes.map(({ l, e }) => {
               const a = e ? e.quantite : 0, ok = a >= l.quantite;
               return '<div class="ban-ligne"><b>' + esc(e ? e.nom : 'Produit retiré des stocks') + '</b><span class="ban-x">x</span><span class="ban-q ' + (ok ? 'ok' : 'manque') + '">' + a.toLocaleString('fr-FR') + ' / ' + l.quantite.toLocaleString('fr-FR') + '</span></div>';
@@ -2892,36 +2893,60 @@
     $('page').innerHTML = entete('Compagnie Orientale', '') +
       '<div class="bannieres">' + cartes + '</div>' + blocFrappe(ed);
   };
-  /** Frappe de monnaie : même principe qu'une carte de la Compagnie (ressources → septimes), mais c'est un barème qu'on répète. */
-  function blocFrappe(ed) {
+  /** Frappe de monnaie : un échange par lots (ex. 10 lingots d'or + 5 lingots d'argent → 500 septimes), plafonné par contrat.
+   *  Le nombre de lots livrables est limité par nos stocks et par le plafond du contrat. */
+  function lotsFrappe() {
     const c = commande('frappe'), lignes = c.lignes.map(l => ({ l, e: produitStock(l.produit) }));
-    const fois = lignes.length ? Math.min(...lignes.map(x => x.e ? Math.floor(x.e.quantite / x.l.quantite) : 0)) : 0;
+    const stock = lignes.length ? Math.min(...lignes.map(x => x.e ? Math.floor(x.e.quantite / x.l.quantite) : 0)) : 0;
+    const plafond = c.plafond > 0 && c.montant > 0 ? Math.floor(c.plafond / c.montant) : Infinity;
+    return { c, lignes, stock, plafond, max: Math.max(0, Math.min(stock, plafond)) };
+  }
+  function blocFrappe(ed) {
+    const { c, lignes, stock, plafond, max } = lotsFrappe(), fois = max;
+    const raison = !lignes.length ? '' : !stock ? 'Stocks insuffisants pour un lot' : 'Au plus <b>' + max + ' lot' + (max > 1 ? 's' : '') + '</b> (' + esc(septims(max * c.montant)) + ')<br>limité par ' + (stock <= plafond ? 'nos stocks' : 'le plafond du contrat');
     const piece = '<svg class="fr-piece" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="#c9962b" stroke="#7a5512" stroke-width="3"/><circle cx="32" cy="32" r="22" fill="none" stroke="#f3d27a" stroke-width="1.6" stroke-dasharray="2 3"/><path d="M22 40 32 18 42 40M26 32h12" fill="none" stroke="#5e3f0c" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     return '<section class="frappe"><div class="fr-tete"><h2>⚒️ Frappe de monnaie</h2>' + (ed ? '<button class="btn petit" data-act="compagnie" data-id="frappe">✎ Modifier le barème</button>' : '') + '</div>' +
       '<div class="fr-carte">' + piece +
-        '<div class="fr-donne"><small>On fournit</small>' + (lignes.length ? lignes.map(({ l, e }) => {
+        '<div class="fr-donne"><small>On fournit, par lot</small>' + (lignes.length ? lignes.map(({ l, e }) => {
           const a = e ? e.quantite : 0;
           return '<div class="fr-ligne"><b>' + esc(e ? e.nom : 'Produit retiré des stocks') + '</b><span class="ban-q ' + (a >= l.quantite ? 'ok' : 'manque') + '">' + l.quantite.toLocaleString('fr-FR') + '</span><small>' + a.toLocaleString('fr-FR') + ' en stock</small></div>';
         }).join('') : '<p class="ban-vide">Aucune ressource définie : cliquez sur « Modifier le barème ».</p>') + '</div>' +
         '<div class="fr-fleche" aria-hidden="true">➜</div>' +
-        '<div class="fr-recoit"><small>On reçoit</small><b>' + (c.montant ? esc(septims(c.montant)) : '— Septims') + '</b>' + (lignes.length ? '<small class="' + (fois ? 'ok' : 'manque') + '">' + (fois ? 'Stocks suffisants pour ' + fois + ' frappe' + (fois > 1 ? 's' : '') : 'Stocks insuffisants') + '</small>' : '') + '</div>' +
-        '<div class="fr-act">' + (ed && lignes.length && c.montant > 0 ? '<button class="ban-valider' + (fois ? ' pret' : '') + '" data-act="validerCmp" data-id="frappe"' + (fois ? '' : ' disabled title="Stock insuffisant : complétez nos stocks pour frapper"') + '><span class="ban-sceau">' + (fois ? '⚒' : '🔒') + '</span> ' + (fois ? 'Frappe validée' : 'Stock insuffisant') + '</button>' : '') +
-          (c.derniere ? '<small class="ban-derniere">Dernière frappe : ' + esc(septims(c.derniere.montant)) + (c.derniere.fois > 1 ? ' (× ' + c.derniere.fois + ')' : '') + '<br>' + esc(String(c.derniere.le || '').split(' ')[0]) + ' · ' + esc(c.derniere.par) + '</small>' : '') + '</div>' +
+        '<div class="fr-recoit"><small>On reçoit, par lot</small><b>' + (c.montant ? esc(septims(c.montant)) : '— Septims') + '</b>' +
+          (c.plafond ? '<small class="fr-plafond">Plafond du contrat : ' + esc(septims(c.plafond)) + (c.montant ? ' (' + plafond + ' lots)' : '') + '</small>' : '') +
+          (lignes.length ? '<small class="' + (fois ? 'ok' : 'manque') + '">' + raison + '</small>' : '') + '</div>' +
+        '<div class="fr-act">' + (ed && lignes.length && c.montant > 0 ? '<button class="ban-valider' + (fois ? ' pret' : '') + '" data-act="validerCmp" data-id="frappe"' + (fois ? '' : ' disabled title="Stock insuffisant : complétez nos stocks pour frapper"') + '><span class="ban-sceau">' + (fois ? '⚒' : '🔒') + '</span> ' + (fois ? 'Livrer des lots' : 'Stock insuffisant') + '</button>' : '') +
+          (c.derniere ? '<small class="ban-derniere">Dernière livraison : ' + esc(septims(c.derniere.montant)) + ' (' + (c.derniere.fois || 1) + ' lot' + ((c.derniere.fois || 1) > 1 ? 's' : '') + ')' + '<br>' + esc(String(c.derniere.le || '').split(' ')[0]) + ' · ' + esc(c.derniere.par) + '</small>' : '') + '</div>' +
       '</div></section>';
   }
   function validerFrappe() {
-    const c = commande('frappe'), lignes = c.lignes.map(l => ({ l, e: produitStock(l.produit) }));
-    const max = Math.min(...lignes.map(x => x.e ? Math.floor(x.e.quantite / x.l.quantite) : 0));
-    if (!(max >= 1)) return toast('Stock insuffisant pour une frappe.');
-    const maj_ = () => { const n = Math.max(1, Math.min(max, Math.floor(num($('fr-n').value)) || 1)); $('fr-tot').textContent = septims(c.montant * n); $('fr-det').innerHTML = lignes.map(({ l, e }) => '<li>' + esc(e.nom) + ' : <b>' + (l.quantite * n).toLocaleString('fr-FR') + '</b> <small>(' + e.quantite + ' en stock)</small></li>').join(''); };
-    fenetre({ titre: '⚒️ Frappe de monnaie', html:
-      entree('fr-n', 'Nombre de frappes (au plus ' + max + ' avec nos stocks)', 1, 'type="number" min="1" max="' + max + '" step="1"') +
-      '<p>Ressources retirées de nos stocks :</p><ul class="cv-liste" id="fr-det"></ul>' +
-      '<p><b id="fr-tot"></b> seront inscrits au coffre (catégorie « Frappe de monnaie » du livre de comptes).</p>',
-      ouvert: () => { $('fr-n').addEventListener('input', maj_); maj_(); },
-      boutons: [{ t: 'Annuler' }, { t: '⚒ Frapper et encaisser', cls: 'or', f: async () => {
-        const n = Math.max(1, Math.min(max, Math.floor(num($('fr-n').value)) || 1));
-        maj(await api('validerCompagnie', { id: 'frappe', fois: n })); toast(septims(c.montant * n) + ' frappés et inscrits au coffre.');
+    const { c, lignes, stock, plafond, max } = lotsFrappe();
+    if (!(max >= 1)) return toast('Stock insuffisant pour un lot.', true);
+    const lire = () => Math.floor(num($('fr-n').value));
+    const maj_ = () => {
+      const n = lire(), ok = n >= 1 && n <= max;
+      $('fr-err').textContent = n > max ? 'Impossible : au plus ' + max + ' lot' + (max > 1 ? 's' : '') + ' (' + (stock <= plafond ? 'nos stocks ne permettent pas plus' : 'plafond du contrat') + ').' : n < 1 ? 'Indiquez au moins 1 lot.' : '';
+      const k = ok ? n : 0;
+      $('fr-tot').textContent = septims(c.montant * k);
+      $('fr-det').innerHTML = lignes.map(({ l, e }) => '<li>' + esc(e.nom) + ' : <b>' + (l.quantite * k).toLocaleString('fr-FR') + '</b> <small>(' + e.quantite.toLocaleString('fr-FR') + ' en stock)</small></li>').join('');
+      const b = [...document.querySelectorAll('#mg-boutons button')].pop(); if (b) b.disabled = !ok;
+    };
+    fenetre({ titre: '⚒️ Livrer des lots — frappe de monnaie', html:
+      '<p class="fr-max">Maximum possible : <b>' + max + ' lot' + (max > 1 ? 's' : '') + '</b> <small>(' + stock + ' avec nos stocks' + (plafond < Infinity ? ', ' + plafond + ' avec le plafond de ' + esc(septims(c.plafond)) : '') + ')</small></p>' +
+      entree('fr-n', 'Nombre de lots à livrer', max, 'type="number" min="1" max="' + max + '" step="1"') +
+      '<p class="erreur" id="fr-err" role="alert"></p>' +
+      '<p>Sortent de nos stocks :</p><ul class="cv-liste" id="fr-det"></ul>' +
+      '<p><b id="fr-tot"></b> entreront au coffre (catégorie « Frappe de monnaie »). Le contrat est ensuite remis à zéro pour la livraison suivante.</p>',
+      ouvert: () => { $('fr-n').addEventListener('input', maj_); maj_(); $('fr-n').select(); },
+      boutons: [{ t: 'Annuler' }, { t: '⚒ Valider la livraison', cls: 'or', f: async () => {
+        const n = lire();
+        if (!(n >= 1 && n <= max)) { maj_(); return false; }
+        const detail = lignes.map(({ l, e }) => (l.quantite * n).toLocaleString('fr-FR') + ' × ' + e.nom).join(' et ');
+        maj(await api('validerCompagnie', { id: 'frappe', fois: n }));
+        setTimeout(() => fenetre({ titre: '✓ Livraison enregistrée', html:
+          '<p><b>' + n + ' lot' + (n > 1 ? 's' : '') + '</b> livré' + (n > 1 ? 's' : '') + ' : ' + esc(detail) + ' sont sortis de nos stocks.</p>' +
+          '<p><b>' + esc(septims(c.montant * n)) + '</b> ont été ajoutés au coffre.</p><p class="aide">Le contrat est remis à zéro, prêt pour la livraison suivante.</p>',
+          boutons: [{ t: 'Fermer', cls: 'or' }] }), 50);
       } }] });
   }
 
@@ -2944,12 +2969,14 @@
     const prods = (S.d.equipements || []).slice().sort((a, b) => familleDe(a).localeCompare(familleDe(b), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
     const ligne = (l) => '<div class="rang cmp-ligne">' + champ('', 'Produit (nos stocks)', '<select class="cmp-p"><option value="">— Choisir —</option>' +
         famillesStock().filter(f => prods.some(e => familleDe(e) === f)).map(f => '<optgroup label="' + esc(f) + '">' + prods.filter(e => familleDe(e) === f).map(e => '<option value="' + esc(e.id) + '"' + (l && l.produit === e.id ? ' selected' : '') + '>' + esc(e.nom) + ' (' + e.quantite + ' en stock)</option>').join('') + '</optgroup>').join('') + '</select>') +
-      champ('', fr ? 'Quantité fournie' : 'Quantité demandée', '<input class="cmp-q" type="number" min="1" step="1" value="' + esc(l ? l.quantite : 1) + '">') + '<button class="btn petit danger cmp-suppr" type="button" title="Retirer ce produit" aria-label="Retirer ce produit">✕</button></div>';
+      champ('', fr ? 'Quantité par lot' : 'Quantité demandée', '<input class="cmp-q" type="number" min="1" step="1" value="' + esc(l ? l.quantite : 1) + '">') + '<button class="btn petit danger cmp-suppr" type="button" title="Retirer ce produit" aria-label="Retirer ce produit">✕</button></div>';
     fenetre({ titre: nom, large: true, html:
       (prods.length ? '' : '<p class="aide">Les stocks sont vides : ajoutez d\'abord les produits dans « Nos stocks ».</p>') +
       '<div id="cmp-lignes">' + c.lignes.map(ligne).join('') + '</div>' +
       '<button class="btn" type="button" id="cmp-ajout"' + (prods.length ? '' : ' disabled') + '>+ Ajouter un produit</button>' +
-      '<div class="rang" style="margin-top:14px">' + (fr ? '<p class="aide">Pour une frappe : ces ressources sortent de nos stocks, ce montant entre au coffre. Le barème reste en place pour les frappes suivantes.</p>' : '') + entree('cmp-m', fr ? 'Septimes reçus pour une frappe' : 'Montant accordé si la commande est complétée (septimes)', c.montant || 0, 'type="number" min="0" step="1"') + entree('cmp-b', 'Budget alloué au rachat (septimes, indicatif)', c.budget == null ? '' : c.budget, 'type="number" min="0" step="1"') + '</div>',
+      '<div class="rang" style="margin-top:14px">' + (fr ? '<p class="aide">Un lot : ces ressources sortent de nos stocks, ce montant entre au coffre. Le plafond limite ce qu\'un contrat peut rapporter (ex. 20 000 septimes). Le barème reste en place d\'une livraison à l\'autre.</p>' : '') + (fr ? '' : entree('cmp-r', 'Contrat réservé à (facultatif)', c.reserve || '', 'list="cmp-r-liste" maxlength="80" placeholder="Nom de l\'entreprise" autocomplete="off"') +
+        '<datalist id="cmp-r-liste">' + (S.d.etablissements || []).filter(e => e.actif === '1').map(e => e.nom).sort((a, b) => a.localeCompare(b, 'fr')).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>') +
+        entree('cmp-m', fr ? 'Septimes reçus par lot' : 'Montant accordé si la commande est complétée (septimes)', c.montant || 0, 'type="number" min="0" step="1"') + (fr ? entree('cmp-pl', 'Plafond du contrat (septimes, vide = sans plafond)', c.plafond == null ? '' : c.plafond, 'type="number" min="0" step="1"') : entree('cmp-b', 'Budget alloué au rachat (septimes, indicatif)', c.budget == null ? '' : c.budget, 'type="number" min="0" step="1"')) + '</div>',
       ouvert: () => {
         $('cmp-ajout').onclick = () => { $('cmp-lignes').insertAdjacentHTML('beforeend', ligne(null)); };
         $('cmp-lignes').onclick = ev => { const x = ev.target.closest('.cmp-suppr'); if (x) x.closest('.cmp-ligne').remove(); };
@@ -2957,7 +2984,7 @@
       },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         const lignes = [...document.querySelectorAll('#cmp-lignes .cmp-ligne')].map(r => ({ produit: r.querySelector('.cmp-p').value, quantite: r.querySelector('.cmp-q').value })).filter(l => l.produit);
-        maj(await api('enregistrerCompagnie', { id, lignes, montant: val('cmp-m'), realise_par: c.realise_par || '', budget: val('cmp-b') })); toast(fr ? 'Barème de frappe enregistré.' : 'Commande enregistrée.');
+        maj(await api('enregistrerCompagnie', { id, lignes, montant: val('cmp-m'), realise_par: c.realise_par || '', budget: fr ? undefined : val('cmp-b'), reserve: fr ? undefined : val('cmp-r'), plafond: fr ? val('cmp-pl') : undefined })); toast(fr ? 'Barème de frappe enregistré.' : 'Commande enregistrée.');
       } }] });
   }
 
@@ -3104,7 +3131,7 @@
     const maisons = (S.d.maisons || []).filter(h => h.actif === '1' && meme(h.occupant));
     if (etabs.length || maisons.length) bloc('🏪 Biens et emplois', etabs.map(e => { const r = retardsEtab(e); return kv(e.nom, (meme(e.proprietaire_id ? (citoyen(e.proprietaire_id) || {}).nom : e.proprietaire) ? 'propriétaire' : 'salarié') + ' · ' + (e.categorie === 'thanerie' ? 'thanerie' : 'entreprise') + (r.taxes.length ? ' · <span class="etat retard">' + r.taxes.length + ' taxe(s) en retard</span>' : '')); }).join('') +
       maisons.map(h => kv(h.nom, esc(h.adresse || 'maison') + (num(h.loyer) ? ' · loyer ' + esc(fmtS(num(h.loyer))) : ''))).join(''));
-    const prets = cpt ? (S.d.prets || []).filter(p => p.membre === cpt.id && !p.retour) : [];
+    const prets = cpt && !retiree('armurerie') ? (S.d.prets || []).filter(p => p.membre === cpt.id && !p.retour) : [];
     if (prets.length) bloc('🗡 Équipement prêté', prets.map(p => kv(p.nomEquipement, p.quantite + ' depuis le ' + esc(fmtJ(p.sortie)))).join(''), 'armurerie');
     const aff = (S.d.affaires || []).filter(a => meme(a.personne)), det = (S.d.detentions || []).filter(x => meme(x.personne)), avis = (S.d.avis || []).filter(x => meme(x.personne));
     if (aff.length || det.length || avis.length) bloc('⚖ Justice', aff.map(a => kv('Affaire du ' + fmtJ(a.date), (a.amende ? esc(fmtS(a.amende)) + (impayee(a) ? ' <span class="etat retard">impayée</span>' : ' <span class="etat ok">réglée</span>') : '') + (a.prison ? ' · ' + a.prison + ' j de prison' : ''))).join('') +
