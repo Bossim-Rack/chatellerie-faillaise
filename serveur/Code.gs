@@ -192,7 +192,7 @@ function traiter(req) {
   const c = session_(req.jeton);
   const page = typeof def[0] === 'function' ? def[0](args) : def[0];
   if (page && niveau_(c, page) < def[1]) throw new Error('Vous n\'avez pas le droit de faire cela.');
-  if (def[1] >= 2 || action === 'monMotDePasse') return verrou_(() => def[2](c, args));
+  if (def[1] >= 2 || action === 'monMotDePasse') return verrou_(() => { DEPENSES_ = []; const r = def[2](c, args); annoncerDepenses_(c); return r; });
   return def[2](c, args);
 }
 
@@ -282,7 +282,28 @@ const NOMS_SECTEUR_ = { intendance: '🏛 Intendance', garde: '⚔ Garde', diplo
 const JOURS_FR_ = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MOIS_FR_ = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 function dateLongue_(d) { const k = new Date(d + 'T12:00:00Z'); return JOURS_FR_[k.getUTCDay()] + ' ' + k.getUTCDate() + (k.getUTCDate() === 1 ? 'er' : '') + ' ' + MOIS_FR_[k.getUTCMonth()] + ' ' + k.getUTCFullYear(); }
-const webhookDiscord_ = () => String((lire_('Reglages').find(x => x.id === 'discord_webhook') || {}).valeur || '');
+const CLES_DISCORD_ = ['discord_webhook', 'discord_depenses'];   // planning, dépenses
+const webhookDiscord_ = (cle) => String((lire_('Reglages').find(x => x.id === (cle || 'discord_webhook')) || {}).valeur || '');
+let DEPENSES_ = [];
+const fmtSeptimes_ = n => (Math.round(n * 100) / 100).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' septime' + (Math.abs(n) >= 2 ? 's' : '');
+/** Récapitulatif des sorties du coffre faites pendant une action (une dépense, ou tout un versement de salaires en un seul message). */
+function annoncerDepenses_(qui) {
+  const deps = DEPENSES_; DEPENSES_ = [];
+  if (!deps.length) return;
+  const url = webhookDiscord_('discord_depenses');
+  if (!url) return;
+  const total = deps.reduce((t, d) => t + d.montant, 0), cats = [...new Set(deps.map(d => d.categorie))];
+  const titre = '− ' + fmtSeptimes_(total) + ' · ' + (cats.length === 1 ? cats[0] + (deps.length > 1 ? ' (' + deps.length + (cats[0] === 'Salaires' ? ' versements' : ' opérations') + ')' : '') : deps.length + ' dépenses');
+  const lignes = deps.length === 1 ? (deps[0].libelle || deps[0].categorie)
+    : deps.slice().sort((a, b) => b.montant - a.montant).slice(0, 10).map(d => (d.libelle || d.categorie) + ' — ' + fmtSeptimes_(d.montant)).join('\n') + (deps.length > 10 ? '\n… et ' + (deps.length - 10) + ' autre' + (deps.length - 10 > 1 ? 's' : '') : '');
+  const sems = [...new Set(deps.map(d => d.semaine))], fields = [];
+  if (sems.length === 1) { const d = new Date(sems[0] + 'T12:00:00Z'), f = new Date(d.getTime() + 6 * 864e5); fields.push({ name: 'Semaine', value: 'du ' + d.getUTCDate() + (d.getUTCMonth() !== f.getUTCMonth() ? ' ' + MOIS_FR_[d.getUTCMonth()] : '') + ' au ' + f.getUTCDate() + ' ' + MOIS_FR_[f.getUTCMonth()], inline: true }); }
+  fields.push({ name: 'Par', value: qui.nom, inline: true });
+  const appli = String(reglages_().nom_appli || 'Châtellerie').slice(0, 80);
+  SORTIES_.push({ url, corps: { username: appli, allowed_mentions: { parse: [] }, embeds: [{
+    author: { name: '💸 ' + (deps.length > 1 ? 'Dépenses' : 'Dépense') + ' — ' + appli }, title: titre.slice(0, 250), description: lignes.slice(0, 3500),
+    color: 0xc0392b, fields, timestamp: new Date().toISOString() }] } });
+}
 function annoncerDiscord_(qui, e, quoi, site) {
   const url = webhookDiscord_();
   if (!url) return;
@@ -301,26 +322,28 @@ function annoncerDiscord_(qui, e, quoi, site) {
   SORTIES_.push({ url, corps: { username: String(reglages_().nom_appli || 'Planning').slice(0, 80), embeds: [embed], allowed_mentions: { parse: [] } } });
 }
 function enregistrerDiscord_(qui, a) {
+  const cle = CLES_DISCORD_.indexOf(a.cle) >= 0 ? a.cle : 'discord_webhook';
   const url = String(a.url || '').trim();
   if (url && !RE_WEBHOOK_.test(url)) throw new Error('Ce n\'est pas un lien de webhook Discord. Il commence par https://discord.com/api/webhooks/…');
-  const o = lire_('Reglages').find(x => x.id === 'discord_webhook') || { id: 'discord_webhook' };
+  const o = lire_('Reglages').find(x => x.id === cle) || { id: cle };
   o.valeur = url; ecrire_('Reglages', o);
-  journal_(qui.nom, 'Discord', url ? 'Webhook du planning enregistré' : 'Webhook du planning retiré');
+  const quoi = cle === 'discord_depenses' ? 'des dépenses' : 'du planning';
+  journal_(qui.nom, 'Discord', url ? 'Webhook ' + quoi + ' enregistré' : 'Webhook ' + quoi + ' retiré');
   return donnees_(qui);
 }
 function essaiDiscord_(qui, a) {
-  const url = webhookDiscord_();
+  const dep = a && a.cle === 'discord_depenses', url = webhookDiscord_(dep ? 'discord_depenses' : 'discord_webhook');
   if (!url) throw new Error('Enregistrez d\'abord le lien du webhook.');
   SORTIES_.push({ url, essai: true, corps: { username: String(reglages_().nom_appli || 'Planning').slice(0, 80), allowed_mentions: { parse: [] },
-    embeds: [{ title: 'Message d\'essai', description: 'Le planning est bien relié à ce salon. Chaque nouvel événement y sera annoncé.', color: COULEURS_SECTEUR_.intendance, footer: { text: 'Essai lancé par ' + qui.nom } }] } });
+    embeds: [{ title: 'Message d\'essai', description: dep ? 'Le trésor est bien relié à ce salon. Chaque dépense (salaires compris) y sera résumée, sans le solde du coffre.' : 'Le planning est bien relié à ce salon. Chaque nouvel événement y sera annoncé.', color: dep ? 0xc0392b : COULEURS_SECTEUR_.intendance, footer: { text: 'Essai lancé par ' + qui.nom } }] } });
   return true;
 }
 /** Les réglages envoyés au navigateur : le lien du webhook Discord n'est montré qu'aux admins (les autres savent seulement s'il existe). */
 function reglagesVisibles_(c) {
-  const r = reglages_(), url = r.discord_webhook || '';
-  delete r.discord_webhook;
-  r.discord_actif = url ? '1' : '';
-  if (estAdmin_(c)) r.discord_webhook = url;
+  const r = reglages_(), url = r.discord_webhook || '', dep = r.discord_depenses || '';
+  delete r.discord_webhook; delete r.discord_depenses;
+  r.discord_actif = url ? '1' : ''; r.depenses_actif = dep ? '1' : '';
+  if (estAdmin_(c)) { r.discord_webhook = url; r.discord_depenses = dep; }
   return r;
 }
 function reglages_() {
@@ -1034,6 +1057,10 @@ function installerDeclencheurLoyers() {
 
 // ---------- Paiements et trésor ----------
 function mouvement_(qui, sens, categorie, montant, libelle, semaine, ref) {
+  if (sens === 'sortie') {   // pour le récapitulatif Discord des dépenses (sans jamais montrer le solde du coffre)
+    const lib = categorie === 'Ajustement du coffre' ? 'Ajustement du coffre' + (String(libelle || '').indexOf(' — ') >= 0 ? ' — ' + String(libelle).split(' — ').slice(1).join(' — ') : '') : String(libelle || '');
+    DEPENSES_.push({ categorie: categorie || 'Divers', montant: Number(montant) || 0, libelle: lib, semaine: semaine || lundi_(aujourdhui_()) });
+  }
   return ecrire_('Tresor', { id: uid_('t'), date: aujourdhui_(), semaine: semaine || lundi_(aujourdhui_()), sens, categorie, montant: String(montant), libelle: texte_(libelle, 200), ref: ref || '', par: qui.nom, le: maintenant_() });
 }
 function payer_(qui, type, cible, semaine, montant, libelle, note) {

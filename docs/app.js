@@ -1872,13 +1872,17 @@
       '<h3 style="margin-top:20px">Statuts</h3>' + tableau([['Statut'], ['Solde versé ?'], ['Membres', 'num'], ['', 'act']], S.d.statuts.map(s => '<tr><td>' + badge(s.nom, s.couleur) + '</td><td>' + (s.paye ? '<span class="etat ok">oui</span>' : '<span class="etat neutre">non</span>') + '</td><td class="num">' + S.d.membres.filter(m => m.actif && m.statut === s.id).length + '</td><td class="act">' + (ed ? '<button class="btn petit" data-act="statut" data-id="' + esc(s.id) + '">Modifier</button>' : '') + '</td></tr>')) +
       '<h3 style="margin-top:20px">Réglages</h3><div class="carte"><div class="rang">' + entree('rg-taux', 'Taxe par défaut (% des recettes)', r.taux_defaut, 'type="number" min="0" max="100" step="0.5"' + (ed ? '' : ' disabled')) + entree('rg-cit', 'Citoyenneté par semaine', r.citoyennete, 'type="number" min="0" step="1"' + (ed ? '' : ' disabled')) +
         entree('rg-lanc', 'Début du registre (les retards comptent à partir de cette semaine)', r.lancement, 'type="date"' + (ed ? '' : ' disabled')) + '</div>' + (ed ? '<button class="btn or" data-act="reglages">Enregistrer les réglages</button>' : '') + '</div>' +
-      (S.d.moi.admin && 'discord_webhook' in r ? '<h3 style="margin-top:20px">Discord</h3><div class="carte discord-c">' +
-        '<p>Chaque nouvel événement du planning (et chaque événement déplacé) est annoncé sur un salon Discord, avec la couleur de son secteur.</p>' +
-        '<ol class="aide"><li>Dans Discord : paramètres du salon → <b>Intégrations</b> → <b>Webhooks</b> → <b>Nouveau webhook</b>.</li><li>Donnez-lui un nom et une image si vous voulez, puis <b>Copier l\'URL du webhook</b>.</li><li>Collez le lien ci-dessous et enregistrez, puis envoyez un essai.</li></ol>' +
-        entree('rg-discord', 'Lien du webhook', r.discord_webhook, 'type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false"') +
-        '<p class="aide">' + (r.discord_webhook ? '<span class="etat ok">Relié</span> Ce lien permet d\'écrire dans le salon : ne le partagez pas.' : '<span class="etat neutre">Pas relié</span> Aucun message n\'est envoyé.') + '</p>' +
-        '<div class="boutons-c"><button class="btn or" data-act="discordOk">Enregistrer</button>' + (r.discord_webhook ? '<button class="btn" data-act="discordEssai">Envoyer un message d\'essai</button><button class="btn danger" data-act="discordRetirer">Retirer</button>' : '') + '</div></div>' : '');
+      (S.d.moi.admin && 'discord_webhook' in r ? '<h3 style="margin-top:20px">Discord</h3>' +
+        '<p class="aide">Dans Discord : paramètres du salon → <b>Intégrations</b> → <b>Webhooks</b> → <b>Nouveau webhook</b> → <b>Copier l\'URL du webhook</b>, puis collez le lien ci-dessous et envoyez un essai. Un lien de webhook permet d\'écrire dans le salon : ne le partagez pas.</p>' +
+        blocDiscord('discord_webhook', '📅 Planning', 'Chaque nouvel événement du planning (et chaque événement déplacé) est annoncé, avec la couleur de son secteur.', r.discord_webhook) +
+        blocDiscord('discord_depenses', '💸 Dépenses', 'Chaque sortie du coffre est résumée : dépenses, salaires (un seul message par versement groupé), notes de frais, dîme, taxe à l\'Empire… Le solde du coffre n\'est jamais indiqué.', r.discord_depenses) : '');
   };
+  function blocDiscord(cle, titre, texte, url) {
+    return '<div class="carte discord-c"><h4 style="margin:0 0 6px">' + titre + '</h4><p>' + texte + '</p>' +
+      entree('dc-' + cle, 'Lien du webhook', url, 'type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false"') +
+      '<p class="aide">' + (url ? '<span class="etat ok">Relié</span>' : '<span class="etat neutre">Pas relié</span> Aucun message n\'est envoyé.') + '</p>' +
+      '<div class="boutons-c"><button class="btn or" data-act="discordOk" data-cle="' + cle + '">Enregistrer</button>' + (url ? '<button class="btn" data-act="discordEssai" data-cle="' + cle + '">Envoyer un message d\'essai</button><button class="btn danger" data-act="discordRetirer" data-cle="' + cle + '">Retirer</button>' : '') + '</div></div>';
+  }
   function ouvrirGrade(id) {
     const g = id ? S.d.grades.find(x => x.id === id) : null, sys = g && g.systeme;
     fenetre({ titre: g ? 'Grade : ' + g.nom : 'Nouveau grade', large: true, html:
@@ -3306,9 +3310,9 @@
       else if (a === 'retour') retourPret(id, b.dataset.e);
       else if (a === 'exportTresor') exporterTresor();
       else if (a === 'exportRetards') exporterRetards();
-      else if (a === 'discordOk') { maj(await api('enregistrerDiscord', { url: $('rg-discord').value })); toast(S.d.reglages.discord_webhook ? 'Webhook enregistré. Envoyez un essai pour vérifier.' : 'Webhook retiré.'); }
-      else if (a === 'discordEssai') { await api('essaiDiscord'); toast('Message d\'essai envoyé : regardez le salon Discord.'); }
-      else if (a === 'discordRetirer') { if (confirm('Retirer le webhook ? Plus aucun événement ne sera annoncé sur Discord.')) { maj(await api('enregistrerDiscord', { url: '' })); toast('Webhook retiré.'); } }
+      else if (a === 'discordOk') { const cle = b.dataset.cle; maj(await api('enregistrerDiscord', { cle, url: $('dc-' + cle).value })); toast(S.d.reglages[cle] ? 'Webhook enregistré. Envoyez un essai pour vérifier.' : 'Webhook retiré.'); }
+      else if (a === 'discordEssai') { await api('essaiDiscord', { cle: b.dataset.cle }); toast('Message d\'essai envoyé : regardez le salon Discord.'); }
+      else if (a === 'discordRetirer') { const cle = b.dataset.cle; if (confirm('Retirer ce webhook ? Plus aucun message ne sera envoyé sur ce salon.')) { maj(await api('enregistrerDiscord', { cle, url: '' })); toast('Webhook retiré.'); } }
       else if (a === 'reglages') { maj(await api('enregistrerReglages', { taux_defaut: $('rg-taux').value, citoyennete: $('rg-cit').value, lancement: $('rg-lanc').value })); toast('Réglages enregistrés.'); }
     } catch (e) { toast(msg(e), true); }
   }

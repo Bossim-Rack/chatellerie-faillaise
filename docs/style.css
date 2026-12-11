@@ -1381,3 +1381,4 @@ td .civ.garde-c, td .civ.clan-c { margin-left: 4px; font-size: .72rem; }
 .fr-recoit small b { font: inherit; font-weight: 700; color: #b9f0b9; }
 .fr-max { margin: 0 0 10px; }
 .fr-max small { color: var(--doux); }
+.discord-c + .discord-c { margin-top: 12px; }
