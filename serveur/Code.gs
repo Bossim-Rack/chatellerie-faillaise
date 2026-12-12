@@ -26,7 +26,7 @@ const TABLES = {
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries', 'thanerie', 'ferme_le'],   // thanerie : entreprise dépendant d'une thanerie (pas de taxe à la Châtellerie)
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux'],
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
-  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde', 'thanerie'],   // clan = id du clan ; garde = '1' (citoyenneté offerte) ; thanerie = id de la thanerie qui perçoit sa citoyenneté (la Châtellerie ne touche rien)
+  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde', 'thanerie', 'cour'],   // clan = id du clan ; garde = '1' / cour = '1' (membre de la cour) : citoyenneté offerte, toujours à jour ; thanerie = id de la thanerie qui perçoit sa citoyenneté (la Châtellerie ne touche rien)
   Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le', 'thanerie'],   // thanerie : ses membres paient leur citoyenneté au thane de cette thanerie
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
@@ -1542,7 +1542,7 @@ function lirePlan_(a) {
 // ---------- Citoyenneté ----------
 /** Montant hebdomadaire d'un citoyen : garde → 0 ; montant propre ; membre d'un clan banneret → tarif des clans ; sinon le tarif normal. */
 function montantCit_(c) {
-  if (c.garde === '1' || c.thanerie) return 0;   // citoyen d'une thanerie : il paie au thane
+  if (c.garde === '1' || c.cour === '1' || c.thanerie) return 0;   // citoyen d'une thanerie : il paie au thane
   // Le tarif le moins cher qui s'applique l'emporte : défaut, clan banneret, montant propre
   const r = reglages_(), tarifs = [Number(r.citoyennete) || 0];
   if (String(c.montant || '').trim() !== '') tarifs.push(Number(c.montant) || 0);
@@ -1627,6 +1627,7 @@ function enregistrerCitoyen_(qui, a) {
     o.clan = clan;
   }
   if (a.garde !== undefined) o.garde = a.garde ? '1' : '';
+  if (a.cour !== undefined) o.cour = a.cour ? '1' : '';
   if (a.thanerie !== undefined) {
     const th = String(a.thanerie || '');
     if (th && !lire_('Etablissements').some(e => e.id === th && e.categorie === 'thanerie')) throw new Error('Thanerie introuvable.');
@@ -1646,7 +1647,7 @@ function encaisserCitoyennete_(qui, a) {
   if (!semaines.length) throw new Error('Choisissez au moins une semaine.');
   if (semaines.length > 52) throw new Error('52 semaines au maximum en une fois.');
   const m = montantCit_(c);
-  if (!m) throw new Error(c.nom + ' ne paie pas de citoyenneté (' + (c.garde === '1' ? 'garde' : c.thanerie ? 'il paie au thane de sa thanerie' : 'montant à 0') + ').');
+  if (!m) throw new Error(c.nom + ' ne paie pas de citoyenneté (' + (c.garde === '1' ? 'garde' : c.cour === '1' ? 'membre de la cour' : c.thanerie ? 'il paie au thane de sa thanerie' : 'montant à 0') + ').');
   semaines.forEach(s => payer_(qui, 'citoyennete', c.id, s, m, 'Citoyenneté ' + c.nom, a.note));
   journal_(qui.nom, 'Citoyenneté', c.nom + ' : ' + semaines.length + ' semaine(s), ' + (m * semaines.length) + ' septimes');
   return donnees_(qui);
@@ -2480,7 +2481,8 @@ function echangeStocks_(qui, a) {
   const eqs = lire_('Equipements'), vus = {}, faits = [];
   let total = 0;
   lignes.forEach(l => {
-    const q = entier_(l && l.quantite, 1, 100000), prix = montant_(l && l.prix || 0, 'Prix');
+    const q = entier_(l && l.quantite, 1, 100000);
+    let prix = montant_(l && l.prix || 0, 'Prix');
     let e = l && l.id ? eqs.find(x => x.id === String(l.id)) : null;
     if (l && l.id && !e) throw new Error('Un produit n\'existe plus dans les stocks : rechargez la page.');
     if (!e) {
@@ -2495,6 +2497,10 @@ function echangeStocks_(qui, a) {
     }
     if (vus[e.id]) throw new Error('« ' + e.nom + ' » apparaît deux fois : regroupez les quantités.');
     vus[e.id] = true;
+    if (a.prixStock) {   // rachat des ressources de la Compagnie : prix fixé par la fiche du produit
+      prix = Number(e.rachat) || 0;
+      if (!prix) throw new Error('« ' + e.nom + ' » n\'a pas de prix de rachat dans nos stocks : renseignez-le d\'abord.');
+    }
     const avant = Number(e.quantite) || 0;
     if (vente && avant - enPret_(e.id) < q) throw new Error('« ' + e.nom + ' » : seulement ' + Math.max(0, avant - enPret_(e.id)) + ' disponible(s) dans les coffres.');
     e.quantite = String(vente ? avant - q : avant + q);
