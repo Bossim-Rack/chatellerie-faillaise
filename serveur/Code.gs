@@ -37,7 +37,7 @@ const TABLES = {
   Avis: ['id', 'personne', 'signalement', 'motif', 'prime', 'danger', 'statut', 'depuis', 'note', 'modifie_par', 'modifie_le'],
   Annonces: ['id', 'titre', 'texte', 'epingle', 'grades', 'expire', 'par', 'le', 'modifie_le'],
   Rapports: ['id', 'mission', 'auteur', 'texte', 'statut', 'remarque', 'valide_par', 'le', 'modifie_le'],
-  Equipements: ['id', 'nom', 'categorie', 'quantite', 'valeur', 'note', 'modifie_par', 'modifie_le', 'famille', 'rachat'],   // rachat : prix de rachat à l'unité   // famille : catégorie de « Nos stocks » (vide = Armurerie)
+  Equipements: ['id', 'nom', 'categorie', 'quantite', 'valeur', 'note', 'modifie_par', 'modifie_le', 'famille', 'rachat', 'alias'],   // alias : autres noms JSON (ex. nom anglais lu sur une capture) ; rachat : prix de rachat à l'unité   // famille : catégorie de « Nos stocks » (vide = Armurerie)
   Prets: ['id', 'equipement', 'membre', 'quantite', 'sortie', 'retour', 'etat', 'retenue', 'retenue_paiement', 'note', 'par', 'le'],
   Dotations: ['id', 'nom', 'categorie', 'quantite', 'etat', 'emplacement', 'note', 'modifie_par', 'modifie_le'],   // équipement de la garde (inventaire indépendant de « Nos stocks »)
   Planning: ['id', 'semaine', 'jour', 'creneau', 'poste', 'membres', 'note', 'modifie_par', 'modifie_le'],
@@ -1931,7 +1931,7 @@ function donneesPlus_(c, d, voit) {
   const prets = lire_('Prets').filter(p => voit('armurerie') || voit('salaires') || p.membre === c.id);
   d.prets = prets.map(p => Object.assign(sans_(p), { quantite: Number(p.quantite) || 0, retenue: Number(p.retenue) || 0, nomEquipement: (eqs.find(e => e.id === p.equipement) || {}).nom || '?' }));
   if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } let dn = null; try { dn = x.derniere ? JSON.parse(x.derniere) : null; } catch (e) { dn = null; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, budget: x.budget === '' || x.budget == null ? null : Number(x.budget) || 0, reserve: x.reserve || '', plafond: Number(x.plafond) > 0 ? Number(x.plafond) : null, modifie_par: x.modifie_par, modifie_le: x.modifie_le, derniere: dn }; });
-  if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0, rachat: Number(e.rachat) || 0 }));
+  if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0, rachat: Number(e.rachat) || 0, alias: json_(e.alias, []) }));
   // Équipement de la garde
   if (voit('inventaire')) d.dotations = lire_('Dotations').map(x => Object.assign(sans_(x), { quantite: Number(x.quantite) || 0 }));
   // Planning : tout pour ceux qui le voient, sinon seulement mes gardes
@@ -2423,6 +2423,7 @@ function enregistrerEquipement_(qui, a, stocks) {
   const o = ex || { id: uid_('q') };
   Object.assign(o, { nom, famille, categorie: a.categorie !== undefined ? texte_(a.categorie, 40) : (ex ? ex.categorie : ''), quantite: String(q), valeur: String(montant_(a.valeur || 0, 'Valeur')), note: texte_(a.note, 500), modifie_par: qui.nom, modifie_le: maintenant_() });
   if (a.rachat !== undefined) o.rachat = String(montant_(a.rachat || 0, 'Prix de rachat'));
+  if (a.alias !== undefined) o.alias = JSON.stringify(aliasPropres_(a.alias, nom));
   ecrire_('Equipements', o);
   journal_(qui.nom, (stocks ? 'Stocks : ' : 'Armurerie : ') + (ex ? 'produit modifié' : 'produit ajouté'), nom + ' × ' + q + ' (' + famille + ')');
   return donnees_(qui);
@@ -2469,8 +2470,33 @@ function echangeStocks_(qui, a) {
   return donnees_(qui);
 }
 /** Mise à jour de plusieurs produits d'un coup (lecture d'une capture d'écran) : lignes = [{ id, quantite }] ou [{ nom, famille, quantite }] pour un nouveau produit. */
+/** Autres noms d'un produit (ex. nom anglais) : sans doublon, sans le nom lui-même, 30 au plus. */
+function aliasPropres_(liste, nom) {
+  const vus = {}, res = [];
+  (Array.isArray(liste) ? liste : String(liste || '').split(/[,;\n]/)).forEach(x => {
+    const t = texte_(x, 80), k = normal_(t);
+    if (t && k !== normal_(nom) && !vus[k] && res.length < 30) { vus[k] = 1; res.push(t); }
+  });
+  return res;
+}
+/** Retient les noms lus sur les captures pour les produits choisis à la main : la prochaine capture les reconnaîtra (pour tout le monde). */
+function memoriserAlias_(liste) {
+  if (!Array.isArray(liste) || !liste.length) return 0;
+  const eqs = lire_('Equipements'), modifs = {};
+  liste.slice(0, 200).forEach(x => {
+    const e = x && eqs.find(q => q.id === String(x.id)), lu = texte_(x && x.lu, 80);
+    if (!e || !lu) return;
+    const l = json_(e.alias, []);
+    if (normal_(lu) === normal_(e.nom) || l.some(y => normal_(y) === normal_(lu))) return;
+    l.push(lu); e.alias = JSON.stringify(aliasPropres_(l, e.nom)); modifs[e.id] = e;
+  });
+  Object.keys(modifs).forEach(id => ecrire_('Equipements', modifs[id]));
+  return Object.keys(modifs).length;
+}
 function ajusterStocks_(qui, a) {
   const lignes = Array.isArray(a.lignes) ? a.lignes : [];
+  const appris = memoriserAlias_(a.alias);
+  if (!lignes.length && appris) return donnees_(qui);
   if (!lignes.length) throw new Error('Aucune ligne à enregistrer.');
   if (lignes.length > 400) throw new Error('Trop de lignes en une fois (400 au maximum).');
   const eqs = lire_('Equipements'), vus = {};

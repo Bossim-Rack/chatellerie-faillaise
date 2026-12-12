@@ -2470,7 +2470,6 @@
   // ============================================================
   const CAP = {
     TESSERACT: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
-    LANGUE: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/fra@1.0.0/4.0.0_best_int',
     // Zones de l'interface (fractions de la largeur / hauteur), réglées sur une capture 16:9
     TITRE: [0.020, 0.008, 0.280, 0.058],
     LISTE: [0.038, 0.165, 0.310, 0.840],
@@ -2537,11 +2536,12 @@
     await capChargerTesseract();
     if (!CAP.moteurs) {
       const combien = Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
-      const options = { langPath: CAP.LANGUE, logger: m => {
+      // français + anglais : certains objets du jeu (mods) gardent leur nom anglais
+      const options = { logger: m => {
         if (m.status === 'loading tesseract core') statut('Chargement du moteur de lecture…');
-        else if (m.status === 'loading language traineddata') statut('Chargement du français (la première fois seulement)…');
+        else if (m.status === 'loading language traineddata') statut('Chargement du français et de l\'anglais (la première fois seulement)…');
       } };
-      CAP.moteurs = Promise.all(Array.from({ length: combien }, () => Tesseract.createWorker('fra', 1, options))).catch(e => { CAP.moteurs = null; throw e; });
+      CAP.moteurs = Promise.all(Array.from({ length: combien }, () => Tesseract.createWorker(['fra', 'eng'], 1, options))).catch(e => { CAP.moteurs = null; throw e; });
     }
     return CAP.moteurs;
   }
@@ -2597,14 +2597,14 @@
     const a = capAlias(); a[capSansAccents(lu)] = id || '-';
     ecrireLocal('chat-capture-alias', JSON.stringify(a));
   }
-  /** Produit le plus proche du nom lu (les mentions entre parenthèses sont ignorées). */
+  /** Produit le plus proche du nom lu (les mentions entre parenthèses sont ignorées) : nom du produit ou l'un de ses autres noms (ex. anglais). */
   function capTrouverProduit(lu) {
     const alias = capAlias()[capSansAccents(lu)];
     if (alias === '-') return '';
     if (alias && capProduit(alias)) return alias;
     const variantes = [capSansAccents(lu), capSansAccents(lu.replace(/\s*\([^)]*\)/g, ''))];
     let meilleur = '', score = 0;
-    capProduits().forEach(p => { const nom = capSansAccents(p.nom); variantes.forEach(v => { const s = capSimilarite(v, nom); if (s > score) { score = s; meilleur = p.id; } }); });
+    capProduits().forEach(p => [p.nom].concat(p.alias || []).forEach(n => { const nom = capSansAccents(n); variantes.forEach(v => { const s = capSimilarite(v, nom); if (s > score) { score = s; meilleur = p.id; } }); }));
     return score >= CAP.SEUIL_PRODUIT ? meilleur : '';
   }
   // ---------- Fenêtre ----------
@@ -2709,6 +2709,9 @@
     $('mc-resume').textContent = (CAP.lignes || []).length + ' objet(s) lu(s) · ' + ids.length + ' produit(s) reconnu(s) · ' + changes.length + ' stock(s) à corriger' +
       (crees.length ? ' · ' + crees.length + ' produit(s) à créer' : '') + (ignores ? ' · ' + ignores + ' ignoré(s)' : '') + (douteux ? ' · ' + douteux + ' à vérifier' : '');
     capMajBouton(changes.length + crees.length);
+    const appris = (CAP.lignes || []).filter(l => l.coche && l.produit && l.produit !== CAP.NOUVEAU && capProduit(l.produit) && capSansAccents(l.lu) !== capSansAccents(capProduit(l.produit).nom) && !(capProduit(l.produit).alias || []).some(a => capSansAccents(a) === capSansAccents(l.lu))).length;
+    if (appris && !(changes.length + crees.length)) { const b = [...$('mg-boutons').querySelectorAll('button')].find(x => x.classList.contains('or')); if (b) { b.disabled = false; b.textContent = 'Retenir ' + appris + ' nom(s)'; } }
+    if (appris) $('mc-resume').textContent += ' · ' + appris + ' nom(s) appris (ex. nom anglais) : ils seront reconnus la prochaine fois';
   }
   async function capLire() {
     if (CAP.occupe || !CAP.fichiers.length) return;
@@ -2761,8 +2764,11 @@
     const stocks = capNouveauxStocks();
     const lignes = Object.keys(stocks).filter(id => stocks[id].avant !== stocks[id].apres).map(id => ({ id, quantite: stocks[id].apres }))
       .concat(capNouveaux().map(l => ({ nom: String(l.nom || l.lu).trim(), famille: val('mc-fam') || 'Divers', quantite: l.quantite })));
-    if (!lignes.length) return false;
-    maj(await api('ajusterStocks', { lignes, mode: CAP.mode }));
+    // noms lus choisis à la main (ex. nom anglais) : retenus sur le produit pour les prochaines captures
+    const alias = (CAP.lignes || []).filter(l => l.coche && l.produit && l.produit !== CAP.NOUVEAU && capProduit(l.produit)).filter(l => { const p = capProduit(l.produit), k = capSansAccents(l.lu); return k !== capSansAccents(p.nom) && !(p.alias || []).some(a => capSansAccents(a) === k); }).map(l => ({ id: l.produit, lu: l.lu }));
+    if (!lignes.length && !alias.length) return false;
+    maj(await api('ajusterStocks', { lignes, mode: CAP.mode, alias }));
+    if (!lignes.length) { toast('Noms retenus : ' + alias.length + ' produit(s) seront reconnus aux prochaines captures.'); CAP.fichiers = []; CAP.lignes = null; return; }
     toast(lignes.length + ' changement(s) appliqué(s) à nos stocks.');
     CAP.fichiers = []; CAP.lignes = null;
   }
@@ -2775,10 +2781,11 @@
         champ('', 'Catégorie', '<input id="st-fam" list="st-fams" maxlength="40" value="' + esc(fam) + '"><datalist id="st-fams">' + famillesStock().map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
       '<div class="rang">' + entree('st-q', 'Quantité', e ? e.quantite : 1, 'type="number" min="' + pr + '" step="1"') + entree('st-v', 'Valeur unitaire (septimes)', e ? e.valeur : 0, 'type="number" min="0" step="1"') + entree('st-r', 'Prix de rachat à l\'unité (septimes)', e ? e.rachat || 0 : 0, 'type="number" min="0" step="1"') +
         champ('', 'Type (facultatif)', '<input id="st-type" list="st-types" maxlength="40" value="' + esc(e ? e.categorie || '' : '') + '" placeholder="Ex. : Armes"><datalist id="st-types">' + types.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
+      entree('st-alias', 'Autres noms (facultatif)', e ? (e.alias || []).join(', ') : '', 'maxlength="600" placeholder="Ex. : Iron Ingot, Lingot de fer brut — séparés par des virgules"') +
       zone('st-note', 'Note', e && e.note, 'maxlength="500"') +
-      '<p class="aide">Choisissez une catégorie de la liste ou tapez-en une nouvelle. Les produits de la catégorie « Armurerie » apparaissent aussi dans la page Armurerie' + (pr ? ' (' + pr + ' pièce(s) de ce produit sont en prêt)' : '') + '.</p>',
+      '<p class="aide">Les autres noms servent à reconnaître le produit sur les captures d\'écran (objets restés en anglais, noms abrégés…). Choisissez une catégorie de la liste ou tapez-en une nouvelle. Les produits de la catégorie « Armurerie » apparaissent aussi dans la page Armurerie' + (pr ? ' (' + pr + ' pièce(s) de ce produit sont en prêt)' : '') + '.</p>',
       boutons: (e ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Retirer « ' + e.nom + ' » des stocks ?', f: async () => { maj(await api('supprimerProduit', { id: e.id })); toast('Produit retiré.'); } }] : [])
-        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('enregistrerProduit', { id: e ? e.id : '', nom: val('st-nom'), famille: val('st-fam'), categorie: val('st-type'), quantite: val('st-q'), valeur: val('st-v'), rachat: val('st-r'), note: val('st-note') })); toast('Stocks mis à jour.'); } }]) });
+        .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => { maj(await api('enregistrerProduit', { id: e ? e.id : '', nom: val('st-nom'), famille: val('st-fam'), categorie: val('st-type'), quantite: val('st-q'), valeur: val('st-v'), rachat: val('st-r'), alias: val('st-alias'), note: val('st-note') })); toast('Stocks mis à jour.'); } }]) });
   }
   /** Échange commercial : rachat (on achète, le stock monte) ou vente (on vend, le stock baisse). Le coffre est débité ou crédité. */
   function ouvrirEchange(sens, pre) {
