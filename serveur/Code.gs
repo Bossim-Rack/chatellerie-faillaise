@@ -26,7 +26,7 @@ const TABLES = {
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries', 'thanerie', 'ferme_le'],   // thanerie : entreprise dépendant d'une thanerie (pas de taxe à la Châtellerie)
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux'],
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
-  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde'],   // clan = id du clan ; garde = '1' (citoyenneté offerte)
+  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde', 'thanerie'],   // clan = id du clan ; garde = '1' (citoyenneté offerte) ; thanerie = id de la thanerie qui perçoit sa citoyenneté (la Châtellerie ne touche rien)
   Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le'],
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
@@ -47,6 +47,7 @@ const TABLES = {
   Frais: ['id', 'membre', 'nom', 'date', 'montant', 'motif', 'statut', 'traite_par', 'traite_le', 'commentaire', 'mouvement', 'le'],   // notes de frais : statut attente | validee | refusee
   Agenda: ['id', 'date', 'heure', 'titre', 'description', 'notifier', 'vus', 'par', 'le', 'secteur', 'recurrence', 'fin'],   // recurrence : '' | hebdo | mensuel ; fin : dernière date (vide = sans fin)   // secteur : intendance | garde | diplomatie   // planning des intendants ; notifier / vus = listes JSON d'ids de comptes
   Gardes: ['id', 'nom', 'grade', 'bataillon', 'fonction', 'thanerie', 'incorporation', 'serment', 'salaire', 'compte', 'statut', 'note', 'modifie_par', 'modifie_le', 'superieur'],   // superieur = id de la fiche du supérieur direct (vide : rattachement automatique) ; effectifs de la garde (sans compte obligatoire ; compte = compte associé)   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
+  Recensements: ['id', 'thanerie', 'semaine', 'payes', 'par', 'le'],   // recensement hebdomadaire d'une thanerie : payes = ids JSON des citoyens qui ont payé leur citoyenneté au thane
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail']
 };
@@ -129,6 +130,7 @@ const ACTIONS = {
   enregistrerClan: ['citoyennete', 2, (c, a) => enregistrerClan_(c, a)],
   supprimerClan: ['citoyennete', 2, (c, a) => supprimerClan_(c, a)],
   citoyensGardes: ['citoyennete', 2, (c, a) => citoyensGardes_(c, a)],
+  recenserThanerie: ['citoyennete', 2, (c, a) => recenserThanerie_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
   payerEmpire: ['tresor', 2, (c, a) => payerEmpire_(c, a)],
@@ -582,7 +584,12 @@ function donnees_(c) {
     d.entreprisesLieux = lire_('Etablissements').filter(e => e.categorie === 'entreprise')
       .map(e => ({ id: e.id, nom: e.nom, type: e.type, proprietaire: cits[e.proprietaire_id] || e.proprietaire || '', adresse: e.adresse, actif: e.actif, loyer: e.loyer, depuis: e.depuis }));
   }
-  if (voit('citoyennete') || bil) { d.citoyens = lire_('Citoyens').map(sans_); d.clans = lire_('Clans').map(sans_); }
+  if (voit('citoyennete') || bil) {
+    d.citoyens = lire_('Citoyens').map(sans_); d.clans = lire_('Clans').map(sans_);
+    const cn = {}; d.citoyens.forEach(x => { cn[x.id] = x.nom; });
+    d.thanCit = lire_('Etablissements').filter(e => e.categorie === 'thanerie').map(e => ({ id: e.id, nom: e.nom, actif: e.actif, thane: cn[e.proprietaire_id] || e.proprietaire || '' }));
+    d.recensements = lire_('Recensements').map(r => Object.assign(sans_(r), { payes: json_(r.payes, []) }));
+  }
   else if (voit('entreprises') || voit('thaneries') || voit('maisons')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
   const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil, taxe_empire: voit('tresor') || bil };
   // loyers des entreprises installées sur un lieu du plan : visibles depuis la page Maisons (carte « Loyers perçus »)
@@ -1534,7 +1541,7 @@ function lirePlan_(a) {
 // ---------- Citoyenneté ----------
 /** Montant hebdomadaire d'un citoyen : garde → 0 ; montant propre ; membre d'un clan banneret → tarif des clans ; sinon le tarif normal. */
 function montantCit_(c) {
-  if (c.garde === '1') return 0;
+  if (c.garde === '1' || c.thanerie) return 0;   // citoyen d'une thanerie : il paie au thane
   if (String(c.montant || '').trim() !== '') return Number(c.montant) || 0;
   const r = reglages_();
   if (c.clan) { const k = lire_('Clans').find(x => x.id === c.clan && x.actif === '1'); if (k && k.banneret === '1') return Number(r.citoyennete_clan) || 0; }
@@ -1606,6 +1613,11 @@ function enregistrerCitoyen_(qui, a) {
     o.clan = clan;
   }
   if (a.garde !== undefined) o.garde = a.garde ? '1' : '';
+  if (a.thanerie !== undefined) {
+    const th = String(a.thanerie || '');
+    if (th && !lire_('Etablissements').some(e => e.id === th && e.categorie === 'thanerie')) throw new Error('Thanerie introuvable.');
+    o.thanerie = th;
+  }
   ecrire_('Citoyens', o);
   journal_(qui.nom, ex ? 'Citoyen modifié' : 'Citoyen inscrit', nom);
   return donnees_(qui);
@@ -1618,7 +1630,7 @@ function encaisserCitoyennete_(qui, a) {
   if (!semaines.length) throw new Error('Choisissez au moins une semaine.');
   if (semaines.length > 52) throw new Error('52 semaines au maximum en une fois.');
   const m = montantCit_(c);
-  if (!m) throw new Error(c.nom + ' ne paie pas de citoyenneté (' + (c.garde === '1' ? 'garde' : 'montant à 0') + ').');
+  if (!m) throw new Error(c.nom + ' ne paie pas de citoyenneté (' + (c.garde === '1' ? 'garde' : c.thanerie ? 'il paie au thane de sa thanerie' : 'montant à 0') + ').');
   semaines.forEach(s => payer_(qui, 'citoyennete', c.id, s, m, 'Citoyenneté ' + c.nom, a.note));
   journal_(qui.nom, 'Citoyenneté', c.nom + ' : ' + semaines.length + ' semaine(s), ' + (m * semaines.length) + ' septimes');
   return donnees_(qui);
@@ -2609,5 +2621,22 @@ function supprimerDotation_(qui, a) {
   const o = trouver_('Dotations', a.id, 'Équipement');
   supprimer_('Dotations', [o._ligne]);
   journal_(qui.nom, 'Équipement de la garde : retiré', o.nom + ' × ' + o.quantite);
+  return donnees_(qui);
+}
+
+/** Recensement hebdomadaire d'une thanerie : le thane indique quels citoyens rattachés à sa thanerie lui ont payé leur citoyenneté.
+ *  Rien n'entre au trésor de la Châtellerie. Une seule fiche par thanerie et par semaine (remplacée si on recense à nouveau). */
+function recenserThanerie_(qui, a) {
+  const th = lire_('Etablissements').find(e => e.id === String(a.thanerie) && e.categorie === 'thanerie');
+  if (!th) throw new Error('Thanerie introuvable.');
+  const sem = semaine_(a.semaine);
+  if (sem > lundi_(aujourdhui_())) throw new Error('On ne recense pas une semaine à venir.');
+  const rattaches = lire_('Citoyens').filter(c => c.thanerie === th.id).map(c => c.id);
+  const payes = (Array.isArray(a.payes) ? a.payes : []).map(String).filter((x, i, t) => t.indexOf(x) === i && rattaches.indexOf(x) >= 0);
+  const ex = lire_('Recensements').find(r => r.thanerie === th.id && r.semaine === sem);
+  const o = ex || { id: uid_('rc'), thanerie: th.id, semaine: sem };
+  Object.assign(o, { payes: JSON.stringify(payes), par: qui.nom, le: maintenant_() });
+  ecrire_('Recensements', o);
+  journal_(qui.nom, 'Recensement de thanerie', th.nom + ' — semaine du ' + sem.split('-').reverse().join('/') + ' : ' + payes.length + ' citoyen(s) à jour sur ' + rattaches.length);
   return donnees_(qui);
 }

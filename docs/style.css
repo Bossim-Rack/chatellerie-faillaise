@@ -1391,3 +1391,18 @@ td .civ.garde-c, td .civ.clan-c { margin-left: 4px; font-size: .72rem; }
 .dt-q .btn.petit { min-width: 32px; padding-inline: 0; }
 .dt-liste .t { table-layout: fixed; min-width: 640px; }
 .dt-liste .t th:nth-child(2) { width: 150px; } .dt-liste .t th:nth-child(3) { width: 140px; } .dt-liste .t th:nth-child(4) { width: 30%; } .dt-liste .t th:nth-child(5) { width: 100px; }
+
+/* Citoyens des thaneries */
+.civ.than-c { background: rgba(120, 80, 160, .14); color: #5b3a85; border-color: rgba(120, 80, 160, .35); }
+.fc-thane .fc-sceau, .fc-sceau.fc-thane { background: #6b4b94; color: #fff; }
+.fc-bande i.nonrec { background: repeating-linear-gradient(90deg, rgba(107, 75, 148, .25) 0 3px, transparent 3px 6px); }
+.rc-etat { margin: 8px 0; font-size: .92em; }
+.rc-etat.ok { color: #3d8a45; } .rc-etat.attente { color: #b07a16; font-weight: 600; }
+.rc-liste { list-style: none; margin: 6px 0 10px; padding: 0; }
+.rc-liste li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed rgba(90, 55, 20, .2); }
+.rc-c { display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 32px; }
+.rc-c.on { font-weight: 600; }
+.rc-c input { width: 18px; height: 18px; }
+.rc-bande { display: inline-grid; grid-template-columns: repeat(6, 14px); gap: 3px; flex: none; }
+.rc-k { display: inline-grid; place-items: center; width: 18px; }
+.rc-k.paye { color: #3d8a45; } .rc-k.manque { color: #b8352a; }
