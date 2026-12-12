@@ -27,7 +27,7 @@ const TABLES = {
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux'],
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde', 'thanerie'],   // clan = id du clan ; garde = '1' (citoyenneté offerte) ; thanerie = id de la thanerie qui perçoit sa citoyenneté (la Châtellerie ne touche rien)
-  Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le'],
+  Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le', 'thanerie'],   // thanerie : ses membres paient leur citoyenneté au thane de cette thanerie
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
   Tresor: ['id', 'date', 'semaine', 'sens', 'categorie', 'montant', 'libelle', 'ref', 'par', 'le'],
@@ -132,6 +132,7 @@ const ACTIONS = {
   citoyensGardes: ['citoyennete', 2, (c, a) => citoyensGardes_(c, a)],
   recenserThanerie: ['citoyennete', 2, (c, a) => recenserThanerie_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
+  encaisserClan: ['citoyennete', 2, (c, a) => encaisserClan_(c, a)],
   ajouterMouvement: ['tresor', 2, (c, a) => ajouterMouvement_(c, a)],
   payerEmpire: ['tresor', 2, (c, a) => payerEmpire_(c, a)],
   tauxEmpire: ['tresor', 2, (c, a) => tauxEmpire_(c, a)],
@@ -1542,10 +1543,11 @@ function lirePlan_(a) {
 /** Montant hebdomadaire d'un citoyen : garde → 0 ; montant propre ; membre d'un clan banneret → tarif des clans ; sinon le tarif normal. */
 function montantCit_(c) {
   if (c.garde === '1' || c.thanerie) return 0;   // citoyen d'une thanerie : il paie au thane
-  if (String(c.montant || '').trim() !== '') return Number(c.montant) || 0;
-  const r = reglages_();
-  if (c.clan) { const k = lire_('Clans').find(x => x.id === c.clan && x.actif === '1'); if (k && k.banneret === '1') return Number(r.citoyennete_clan) || 0; }
-  return Number(r.citoyennete) || 0;
+  // Le tarif le moins cher qui s'applique l'emporte : défaut, clan banneret, montant propre
+  const r = reglages_(), tarifs = [Number(r.citoyennete) || 0];
+  if (String(c.montant || '').trim() !== '') tarifs.push(Number(c.montant) || 0);
+  if (c.clan) { const k = lire_('Clans').find(x => x.id === c.clan && x.actif === '1'); if (k && k.banneret === '1') tarifs.push(Number(r.citoyennete_clan) || 0); }
+  return Math.min.apply(null, tarifs);
 }
 /** Recense ou modifie un clan ; « membres » = ids des citoyens qui en font partie (les autres en sont retirés). */
 function enregistrerClan_(qui, a) {
@@ -1555,6 +1557,12 @@ function enregistrerClan_(qui, a) {
   if (!nom) throw new Error('Donnez le nom du clan.');
   if (tous.some(x => x !== ex && x.actif === '1' && normal_(x.nom) === normal_(nom))) throw new Error('Le clan « ' + nom + ' » est déjà recensé.');
   const o = ex || { id: uid_('k'), actif: '1' };
+  const ancienTh = ex ? ex.thanerie || '' : '';
+  if (a.thanerie !== undefined) {
+    const th = String(a.thanerie || '');
+    if (th && !lire_('Etablissements').some(e => e.id === th && e.categorie === 'thanerie')) throw new Error('Thanerie introuvable.');
+    o.thanerie = th;
+  }
   Object.assign(o, { nom, lieu: texte_(a.lieu, 80), chef: texte_(a.chef, 60), banneret: a.banneret ? '1' : '', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Clans', o);
   if (Array.isArray(a.membres)) {
@@ -1562,9 +1570,15 @@ function enregistrerClan_(qui, a) {
     lire_('Citoyens').forEach(c => {
       const dedans = ids.indexOf(c.id) >= 0;
       if (dedans && c.clan !== o.id) { c.clan = o.id; ecrire_('Citoyens', c); }
-      else if (!dedans && c.clan === o.id) { c.clan = ''; ecrire_('Citoyens', c); }
+      else if (!dedans && c.clan === o.id) { c.clan = ''; if (ancienTh && c.thanerie === ancienTh) c.thanerie = ''; ecrire_('Citoyens', c); }
     });
   }
+  // Les membres suivent la thanerie du clan (et la quittent si le clan n'en a plus)
+  const thClan = o.thanerie || '';
+  lire_('Citoyens').filter(c => c.clan === o.id).forEach(c => {
+    const voulu = thClan || (ancienTh && c.thanerie === ancienTh ? '' : c.thanerie || '');
+    if ((c.thanerie || '') !== voulu) { c.thanerie = voulu; ecrire_('Citoyens', c); }
+  });
   if (a.tarif !== undefined && String(a.tarif).trim() !== '') {
     const t = String(montant_(a.tarif, 'Citoyenneté des clans bannerets'));
     const g = lire_('Reglages').find(x => x.id === 'citoyennete_clan') || { id: 'citoyennete_clan' };
@@ -1575,7 +1589,7 @@ function enregistrerClan_(qui, a) {
 }
 function supprimerClan_(qui, a) {
   const k = trouver_('Clans', a.id, 'Clan');
-  lire_('Citoyens').filter(c => c.clan === k.id).forEach(c => { c.clan = ''; ecrire_('Citoyens', c); });
+  lire_('Citoyens').filter(c => c.clan === k.id).forEach(c => { c.clan = ''; if (k.thanerie && c.thanerie === k.thanerie) c.thanerie = ''; ecrire_('Citoyens', c); });
   supprimer_('Clans', [k._ligne]);
   journal_(qui.nom, 'Clan supprimé', k.nom);
   return donnees_(qui);
@@ -1618,6 +1632,8 @@ function enregistrerCitoyen_(qui, a) {
     if (th && !lire_('Etablissements').some(e => e.id === th && e.categorie === 'thanerie')) throw new Error('Thanerie introuvable.');
     o.thanerie = th;
   }
+  const kc = o.clan ? lire_('Clans').find(k => k.id === o.clan) : null;
+  if (kc && kc.thanerie) o.thanerie = kc.thanerie;   // un membre d'un clan rattaché suit la thanerie du clan
   ecrire_('Citoyens', o);
   journal_(qui.nom, ex ? 'Citoyen modifié' : 'Citoyen inscrit', nom);
   return donnees_(qui);
@@ -1633,6 +1649,32 @@ function encaisserCitoyennete_(qui, a) {
   if (!m) throw new Error(c.nom + ' ne paie pas de citoyenneté (' + (c.garde === '1' ? 'garde' : c.thanerie ? 'il paie au thane de sa thanerie' : 'montant à 0') + ').');
   semaines.forEach(s => payer_(qui, 'citoyennete', c.id, s, m, 'Citoyenneté ' + c.nom, a.note));
   journal_(qui.nom, 'Citoyenneté', c.nom + ' : ' + semaines.length + ' semaine(s), ' + (m * semaines.length) + ' septimes');
+  return donnees_(qui);
+}
+/** Le chef d'un clan paie la citoyenneté de ses membres en une fois : une écriture au trésor par semaine pour tout le clan,
+ *  un paiement par membre et par semaine (les semaines déjà réglées sont sautées, pas facturées deux fois). */
+function encaisserClan_(qui, a) {
+  const k = lire_('Clans').find(x => x.id === String(a.clan) && x.actif === '1');
+  if (!k) throw new Error('Clan introuvable.');
+  const semaines = (Array.isArray(a.semaines) ? a.semaines : []).map(semaine_).filter((s, i, t) => t.indexOf(s) === i).sort();
+  if (!semaines.length) throw new Error('Choisissez au moins une semaine.');
+  if (semaines.length > 26) throw new Error('26 semaines au maximum en une fois.');
+  const ids = (Array.isArray(a.citoyens) ? a.citoyens : []).map(String);
+  const membres = lire_('Citoyens').filter(c => c.clan === k.id && c.actif === '1' && ids.indexOf(c.id) >= 0);
+  if (!membres.length) throw new Error('Cochez au moins un membre.');
+  const payes = lire_('Paiements').filter(p => p.type === 'citoyennete');
+  const par = texte_(a.par, 60), note = texte_(a.note, 200);
+  let total = 0, n = 0;
+  semaines.forEach(s => {
+    const dus = membres.map(c => ({ c, m: montantCit_(c) })).filter(x => x.m > 0 && !payes.some(p => p.cible === x.c.id && p.semaine === s));
+    if (!dus.length) return;
+    const somme = dus.reduce((t, x) => t + x.m, 0);
+    const t = mouvement_(qui, 'entree', 'Citoyenneté', somme, 'Citoyenneté — ' + k.nom + ' (' + dus.length + ' membre' + (dus.length > 1 ? 's' : '') + ')' + (par ? ' — payée par ' + par : ''), s, '');
+    dus.forEach(x => { ecrire_('Paiements', { id: uid_('p'), type: 'citoyennete', cible: x.c.id, semaine: s, montant: String(x.m), mouvement: t.id, note: note || ('Payé avec le clan ' + k.nom + (par ? ' par ' + par : '')), par: qui.nom, le: maintenant_() }); n++; });
+    total += somme;
+  });
+  if (!n) throw new Error('Rien à encaisser : ces membres ont déjà payé ces semaines (ou ne paient pas de citoyenneté).');
+  journal_(qui.nom, 'Citoyenneté du clan', k.nom + ' : ' + n + ' paiement(s) sur ' + semaines.length + ' semaine(s), ' + total + ' septimes' + (par ? ' — payé par ' + par : ''));
   return donnees_(qui);
 }
 

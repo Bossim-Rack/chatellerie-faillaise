@@ -1406,3 +1406,11 @@ td .civ.garde-c, td .civ.clan-c { margin-left: 4px; font-size: .72rem; }
 .rc-bande { display: inline-grid; grid-template-columns: repeat(6, 14px); gap: 3px; flex: none; }
 .rc-k { display: inline-grid; place-items: center; width: 18px; }
 .rc-k.paye { color: #3d8a45; } .rc-k.manque { color: #b8352a; }
+
+/* Tri des citoyens par thanerie */
+.grp-than-t { margin: 22px 0 10px; font-size: 1.1em; }
+.grp-than-t:first-of-type { margin-top: 6px; }
+.grp-than-t small, tr.grp-than small { font-weight: 400; opacity: .75; font-size: .82em; }
+tr.grp-than td { font-weight: 700; padding-top: 14px; background: rgba(120, 80, 160, .08); }
+
+.cc-than { margin: 6px 0 8px; } .cc-than small { opacity: .75; }
