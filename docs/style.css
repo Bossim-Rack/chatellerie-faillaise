@@ -1429,3 +1429,16 @@ td .civ.cour-c { margin-left: 4px; font-size: .72rem; }
 .fc-logis small { opacity: .8; }
 .fe-l.somme { border-bottom: 1.5px solid rgba(90, 60, 20, .6); }
 .fe-l.somme b, .fe-l.somme > span { font-weight: 700; }
+
+/* Thaneries : carte cliquable → cartes citoyen de la thanerie */
+.than-ouvrir { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; border-radius: 4px; }
+.than-ouvrir:hover h3, .than-ouvrir:focus-visible h3 { text-decoration: underline; text-underline-offset: 3px; }
+.than-ouvrir:focus-visible { outline: 2px solid var(--or); outline-offset: 4px; }
+.than-voir { display: block; width: 100%; margin: 10px 0 2px; font: inherit; font-size: .85rem; padding: 6px 12px; border-radius: 6px; border: 1px solid #b8892c; color: #5a3d10; background: rgba(243, 220, 138, .4); cursor: pointer; }
+.than-voir:hover, .than-voir:focus-visible { background: rgba(243, 220, 138, .8); }
+.bandeau-than { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin: 0 0 14px; padding: 12px 16px; border-radius: 6px; color: var(--encre); background: var(--papier); background-image: var(--grain);
+  box-shadow: inset 0 0 26px rgba(105, 64, 20, .28), 0 5px 14px rgba(0, 0, 0, .3); border-left: 5px solid #b8892c; }
+.bandeau-than .bt-titre { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 220px; }
+.bandeau-than h2 { margin: 0; font-size: 1.25rem; color: var(--encre); }
+.bandeau-than small { color: var(--encre-douce); }
+.bandeau-than .rc-etat { margin: 0; }
