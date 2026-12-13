@@ -1419,3 +1419,13 @@ tr.grp-than td { font-weight: 700; padding-top: 14px; background: rgba(120, 80, 
 td .civ.cour-c { margin-left: 4px; font-size: .72rem; }
 .fiche-cit.fc-cour { --etat: #a07a1c; }
 .fc-sceau.mini.fc-cour { --etat: #a07a1c; }
+
+/* Maisons : mode de paiement du loyer */
+.pm-mode { font-size: .85em; white-space: nowrap; }
+.pm-mode.dol { font-weight: 600; }
+
+/* Logement d'un citoyen */
+.fc-logis { margin: 6px 0 0; display: flex; flex-direction: column; gap: 3px; font-size: .9em; }
+.fc-logis small { opacity: .8; }
+.fe-l.somme { border-bottom: 1.5px solid rgba(90, 60, 20, .6); }
+.fe-l.somme b, .fe-l.somme > span { font-weight: 700; }

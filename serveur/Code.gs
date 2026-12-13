@@ -24,7 +24,7 @@ const TABLES = {
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries', 'thanerie', 'ferme_le'],   // thanerie : entreprise dépendant d'une thanerie (pas de taxe à la Châtellerie)
-  Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux'],
+  Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux', 'paiement', 'auto_depuis'],   // paiement : '' = prélevé automatiquement chaque lundi, 'doleance' = l'occupant vient payer aux doléances ; auto_depuis = lundi du retour au prélèvement automatique
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde', 'thanerie', 'cour'],   // clan = id du clan ; garde = '1' / cour = '1' (membre de la cour) : citoyenneté offerte, toujours à jour ; thanerie = id de la thanerie qui perçoit sa citoyenneté (la Châtellerie ne touche rien)
   Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le', 'thanerie'],   // thanerie : ses membres paient leur citoyenneté au thane de cette thanerie
@@ -121,6 +121,7 @@ const ACTIONS = {
   encaisserEtablissement: [(a) => pageEtab_(a), 2, (c, a) => encaisserEtablissement_(c, a)],
   corrigerTaxe: [(a) => pageEtab_(a), 2, (c, a) => corrigerTaxe_(c, a)],
   enregistrerMaison: ['maisons', 2, (c, a) => enregistrerMaison_(c, a)],
+  encaisserLoyerMaison: ['maisons', 2, (c, a) => encaisserLoyerMaison_(c, a)],
   supprimerMaison: ['maisons', 2, (c, a) => supprimerMaison_(c, a)],
   zoneMaison: ['maisons', 2, (c, a) => zoneMaison_(c, a)],
   planMaison: ['maisons', 2, (c, a) => planMaison_(c, a)],
@@ -883,7 +884,7 @@ function rappelVu_(qui, a) {
 }
 
 // ---------- Taxe à l'Empire (versée chaque semaine depuis le trésor) ----------
-/** Facture de la taxe à l'Empire pour une semaine : taux × (gains − dépenses), hors Compagnie Orientale et frappe de monnaie (non imposées). */
+/** Facture de la taxe à l'Empire pour une semaine : taux × recette des gains (les entrées, sans retirer les dépenses), hors Compagnie Orientale et frappe de monnaie (non imposées). */
 const CATS_HORS_EMPIRE_ = ['Compagnie Orientale', 'Frappe de monnaie', 'Taxe impériale', 'Recettes non imposables'];
 function factureEmpire_(semaine) {
   const f = { gains: 0, depenses: 0, compagnie: 0, frappe: 0, autres: 0 };
@@ -897,17 +898,18 @@ function factureEmpire_(semaine) {
     if (sortie) f.depenses += m; else f.gains += m;
   });
   Object.keys(f).forEach(k => { f[k] = Math.round(f[k] * 100) / 100; });
-  f.resultat = Math.round((f.gains - f.depenses) * 100) / 100;
+  f.total = Math.round((f.gains + f.compagnie + f.frappe + f.autres) * 100) / 100;
+  f.resultat = f.gains;   // base imposable : la recette des gains seule
   f.taux = Number(reglages_().taux_empire) || 0;
-  f.du = Math.max(0, Math.round(f.resultat * f.taux) / 100);
+  f.du = Math.max(0, Math.round(f.gains * f.taux) / 100);
   return f;
 }
 function payerEmpire_(qui, a) {
   const semaine = lundi_(dateValide_(a.semaine) || aujourdhui_());
   const f = factureEmpire_(semaine);   // recalculé ici : le montant envoyé par la page ne fait pas foi
-  if (!(f.du > 0)) throw new Error('Rien à verser pour cette semaine (le résultat imposable n\'est pas positif).');
+  if (!(f.du > 0)) throw new Error('Rien à verser pour cette semaine (aucune recette des gains imposable).');
   if (a.montant != null && Math.abs(Number(a.montant) - f.du) > 0.01) throw new Error('Les comptes ont changé depuis l\'ouverture de la facture (' + f.du + ' septimes dus) : rouvrez-la.');
-  payer_(qui, 'taxe_empire', 'empire', semaine, f.du, 'Taxe à l\'Empire — ' + f.taux + ' % de ' + f.resultat + ' (gains ' + f.gains + ' − dépenses ' + f.depenses + ', hors Compagnie Orientale et frappe)', '');
+  payer_(qui, 'taxe_empire', 'empire', semaine, f.du, 'Taxe à l\'Empire — ' + f.taux + ' % de ' + f.gains + ' de recette des gains (hors Compagnie Orientale et frappe)', '');
   journal_(qui.nom, 'Taxe à l\'Empire versée', f.du + ' (semaine du ' + semaine + ')');
   return donnees_(qui);
 }
@@ -1044,7 +1046,7 @@ function loyersAuto_() {
   const prelever = (type, o, libelle) => {
     const m = Number(o.loyer) || 0;
     if (o.actif !== '1' || !(m > 0)) return;
-    let s = [depart, lundi_(dateValide_(o.depuis) || depart), lundi_(r.lancement)].sort().pop();
+    let s = [depart, lundi_(dateValide_(o.depuis) || depart), lundi_(r.lancement), o.auto_depuis ? lundi_(o.auto_depuis) : depart].sort().pop();
     for (let k = 0; s <= fin && k < 520; k++, s = suivante(s)) {
       const cle = type + '|' + o.id + '|' + s;
       if (deja[cle]) continue;
@@ -1053,7 +1055,8 @@ function loyersAuto_() {
     }
   };
   // un lieu occupé par une entreprise : c'est le loyer de l'entreprise qui est prélevé (pas de double loyer)
-  lire_('Maisons').forEach(h => { if (!h.etab) prelever('loyer_maison', h, 'Loyer ' + h.nom + (h.occupant ? ' (' + h.occupant + ')' : '')); });
+  // une habitation « à payer aux doléances » n'est pas prélevée : l'occupant vient payer (encaisserLoyerMaison)
+  lire_('Maisons').forEach(h => { if (!h.etab && h.paiement !== 'doleance') prelever('loyer_maison', h, 'Loyer ' + h.nom + (h.occupant ? ' (' + h.occupant + ')' : '')); });
   lire_('Etablissements').forEach(e => prelever('loyer_etab', e, 'Loyer ' + e.nom));
   if (n) journal_('Automatique', 'Loyers', n + ' loyer(s) inscrit(s) au trésor');
 }
@@ -1092,7 +1095,8 @@ function annulerPaiement_(qui, a) {
   const partage = t && lire_('Paiements').some(x => x.id !== p.id && x.mouvement === t.id);
   if (t && partage) { t.montant = String(Math.round(((Number(t.montant) || 0) - (Number(p.montant) || 0)) * 100) / 100); ecrire_('Tresor', t); }
   else if (t) supprimer_('Tresor', [t._ligne]);
-  if (p.type === 'loyer_maison' || p.type === 'loyer_etab') {
+  const doleance = p.type === 'loyer_maison' && (lire_('Maisons').find(h => h.id === p.cible) || {}).paiement === 'doleance';   // payé aux doléances : on l'efface, il redevient dû
+  if ((p.type === 'loyer_maison' || p.type === 'loyer_etab') && !doleance) {
     // loyer automatique : on garde la trace (montant 0) pour qu'il ne soit pas prélevé de nouveau
     const q = lire_('Paiements').find(x => x.id === p.id);
     Object.assign(q, { montant: '0', mouvement: '', note: 'Annulé par ' + qui.nom, par: qui.nom, le: maintenant_() });
@@ -1454,6 +1458,12 @@ function enregistrerMaison_(qui, a) {
     o.actif = '1';
   } else Object.assign(o, { actif: '', proprio_type: '', proprio_id: '', etab: '', occupant: '', loyer: String(loyer) });
   Object.assign(o, { nom, portes: String(entier_(a.portes, 0, 999)), tonneaux: String(entier_(a.tonneaux, 0, 999)), modifie_par: qui.nom, modifie_le: maintenant_() });
+  if (a.paiement !== undefined) {
+    const p = a.paiement === 'doleance' ? 'doleance' : '';
+    // retour au prélèvement automatique : il reprend cette semaine, les semaines impayées aux doléances ne sont pas prélevées d'office
+    if (p !== (o.paiement || '') && !p) o.auto_depuis = lundi_(aujourdhui_());
+    o.paiement = p;
+  }
   // le loyer d'une habitation louée par une entreprise est celui de l'entreprise (un seul prélèvement)
   if (ent) { ent.loyer = String(loyer); ent.modifie_par = qui.nom; ent.modifie_le = maintenant_(); ecrire_('Etablissements', ent); }
   if (ancienne && (!ent || ancienne.id !== ent.id)) { ancienne.loyer = '0'; ancienne.modifie_par = qui.nom; ancienne.modifie_le = maintenant_(); ecrire_('Etablissements', ancienne); }
@@ -2712,5 +2722,20 @@ function recenserThanerie_(qui, a) {
   Object.assign(o, { payes: JSON.stringify(payes), par: qui.nom, le: maintenant_() });
   ecrire_('Recensements', o);
   journal_(qui.nom, 'Recensement de thanerie', th.nom + ' — semaine du ' + sem.split('-').reverse().join('/') + ' : ' + payes.length + ' citoyen(s) à jour sur ' + rattaches.length);
+  return donnees_(qui);
+}
+
+/** Loyer d'une habitation « à payer aux doléances » : l'occupant vient payer une ou plusieurs semaines. */
+function encaisserLoyerMaison_(qui, a) {
+  const h = lire_('Maisons').find(x => x.id === String(a.maison));
+  if (!h) throw new Error('Habitation introuvable.');
+  if (h.actif !== '1' || h.etab) throw new Error('Cette habitation n\'a pas de loyer à encaisser ici.');
+  const m = Number(h.loyer) || 0;
+  if (!(m > 0)) throw new Error('Le loyer de cette habitation est à 0.');
+  const semaines = (Array.isArray(a.semaines) ? a.semaines : []).map(semaine_).filter((s, i, t) => t.indexOf(s) === i).sort();
+  if (!semaines.length) throw new Error('Choisissez au moins une semaine.');
+  if (semaines.length > 26) throw new Error('26 semaines au maximum en une fois.');
+  semaines.forEach(s => payer_(qui, 'loyer_maison', h.id, s, m, 'Loyer ' + h.nom + (h.occupant ? ' (' + h.occupant + ')' : '') + ' — payé aux doléances', a.note));
+  journal_(qui.nom, 'Loyer payé aux doléances', h.nom + ' : ' + semaines.length + ' semaine(s), ' + (m * semaines.length) + ' septimes');
   return donnees_(qui);
 }

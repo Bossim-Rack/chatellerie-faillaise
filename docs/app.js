@@ -1311,13 +1311,20 @@
     const e = entLieu(h.etab), louee = h.actif === '1';
     const type = e ? 'entreprise' : h.proprio_type || (louee && h.occupant ? 'citoyen' : '');
     return { nom: h.nom, louee, type, proprio: e ? e.nom : h.occupant || '', loyer: e ? num(e.loyer) : num(h.loyer), ent: e,
-      portes: num(h.portes), tonneaux: num(h.tonneaux) };
+      portes: num(h.portes), tonneaux: num(h.tonneaux), doleance: !e && h.paiement === 'doleance' };
+  };
+  /** Loyer « à payer aux doléances » : semaines non réglées depuis la location (dans les 6 semaines gardées en historique). */
+  const retardLoyer = h => {
+    const L = infoLieu(h);
+    if (!L.louee || !L.doleance || !L.loyer) return [];
+    const debut = [lundi(h.depuis || semCour()), ajout(semCour(), -35)].sort().pop();
+    return semaines(debut, semCour()).filter(s => !paiement('loyer_maison', h.id, s));
   };
   const nomsConnus = type => [...new Set((S.d.maisons || []).filter(h => h.proprio_type === type && h.occupant).map(h => h.occupant))].sort((a, b) => a.localeCompare(b, 'fr'));
   RENDUS.maisons = () => {
     const ed = niv('maisons') >= 2, toutes = (S.d.maisons || []).map(h => ({ h, L: infoLieu(h) }));
     const louees = toutes.filter(x => x.L.louee), q = normal(S.f.mq || '');
-    const F = { tous: ['Toutes', () => true], louees: ['Louées', x => x.L.louee], libres: ['Libres', x => !x.L.louee] };
+    const F = { tous: ['Toutes', () => true], louees: ['Louées', x => x.L.louee], libres: ['Libres', x => !x.L.louee], doleance: ['📜 Aux doléances', x => x.L.louee && x.L.doleance], retard: ['En retard', x => retardLoyer(x.h).length > 0] };
     const f = F[S.f.mFiltre] ? S.f.mFiltre : 'tous';
     const liste = toutes.filter(F[f][1]).filter(x => !q || normal(x.L.nom + ' ' + x.L.proprio).indexOf(q) >= 0)
       .sort((a, b) => a.L.nom.localeCompare(b.L.nom, 'fr', { numeric: true }));
@@ -1328,17 +1335,21 @@
         '<td class="td-bascule"><button class="bascule' + (L.louee ? ' on' : '') + '" role="switch" aria-checked="' + L.louee + '"' + (ed ? '' : ' disabled') + ' data-act="mLouer" data-id="' + esc(h.id) + '" title="' + (L.louee ? 'Louée — cliquer pour la libérer' : 'Libre — cliquer pour la louer') + '"><span></span></button> <small>' + (L.louee ? 'Oui' : 'Non') + '</small></td>' +
         '<td>' + (L.louee ? (t ? '<span class="type-pr" title="' + t[1] + '">' + t[0] + '</span> ' : '') + esc(L.proprio || '—') + (t ? ' <small>· ' + t[1] + '</small>' : '') : '<small>—</small>') + '</td>' +
         '<td class="num">' + (L.loyer ? esc(fmtS(L.loyer)) : '—') + '</td>' +
+        '<td>' + (!L.louee || !L.loyer ? '<small>—</small>' : L.ent ? '<small title="Loyer de l\'entreprise">🔁 Auto (entreprise)</small>' : !L.doleance ? '<span class="pm-mode auto" title="Prélevé automatiquement chaque lundi">🔁 Automatique</span>'
+          : (() => { const r = retardLoyer(h); return '<span class="pm-mode dol" title="L\'occupant vient payer aux doléances">📜 Doléances</span> ' + (r.length ? '<span class="etat retard">' + r.length + ' sem. (' + esc(fmtS(r.length * L.loyer)) + ')</span>' : '<span class="etat ok">à jour</span>') +
+            (ed ? ' <button class="btn petit or" data-act="mEnc" data-id="' + esc(h.id) + '">Encaisser</button>' : ''); })()) + '</td>' +
         '<td class="num">' + (L.portes || '—') + '</td><td class="num">' + (L.tonneaux || '—') + '</td>' +
         (ed ? '<td class="act"><button class="btn petit" data-act="maison" data-id="' + esc(h.id) + '">Modifier</button></td>' : '') + '</tr>';
     });
-    $('page').innerHTML = entete('Maisons', 'Les habitations de la châtellerie. Le loyer des habitations louées est prélevé automatiquement chaque lundi.',
+    $('page').innerHTML = entete('Maisons', 'Les habitations de la châtellerie. Pour chaque habitation louée, le loyer est soit prélevé automatiquement chaque lundi, soit payé par l\'occupant aux doléances.',
         '<input id="mq" class="recherche" type="search" placeholder="Chercher une habitation, un propriétaire…" value="' + esc(S.f.mq || '') + '">' + (ed ? '<button class="btn" data-act="typesProprio" title="Clan, guilde, temple…">⚙ Types de propriétaire</button><button class="btn or" data-act="maison">+ Ajouter une habitation</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + louees.length + ' / ' + toutes.length + '</b><small>habitations louées</small></div>' +
-        '<div class="chiffre"><b>' + esc(fmtS(attendu)) + '</b><small>loyers prélevés chaque semaine</small></div>' +
+        '<div class="chiffre"><b>' + esc(fmtS(attendu)) + '</b><small>de loyers chaque semaine' + (louees.some(x => x.L.doleance) ? ' (dont ' + esc(fmtS(louees.filter(x => x.L.doleance).reduce((t, x) => t + x.L.loyer, 0))) + ' aux doléances)' : '') + '</small></div>' +
+        (() => { const r = louees.filter(x => retardLoyer(x.h).length); return r.length ? '<div class="chiffre alerte"><b>' + r.length + '</b><small>loyer(s) en retard aux doléances · ' + esc(fmtS(r.reduce((t, x) => t + retardLoyer(x.h).length * x.L.loyer, 0))) + '</small></div>' : ''; })() +
         '<div class="chiffre"><b>' + toutes.reduce((t, x) => t + x.L.portes, 0) + '</b><small>portes</small></div>' +
         '<div class="chiffre"><b>' + toutes.reduce((t, x) => t + x.L.tonneaux, 0) + '</b><small>tonneaux</small></div></div>' +
       '<div class="pl-filtres">' + Object.keys(F).map(k => '<button class="pl-filtre' + (k === f ? ' on' : '') + '" data-act="mFiltre" data-v="' + k + '">' + F[k][0] + ' <small>' + toutes.filter(F[k][1]).length + '</small></button>').join('') + '</div>' +
-      (lignes.length ? tableau([['Habitation'], ['Louée'], ['Propriétaire'], ['Loyer / sem.', 'num'], ['Portes', 'num'], ['Tonneaux', 'num']].concat(ed ? [['', 'act']] : []), lignes)
+      (lignes.length ? tableau([['Habitation'], ['Louée'], ['Propriétaire'], ['Loyer / sem.', 'num'], ['Paiement du loyer'], ['Portes', 'num'], ['Tonneaux', 'num']].concat(ed ? [['', 'act']] : []), lignes)
         : vide('Aucune habitation' + (q ? ' ne correspond à la recherche.' : '.')));
     const mq = $('mq');
     if (mq) mq.addEventListener('input', () => { S.f.mq = mq.value; const p = mq.selectionStart; dessiner(); const n = $('mq'); if (n) { n.focus(); n.setSelectionRange(p, p); } });
@@ -1360,13 +1371,14 @@
       '</div>' +
       '<div class="rang">' + entree('ho-loyer', 'Loyer par semaine (septimes)', L ? L.loyer : 0, 'type="number" min="0" step="1"') +
         entree('ho-portes', 'Portes', L ? L.portes : 0, 'type="number" min="0" step="1"') + entree('ho-ton', 'Tonneaux', L ? L.tonneaux : 0, 'type="number" min="0" step="1"') + '</div>' +
+      '<div id="ho-pm">' + choix('ho-paie', 'Paiement du loyer', [['', '🔁 Prélèvement automatique chaque lundi'], ['doleance', '📜 À payer aux doléances (l\'occupant vient payer)']], h && h.paiement === 'doleance' ? 'doleance' : '') + '</div>' +
       '<p class="aide" id="ho-info"></p>',
       boutons: (h ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer « ' + h.nom + ' » de la liste des habitations ?', f: async () => { maj(await api('supprimerMaison', { id: h.id })); toast('Habitation supprimée.'); } }] : [])
         .concat([{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
           const t = val('ho-type'), lou = val('ho-louee');
           maj(await api('enregistrerMaison', { id: h ? h.id : '', nom: val('ho-nom'), louee: lou, proprio_type: t,
             proprietaire: t === 'citoyen' ? val('ho-cit') : libre(t) ? val('ho-lib') : '', etab: t === 'entreprise' ? val('ho-ent') : '',
-            loyer: val('ho-loyer'), portes: val('ho-portes'), tonneaux: val('ho-ton') }));
+            loyer: val('ho-loyer'), portes: val('ho-portes'), tonneaux: val('ho-ton'), paiement: val('ho-paie') }));
           toast(lou ? 'Habitation louée enregistrée.' : 'Habitation enregistrée.');
         } }]),
       ouvert: () => {
@@ -1376,15 +1388,25 @@
           $('ho-p-citoyen').hidden = t !== 'citoyen'; $('ho-p-entreprise').hidden = t !== 'entreprise'; $('ho-p-libre').hidden = !libre(t);
           if (libre(t)) { $('ho-lib').previousElementSibling.textContent = 'Nom (' + ((TP[t] || [])[1] || t).toLowerCase() + ')'; $('ho-libs').innerHTML = nomsConnus(t).map(c => '<option value="' + esc(c) + '">').join(''); }
           const e = lou && t === 'entreprise' ? entLieu(val('ho-ent')) : null;
+          $('ho-pm').hidden = !lou || t === 'entreprise';
           $('ho-info').textContent = !lou ? 'Habitation libre : aucun loyer n\'est prélevé.'
             : e ? 'Le loyer sera celui de l\'entreprise « ' + e.nom + ' » (sa carte dans l\'onglet Entreprises est mise à jour), prélevé chaque lundi.'
+            : val('ho-paie') === 'doleance' ? 'L\'occupant vient payer son loyer aux doléances : encaissez-le avec le bouton « Encaisser » de la liste. Les semaines non payées apparaissent en retard.'
             : 'Le loyer est prélevé automatiquement chaque lundi.';
         };
         $('ho-ent').addEventListener('change', () => { const e = entLieu(val('ho-ent')); if (e && num(e.loyer)) $('ho-loyer').value = num(e.loyer); maj2(); });
-        ['ho-louee', 'ho-type'].forEach(k => $(k).addEventListener('change', maj2));
+        ['ho-louee', 'ho-type', 'ho-paie'].forEach(k => $(k).addEventListener('change', maj2));
         maj2();
         if (louer) { const c = $(type === 'entreprise' ? 'ho-ent' : libre(type) ? 'ho-lib' : 'ho-cit'); if (c) c.focus(); }
       } });
+  }
+  /** Loyer payé aux doléances : on choisit les semaines réglées par l'occupant. */
+  function encaisserLoyer(id) {
+    const h = (S.d.maisons || []).find(x => x.id === id); if (!h) return;
+    const L = infoLieu(h), debut = [lundi(h.depuis || semCour()), ajout(semCour(), -35)].sort().pop();
+    fenetre({ titre: 'Loyer — ' + h.nom + (L.proprio ? ' (' + L.proprio + ')' : ''), html: choixSemaines('loyer_maison', h.id, debut, L.loyer, 8) + entree('cs-note', 'Note (facultatif)', '', 'maxlength="200"'),
+      ouvert: () => brancherSemaines(L.loyer),
+      boutons: [{ t: 'Annuler' }, { t: 'Encaisser', cls: 'or', f: async () => { const s = semainesCochees(); if (!s.length) throw new Error('Cochez au moins une semaine.'); maj(await api('encaisserLoyerMaison', { maison: id, semaines: s, note: val('cs-note') })); toast('Loyer encaissé : ' + s.length + ' semaine(s), ' + fmtS(s.length * L.loyer) + '.'); } }] });
   }
   /** Types de propriétaire libres (clan, guilde, temple…) : nom libre, comme pour un clan. */
   function ouvrirTypesProprio() {
@@ -1497,6 +1519,8 @@
         '<dl class="fc-id"><div><dt>Statut</dt><dd>' + badgeCiv(c) + '</dd></div><div><dt>Ethnie</dt><dd>' + esc(c.ethnie || '—') + '</dd></div><div><dt>Fonction</dt><dd>' + esc(c.fonction || '—') + '</dd></div><div><dt>Citoyen depuis</dt><dd>' + esc(fmtJ(premiereDe(c))) + '</dd></div></dl>' +
         bande(c) + '<div class="fc-axe"><span>il y a 7 sem.</span><span>cette semaine</span><span>+4</span></div>' +
         (() => { const t = travailDe(c); return t ? '<p class="fc-travail">' + t + '</p>' : ''; })() +
+        (() => { const l = logementsDe(c); return l.length ? '<p class="fc-logis">' + l.map(h => { const L = infoLieu(h), r = retardLoyer(h);
+          return '<span title="Loyer ' + esc(fmtS(L.loyer)) + ' par semaine · ' + (L.doleance ? 'payé aux doléances' : 'prélevé automatiquement') + '">🏠 ' + esc(h.nom) + ' <small>' + esc(fmtS(L.loyer)) + '/sem. · ' + (L.doleance ? '📜 doléances' + (r.length ? ' · <b class="negatif">' + r.length + ' sem. en retard</b>' : ' · à jour') : '🔁 auto') + '</small></span>'; }).join('') + '</p>' : ''; })() +
         '<p class="fc-etat">' + ligneEtat + '</p>' + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
         (ed ? '<div class="fc-act">' + (c.actif === '1' && m ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '">✎ Fiche</button></div>' : '') + '</article>';
     };
@@ -1608,6 +1632,9 @@
   const badgeCiv = c => statutCiv(c) === 'noble' ? '<span class="civ noble" title="Noble">⚜ Noble</span>' : '<span class="civ roturier" title="Roturier">Roturier</span>';
   const premiereDe = c => c.premiere || c.depuis;
   /** Entreprises dont le citoyen est propriétaire ou salarié. */
+  /** Habitations louées par ce citoyen (fiche Maisons rattachée à sa carte, ou à son nom). */
+  const logementsDe = c => (S.d.maisons || []).filter(h => h.actif === '1' && !h.etab && (h.proprio_id === c.id || ((h.proprio_type || 'citoyen') === 'citoyen' && !h.proprio_id && normal(h.occupant || '') === normal(c.nom))))
+    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true }));
   function travailDe(c) {
     const es = (S.d.etablissements || []).filter(e => e.categorie === 'entreprise' && e.actif === '1');
     const p = es.filter(e => e.proprietaire_id === c.id).map(e => '👑 ' + esc(e.nom)), s = es.filter(e => salariesDe(e).indexOf(c.id) >= 0).map(e => '👥 ' + esc(e.nom));
@@ -1832,7 +1859,7 @@
     const l = dans.filter(t => (!fc || t.categorie === fc) && (!fs || t.sens === fs) && (!q || normal(t.libelle + ' ' + t.categorie + ' ' + t.par + ' ' + (t.noms || []).join(' ')).indexOf(q) >= 0));
     return { P, ouverture, cloture: dans.length ? dans[dans.length - 1].solde : ouverture, l, filtre: !!(q || fc || fs) };
   }
-  /** Facture de la taxe à l'Empire (même calcul que le serveur) : taux × (gains − dépenses) de la semaine, hors Compagnie Orientale et frappe de monnaie. */
+  /** Facture de la taxe à l'Empire (même calcul que le serveur) : taux × recette des gains de la semaine, hors Compagnie Orientale et frappe de monnaie. */
   function factureEmpire(sem) {
     const f = { gains: 0, depenses: 0, compagnie: 0, frappe: 0, autres: 0, nG: 0, nD: 0 };
     (S.d.tresor || []).forEach(t => {
@@ -1845,9 +1872,10 @@
       if (sortie) { f.depenses += m; f.nD++; } else { f.gains += m; f.nG++; }
     });
     ['gains', 'depenses', 'compagnie', 'frappe', 'autres'].forEach(k => { f[k] = Math.round(f[k] * 100) / 100; });
-    f.resultat = Math.round((f.gains - f.depenses) * 100) / 100;
+    f.total = Math.round((f.gains + f.compagnie + f.frappe + f.autres) * 100) / 100;
+    f.resultat = f.gains;
     f.taux = num(S.d.reglages.taux_empire);
-    f.du = Math.max(0, Math.round(f.resultat * f.taux) / 100);
+    f.du = Math.max(0, Math.round(f.gains * f.taux) / 100);
     return f;
   }
   /** Carte « Taxe à l'Empire » du livre de comptes. */
@@ -1858,7 +1886,7 @@
       '<b>' + esc(fmtS(p ? p.montant : f.du)) + '</b>' +
       '<div class="emp-sem">' + selSemaine('empire') + '</div>' +
       (p ? '<div class="emp-ok">✓ Versée par ' + esc(p.par) + ' le ' + esc(p.le) + (ed ? ' <button class="btn lien" data-act="annulerP" data-id="' + esc(p.id) + '">annuler</button>' : '') + '</div><button class="btn petit" data-act="factureEmpire">Voir la facture</button>'
-        : '<small class="emp-base">' + esc(String(f.taux).replace('.', ',')) + ' % de ' + esc(fmtS(f.resultat)) + ' de résultat (hors Compagnie et frappe)</small>' + (ed ? '<button class="btn or petit" data-act="factureEmpire">Procéder au paiement</button>' : '<button class="btn petit" data-act="factureEmpire">Voir la facture</button>')) +
+        : '<small class="emp-base">' + esc(String(f.taux).replace('.', ',')) + ' % de ' + esc(fmtS(f.gains)) + ' de recette des gains (hors Compagnie et frappe)</small>' + (ed ? '<button class="btn or petit" data-act="factureEmpire">Procéder au paiement</button>' : '<button class="btn petit" data-act="factureEmpire">Voir la facture</button>')) +
       '</div>';
   }
   /** La facture : détail du calcul, puis « Effectuer le paiement ». */
@@ -1868,11 +1896,12 @@
     const tx = String(f.taux).replace('.', ',');
     fenetre({ titre: 'Taxe à l\'Empire', html:
       '<div class="facture"><div class="fe-entete"><div><small>Facture</small><b>' + esc(nomAppli()) + ' → Empire</b></div><div class="fe-sem">' + esc(fmtSem(sem)) + '</div></div>' +
-        L('Recette des gains et dépenses', esc(fmtS(f.gains)) + ' de gains (' + f.nG + ') − ' + esc(fmtS(f.depenses)) + ' de dépenses (' + f.nD + ')', esc(fmtS(f.resultat)), f.resultat < 0 ? 'neg' : '') +
+        L('Recette des gains', f.nG + ' entrée' + (f.nG > 1 ? 's' : '') + ' de la semaine, hors Compagnie Orientale et frappe de monnaie · imposée', esc(fmtS(f.gains))) +
         L('Recette des gains de la Compagnie Orientale', 'Non imposée', esc(fmtS(f.compagnie)), 'hors') +
         L('Recette des gains de la frappe de monnaie', 'Non imposée', esc(fmtS(f.frappe)), 'hors') +
         (f.autres ? L('Autres recettes non imposables', 'Non imposées', esc(fmtS(f.autres)), 'hors') : '') +
-        '<div class="fe-total"><div><b>Dû à l\'Empire</b><small>' + tx + ' % de la recette des gains et dépenses' + (f.resultat <= 0 ? ' — résultat nul ou négatif : rien à verser' : '') + '</small></div><span>' + esc(fmtS(p ? p.montant : f.du)) + '</span></div>' +
+        L('Somme totale des recettes', 'Gains + Compagnie Orientale + frappe de monnaie' + (f.autres ? ' + autres' : ''), esc(fmtS(f.total)), 'somme') +
+        '<div class="fe-total"><div><b>Dû à l\'Empire</b><small>' + tx + ' % de la recette des gains (' + esc(fmtS(f.gains)) + ')' + (f.gains <= 0 ? ' — aucune recette imposable : rien à verser' : '') + '</small></div><span>' + esc(fmtS(p ? p.montant : f.du)) + '</span></div>' +
         (p ? '<p class="fe-paye">✓ Payée par ' + esc(p.par) + ' le ' + esc(p.le) + '</p>' : '') +
       '</div>',
       boutons: p || !ed ? [{ t: 'Fermer' }] : [{ t: 'Annuler' }, { t: 'Effectuer le paiement', cls: 'or', desactive: !(f.du > 0), f: async () => {
@@ -3475,6 +3504,7 @@
       else if (a === 'recenser') recenser(id);
       else if (a === 'encClan') encaisserClan(id);
       else if (a === 'achatCmp') acheterRessources();
+      else if (a === 'mEnc') encaisserLoyer(id);
       else if (a === 'rcTous') document.querySelectorAll('input[data-rc="' + id + '"]').forEach(i => { i.checked = true; i.closest('label').classList.add('on'); });
       else if (a === 'cvue') { S.f.cvue = b.dataset.v; ecrireLocal('chat-cvue', b.dataset.v); dessiner(); }
       else if (a === 'mouv') ouvrirMouvement(b.dataset.s);
