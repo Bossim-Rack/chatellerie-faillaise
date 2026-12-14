@@ -1013,7 +1013,11 @@
   function rendreEtabs(page, cat) {
     const sem = S.sem[page] || semCour(), ed = niv(page) >= 2, q = normal(S.f[page] || ''), inactifs = cat === 'entreprise' || !!S.f[page + 'In'];   // les entreprises fermées restent visibles (avec leur compte à rebours)
     const taux = num(S.d.reglages.taux_defaut);
-    const es = (S.d.etablissements || []).filter(e => e.categorie === cat && (inactifs || e.actif === '1') && (!q || normal(e.nom + ' ' + e.type + ' ' + proprioDe(e) + ' ' + e.adresse + ' ' + entsDe(e).map(r => r.nom).join(' ') + ' ' + salariesDe(e).map(citoyen).filter(Boolean).map(c => c.nom).join(' ')).indexOf(q) >= 0))
+    // entreprises : filtre selon le rattachement (Châtellerie, une thanerie, ou toutes les thaneries)
+    const thans = (S.d.etablissements || []).filter(t => t.categorie === 'thanerie').sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    const rat = cat === 'entreprise' ? S.f.entRat || '' : '';
+    const okRat = e => !rat || (rat === 'chat' ? !thanerieDe(e) : rat === 'than' ? !!thanerieDe(e) : e.thanerie === rat);
+    const es = (S.d.etablissements || []).filter(e => e.categorie === cat && okRat(e) && (inactifs || e.actif === '1') && (!q || normal(e.nom + ' ' + e.type + ' ' + proprioDe(e) + ' ' + e.adresse + ' ' + entsDe(e).map(r => r.nom).join(' ') + ' ' + salariesDe(e).map(citoyen).filter(Boolean).map(c => c.nom).join(' ')).indexOf(q) >= 0))
       .sort((a, b) => (b.actif === '1') - (a.actif === '1') || a.nom.localeCompare(b.nom, 'fr'));
     let decl = 0, taxeEnc = 0, taxeDue = 0, loyEnc = 0;
     const loyHebdo = es.filter(e => e.actif === '1').reduce((t, e) => t + num(e.loyer), 0);
@@ -1070,9 +1074,12 @@
     });
     const nomP = cat === 'thanerie' ? 'Thaneries' : 'Entreprises', un = cat === 'thanerie' ? 'une thanerie' : 'une entreprise';
     $('page').innerHTML = entete(nomP, cat === 'thanerie' ? '' : 'Chaque semaine, les recettes déclarées donnent la taxe (' + taux + ' % par défaut, ou le taux propre à chacune). Le loyer, s\'il y en a un, est prélevé automatiquement chaque semaine et inscrit au trésor. On peut encaisser une taxe passée : change de semaine avec ◀ ou clique sur « en retard ».',
-      selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '">' + (cat === 'entreprise' ? '' : '<label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>') + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
+      selSemaine(page) + '<input class="recherche" data-f="' + page + '" placeholder="Chercher…" value="' + esc(S.f[page] || '') + '">' +
+        (cat === 'entreprise' ? (() => { const tous = (S.d.etablissements || []).filter(e => e.categorie === 'entreprise'), n = f => tous.filter(f).length;
+          return '<select class="mini" data-f="entRat" aria-label="Rattachement"><option value="">Toutes (' + tous.length + ')</option><option value="chat"' + (rat === 'chat' ? ' selected' : '') + '>🏰 Châtellerie (' + n(e => !thanerieDe(e)) + ')</option>' +
+            (thans.length ? '<option value="than"' + (rat === 'than' ? ' selected' : '') + '>⚜ Toutes les thaneries (' + n(e => !!thanerieDe(e)) + ')</option>' + thans.map(t => '<option value="' + esc(t.id) + '"' + (rat === t.id ? ' selected' : '') + '>&nbsp;&nbsp;⚜ ' + esc(t.nom) + ' (' + n(e => e.thanerie === t.id) + ')</option>').join('') : '') + '</select>'; })() : '') + (cat === 'entreprise' ? '' : '<label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>') + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1' && !thanerieDe(e)).length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
-      (es.length ? '<div class="fiches-etab">' + cartes.join('') + '</div>' : vide('Aucun établissement pour l\'instant.'));
+      (es.length ? '<div class="fiches-etab">' + cartes.join('') + '</div>' : vide(rat ? 'Aucune entreprise rattachée ici.' : 'Aucun établissement pour l\'instant.'));
   }
   RENDUS.entreprises = () => rendreEtabs('entreprises', 'entreprise');
   RENDUS.thaneries = () => rendreEtabs('thaneries', 'thanerie');
