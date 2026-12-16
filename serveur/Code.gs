@@ -19,7 +19,7 @@ const NOM_JARL_DEPART = 'Jarl';               // nom du premier compte (modifiab
 const DUREE_SESSION = 6 * 3600;               // 6 h
 
 const TABLES = {
-  Comptes: ['id', 'nom', 'grade', 'statut', 'prime', 'hash', 'sel', 'actif', 'note', 'cree_le', 'modifie_par', 'modifie_le', 'echelon', 'admin'],   // admin : tous les droits (sinon, les droits des membres)
+  Comptes: ['id', 'nom', 'grade', 'statut', 'prime', 'hash', 'sel', 'actif', 'note', 'cree_le', 'modifie_par', 'modifie_le', 'echelon', 'admin', 'droits_perso'],   // admin : tous les droits ; droits_perso : exceptions à son grade, JSON { page: 0|1|2 }
   Grades: ['id', 'nom', 'rang', 'salaire', 'garde', 'couleur', 'droits', 'systeme', 'modifie_par', 'modifie_le', 'echelons'],
   Statuts: ['id', 'nom', 'paye', 'couleur', 'modifie_par', 'modifie_le'],
   Missions: ['id', 'titre', 'type', 'lieu', 'debut', 'fin', 'statut', 'membres', 'description', 'compte_rendu', 'modifie_par', 'modifie_le'],
@@ -101,6 +101,7 @@ const ACTIONS = {
   traiterFrais: ['frais', 1, (c, a) => traiterFrais_(c, a)],
   enregistrerGrade: ['admin', 2, (c, a) => enregistrerGrade_(c, a)],
   enregistrerDroitsMembres: ['admin', 2, (c, a) => enregistrerDroitsMembres_(c, a)],
+  enregistrerExceptions: ['admin', 2, (c, a) => enregistrerExceptions_(c, a)],
   supprimerGrade: ['admin', 2, (c, a) => supprimerGrade_(c, a)],
   enregistrerStatut: ['admin', 2, (c, a) => enregistrerStatut_(c, a)],
   supprimerStatut: ['admin', 2, (c, a) => supprimerStatut_(c, a)],
@@ -437,9 +438,18 @@ const estJarl_ = c => c.grade === 'jarl';
 // ---------- Droits : deux catégories — les admins (tous les droits) et les membres (droits communs, réglés par un admin) ----------
 // Les grades restent (salaire, rang, garde, couleur) mais ne décident plus des droits.
 const PAGES_ADMIN_ = ['comptes', 'journal', 'admin'];   // administration : jamais plus que la lecture pour un membre
-const estAdmin_ = c => estJarl_(c) || c.admin === '1';
+const estAdmin_ = c => estJarl_(c) || c.admin === '1' || gradeTout_(c);
+/** Grade à « tous les droits » : toutes les pages en modification, administration comprise (Chambellan, Intendant…). */
+function gradeTout_(c) { const g = grades_().find(x => x.id === c.grade); return !!g && PAGES.every(p => g.droits[p] === 2); }
+/** Droits par grade (avec exceptions par personne) : remplace la catégorie commune « membres ». */
+const modeGrade_ = () => lire_('Reglages').some(x => x.id === 'droits_par_grade' && x.valeur === '1');
+const PAGES_OUVERTES_ = { frais: 2 };   // ouvertes à tout le monde, quel que soit le grade (le planning des intendants l'est déjà : il n'a pas de droit)
+function exceptions_(c) { let e = {}; try { e = JSON.parse(c.droits_perso || '{}'); } catch (x) { e = {}; } const o = {}; PAGES.forEach(p => { if (e[p] !== undefined && e[p] !== null && e[p] !== '') o[p] = Math.max(0, Math.min(2, Number(e[p]) || 0)); }); return o; }
+/** Valider ou refuser une note de frais : les admins et ceux qui gèrent le trésor (Argentière). */
+const peutValiderFrais_ = c => estAdmin_(c) || niveau_(c, 'tresor') >= 2;
 /** Droits des membres (comptes non admin), page par page : 0 invisible, 1 lecture, 2 modification. null tant que la bascule n'est pas faite. */
 function droitsMembres_() {
+  if (modeGrade_()) return null;
   const r = lire_('Reglages').find(x => x.id === 'droits_membres');
   if (!r) return null;
   let d = {}; try { d = JSON.parse(r.valeur || '{}'); } catch (e) { d = {}; }
@@ -459,7 +469,10 @@ function migrerDroits_() {
   ecrire_('Reglages', { id: 'droits_membres', valeur: JSON.stringify(d) });
 }
 function niveau_(c, page) {
-  if (estAdmin_(c)) return 2;
+  if (estJarl_(c) || c.admin === '1') return 2;
+  if (PAGES_OUVERTES_[page]) return PAGES_OUVERTES_[page];
+  const ex = exceptions_(c);
+  if (ex[page] !== undefined) return ex[page];
   const dm = droitsMembres_();
   if (dm) return dm[page] || 0;
   const g = grades_().find(x => x.id === c.grade);   // avant la bascule : droits par grade
@@ -541,17 +554,18 @@ function monMotDePasse_(c, a) {
 
 /** Tout ce que la page affiche, limité aux pages que le grade permet de voir. */
 function donnees_(c) {
-  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_(); migrerTauxEmpire_();   // bascules uniques (ne font rien une fois faites)
+  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_(); migrerTauxEmpire_(); migrerDroitsGrades_();   // bascules uniques (ne font rien une fois faites)
   const voit = p => niveau_(c, p) >= 1;
   const gs = grades_(), sts = statuts_();
   const droits = {}; PAGES.forEach(p => { droits[p] = niveau_(c, p); });
   const comptes = lire_('Comptes');
   const d = {
-    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c), sauvegarde: peutSupprimerComptes_(c) || estAdmin_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null,
+    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c), sauvegarde: peutSupprimerComptes_(c) || estAdmin_(c), valideFrais: peutValiderFrais_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null, modeGrade: modeGrade_(),
     grades: gs, statuts: sts, reglages: reglagesVisibles_(c), aujourdhui: aujourdhui_(),
     // la liste des membres (noms, grades) sert partout : missions, salaires…
     membres: comptes.filter(x => x.actif === '1' || voit('comptes')).map(x => {
       const p = comptePublic_(x);
+      if (estAdmin_(c)) { p.exceptions = exceptions_(x); p.adminCoche = x.admin === '1'; }
       if (!voit('comptes')) { delete p.note; delete p.aMdp; }
       if (!voit('garde') && !voit('salaires') && !voit('comptes') && x.id !== c.id) delete p.prime;
       return p;
@@ -568,7 +582,7 @@ function donnees_(c) {
     d.rappels = d.rappels
       .sort((p, q) => (p.date + p.heure).localeCompare(q.date + q.heure));
   }
-  if (voit('frais')) d.frais = lire_('Frais').filter(x => estAdmin_(c) || x.membre === c.id).map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 })).sort((a, b) => String(b.le).localeCompare(String(a.le)));
+  if (voit('frais')) d.frais = lire_('Frais').filter(x => peutValiderFrais_(c) || x.membre === c.id).map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 })).sort((a, b) => String(b.le).localeCompare(String(a.le)));
   if (voit('garde') || voit('salaires')) d.gardes = lire_('Gardes').map(sans_);
   if (voit('garde')) d.organigramme = organigramme_();
   if (voit('maisons')) d.typesProprio = typesProprio_();
@@ -2389,14 +2403,14 @@ function declarerFrais_(qui, a) {
 }
 function retirerFrais_(qui, a) {
   const f = trouver_('Frais', a.id, 'Note de frais');
-  if (f.membre !== qui.id && !estAdmin_(qui)) throw new Error('Ce n\'est pas votre note de frais.');
+  if (f.membre !== qui.id && !peutValiderFrais_(qui)) throw new Error('Ce n\'est pas votre note de frais.');
   if (f.statut !== 'attente') throw new Error('Cette note a déjà été traitée.');
   supprimer_('Frais', [f._ligne]);
   journal_(qui.nom, 'Note de frais retirée', f.nom + ' — ' + f.montant + ' septimes');
   return donnees_(qui);
 }
 function traiterFrais_(qui, a) {
-  if (!estAdmin_(qui)) throw new Error('Seul un admin peut valider ou refuser une note de frais.');
+  if (!peutValiderFrais_(qui)) throw new Error('Seuls le Jarl, le Chambellan, l\'Intendant et l\'Argentière peuvent valider ou refuser une note de frais.');
   const f = trouver_('Frais', a.id, 'Note de frais');
   if (f.statut !== 'attente') throw new Error('Cette note a déjà été traitée.');
   const valide = !!a.valider;
@@ -2407,6 +2421,42 @@ function traiterFrais_(qui, a) {
   return donnees_(qui);
 }
 /** Droits des membres (comptes non admin) : Garde, Armurerie et Salaires en modification, Notes de frais pour déclarer ; le reste invisible. Appliqué une fois. */
+/** Bascule unique vers les droits par grade (réglés avec le Jarl le 16/12/2026). Les grades non cités gardent leurs droits enregistrés. */
+function migrerDroitsGrades_() {
+  if (lire_('Reglages').some(x => x.id === 'droits_par_grade')) return;
+  const G = ['garde', 'inventaire', 'missions', 'planning', 'armurerie'];
+  const F = ['entreprises', 'thaneries', 'maisons', 'citoyennete', 'salaires', 'frais', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie'];
+  const m = (mod, lec) => { const d = {}; PAGES.forEach(p => { d[p] = 0; }); (mod || []).forEach(p => { d[p] = 2; }); (lec || []).forEach(p => { d[p] = 1; }); return d; };
+  const REGLES = [
+    [/^chambellan$/, m(PAGES)], [/^intendant$/, m(PAGES)],
+    [/^thanes?$/, m(['garde', 'citoyennete'], ['thaneries', 'maisons'])],
+    [/^vice chancelier$/, m(G, ['thaneries', 'entreprises', 'maisons'])], [/^chancelier$/, m(G, ['thaneries', 'entreprises', 'maisons'])],
+    [/^argentiere?$/, m(F)],
+    [/^huscarl$/, m(G)], [/^capitaine$/, m(G)],
+    [/^diplomate$/, m()], [/^scribe$/, m()], [/^crieur de la cour$/, m()], [/^membre de la cour$/, m()]
+  ];
+  const cle = t => normal_(t).replace(/[^a-z0-9]+/g, ' ').trim();
+  lire_('Grades').forEach(g => {
+    if (g.id === 'jarl') return;
+    const r = REGLES.find(x => x[0].test(cle(g.nom)));   // nom exact : « Intendant adjoint » n'est pas « Intendant »
+    if (r) { g.droits = JSON.stringify(r[1]); g.modifie_par = 'droits par grade'; g.modifie_le = maintenant_(); ecrire_('Grades', g); }
+  });
+  ecrire_('Reglages', { id: 'droits_par_grade', valeur: '1' });
+  MEMO_.t = {};
+}
+/** Exceptions d'un compte à son grade : { page: 0|1|2 } (une page absente suit le grade). */
+function enregistrerExceptions_(qui, a) {
+  if (!estAdmin_(qui)) throw new Error('Seul un admin peut donner ou retirer des droits à une personne.');
+  const c = lire_('Comptes').find(x => x.id === String(a.id));
+  if (!c) throw new Error('Compte introuvable.');
+  const e = {};
+  PAGES.forEach(p => { const v = a.droits && a.droits[p]; if (v !== undefined && v !== null && v !== '' && Number(v) >= 0) e[p] = Math.max(0, Math.min(2, Number(v))); });
+  c.droits_perso = Object.keys(e).length ? JSON.stringify(e) : '';
+  c.modifie_par = qui.nom; c.modifie_le = maintenant_();
+  ecrire_('Comptes', c);
+  journal_(qui.nom, 'Exceptions de droits', c.nom + ' : ' + (Object.keys(e).map(p => p + (e[p] === 2 ? ' ✎' : e[p] === 1 ? ' 👁' : ' ✕')).join(', ') || 'aucune, suit son grade'));
+  return donnees_(qui);
+}
 function migrerDroitsMembres2_() {
   if (lire_('Reglages').some(x => x.id === 'droits_membres_v2')) return;
   const d = {}; PAGES.forEach(p => { d[p] = 0; });

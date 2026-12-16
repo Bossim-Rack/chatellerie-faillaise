@@ -1442,3 +1442,10 @@ td .civ.cour-c { margin-left: 4px; font-size: .72rem; }
 .bandeau-than h2 { margin: 0; font-size: 1.25rem; color: var(--encre); }
 .bandeau-than small { color: var(--encre-douce); }
 .bandeau-than .rc-etat { margin: 0; }
+
+/* ---------- Droits par grade ---------- */
+td.acces { max-width: 420px; line-height: 1.9; }
+.acces-p { display: inline-block; font-size: .82rem; padding: 0 7px; border: 1px solid rgba(0, 0, 0, .15); border-radius: 10px; white-space: nowrap; opacity: .85; }
+.acces-p.mod { opacity: 1; font-weight: 600; }
+.co-exceptions { margin: 12px 0; border: 1px dashed rgba(0, 0, 0, .2); border-radius: 8px; padding: 6px 12px; }
+.co-exceptions > summary { cursor: pointer; font-weight: 600; }
