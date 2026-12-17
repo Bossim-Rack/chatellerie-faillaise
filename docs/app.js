@@ -661,7 +661,7 @@
       '<p class="meta">' + [g.fonction ? esc(g.fonction) : '', g.thanerie ? '🌾 ' + esc(nomThanerie(g.thanerie)) : '', g.incorporation ? 'Incorporé le ' + esc(fmtJ(g.incorporation)) : ''].filter(Boolean).join(' · ') + '</p>' +
       '<p class="meta">Solde : <b>' + esc(fmtS(g.salaire)) + '</b> / sem.' + (cpt ? ' · <span class="g-compte" title="Compte associé">🔗 ' + esc(cpt.nom) + '</span>' : '') + '</p>' +
       (g.note ? '<p class="meta g-note">' + esc(g.note) + '</p>' : '') +
-      (ed ? '<div class="g-act"><button class="btn petit" data-act="ficheGarde" data-id="' + esc(g.id) + '">✎ Fiche</button>' + (cpt ? '<button class="btn petit" data-act="membre" data-id="' + esc(cpt.id) + '" title="Grade, statut et prime du compte">⚙ Compte</button>' : '') + '</div>' : '') + '</div></article>';
+      (ed ? '<div class="g-act"><button class="btn petit" data-act="ficheGarde" data-id="' + esc(g.id) + '">✎ Fiche</button>' + (cpt && gerable(cpt.grade) ? '<button class="btn petit" data-act="membre" data-id="' + esc(cpt.id) + '" title="Grade, statut et prime du compte">⚙ Compte</button>' : '') + '</div>' : '') + '</div></article>';
   }
   /** Ids de tous les gardes sous les ordres de g (directement ou non), pour éviter les boucles. */
   const sousOrdres = g => { const r = new Set(); if (!g) return r; const A = arbreGarde(gardes()), pile = [g]; while (pile.length) (A.enfants.get(pile.pop().id) || []).forEach(e => { if (!r.has(e.id)) { r.add(e.id); pile.push(e); } }); return r; };
@@ -804,9 +804,9 @@
   function ouvrirMembre(id) {
     const m = membre(id); if (!m) return;
     fenetre({ titre: 'Modifier ' + m.nom, html:
-      choix('mb-grade', 'Grade', S.d.grades.filter(g => g.id !== 'jarl' || S.d.moi.jarl || m.grade === 'jarl').map(g => [g.id, g.nom + (g.garde || g.salaire > 0 ? ' — ' + (echelonsDe(g).length > 1 ? 'de ' + fmtS(Math.min(...echelonsDe(g))) + ' à ' + fmtS(Math.max(...echelonsDe(g))) : fmtS(g.salaire)) + '/sem.' : '')]), m.grade) +
+      choix('mb-grade', 'Grade', S.d.grades.filter(g => (g.id !== 'jarl' || S.d.moi.jarl || m.grade === 'jarl') && gerable(g.id)).map(g => [g.id, g.nom + (g.garde || g.salaire > 0 ? ' — ' + (echelonsDe(g).length > 1 ? 'de ' + fmtS(Math.min(...echelonsDe(g))) + ' à ' + fmtS(Math.max(...echelonsDe(g))) : fmtS(g.salaire)) + '/sem.' : '')]), m.grade) +
       choix('mb-statut', 'Statut', S.d.statuts.map(s => [s.id, s.nom + (s.paye ? '' : ' (non payé)')]), m.statut) +
-      entree('mb-prime', 'Prime hebdomadaire (septimes)', m.prime || 0, 'type="number" min="0" step="1"') +
+      (S.d.moi.admin || niv('salaires') >= 2 ? entree('mb-prime', 'Prime hebdomadaire (septimes)', m.prime || 0, 'type="number" min="0" step="1"') : '') +
       (niv('salaires') >= 2 ? entree('mb-ech', 'Échelon (1 = I, 2 = II…) — voir la grille salariale', echelonDe(m), 'type="number" min="1" max="10" step="1"') : ''),
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         let d = await api('majMembre', { id, grade: val('mb-grade'), statut: val('mb-statut'), prime: val('mb-prime') });
@@ -1475,6 +1475,31 @@
     const ws = semaines(debutDe(c.depuis), semCour());
     return { manque: ws.filter(s => semThane(c, s) === 'manque'), derniere: ws.slice().reverse().find(s => recensement(c.thanerie, s)) || '' };
   }
+  /** Semaines écoulées impayées d'affilée (les plus récentes), comptées comme le serveur pour la radiation automatique. */
+  function impayesSuite(c) {
+    if (c.actif !== '1' || c.garde === '1' || c.cour === '1') return 0;
+    const debut = [debutDe(c.depuis), c.reprise ? lundi(c.reprise) : ''].sort().pop();
+    let n = 0;
+    for (let s = ajout(semCour(), -7); s >= debut && n < 4; s = ajout(s, -7)) {
+      const nonPaye = c.thanerie ? semThane(c, s) === 'manque' : montantCit(c) > 0 && !paiement('citoyennete', c.id, s);
+      if (!nonPaye) break; n++;
+    }
+    return n;
+  }
+  const alerteRadiation = c => impayesSuite(c) === 3 ? ' · <b class="negatif">⚠ 3 semaines sans payer : carte radiée lundi s\'il ne paie pas cette semaine</b>' : '';
+  const boutonBan = c => c.banni === '1' ? '<button class="btn petit" data-act="leverBan" data-id="' + esc(c.id) + '" title="Lever le bannissement">Lever le bannissement</button>'
+    : '<button class="btn petit danger" data-act="bannir" data-id="' + esc(c.id) + '" title="Bannir de la Châtellerie">⛔ Bannir</button>';
+  function bannirCit(id) {
+    const c = (S.d.citoyens || []).find(x => x.id === id); if (!c) return;
+    fenetre({ titre: '⛔ Bannir ' + c.nom, html: '<p class="aide">Sa carte est retirée de la liste et on ne pourra plus l\'inscrire (ni le réinscrire) tant que le bannissement n\'est pas levé. Il reste visible avec « Partis, radiés, bannis ».</p>' +
+      zone('ban-motif', 'Motif du bannissement', '', 'maxlength="300" placeholder="Ex. : trahison envers le Jarl"'),
+      boutons: [{ t: 'Annuler' }, { t: '⛔ Bannir', cls: 'danger', f: async () => { if (!val('ban-motif')) throw new Error('Indiquez le motif.'); maj(await api('bannirCitoyen', { id, motif: val('ban-motif') })); toast(c.nom + ' est banni de la Châtellerie.'); } }] });
+  }
+  function leverBan(id) {
+    const c = (S.d.citoyens || []).find(x => x.id === id); if (!c) return;
+    fenetre({ titre: 'Lever le bannissement de ' + c.nom, html: '<p>Banni le ' + esc(fmtJ(c.ban_le)) + (c.ban_par ? ' par ' + esc(c.ban_par) : '') + ' · ' + esc(c.ban_motif || '') + '</p><p class="aide">Il ne sera pas réinscrit d\'office : ouvrez ensuite sa fiche et cochez « Citoyen actif » pour lui rendre sa carte.</p>',
+      boutons: [{ t: 'Annuler' }, { t: 'Lever le bannissement', cls: 'or', f: async () => { maj(await api('leverBannissement', { id })); toast('Bannissement de ' + c.nom + ' levé.'); } }] });
+  }
   RENDUS.citoyennete = () => {
     const ed = niv('citoyennete') >= 2, q = normal(S.f.cit || ''), inactifs = !!S.f.citIn, sc = semCour();
     const cs = (S.d.citoyens || []).filter(c => (inactifs || c.actif === '1') && (!q || normal([c.nom, c.note, c.ethnie, c.fonction, statutCiv(c), (clanDe(c) || {}).nom || '', c.garde === '1' ? 'garde' : '', c.cour === '1' ? 'cour' : '', (thanDe(c) || {}).nom || ''].join(' ')).indexOf(q) >= 0));
@@ -1500,14 +1525,14 @@
       g.forEach(x => { const t = x.k ? thanDe({ thanerie: x.k }) : null; x.titre = (t ? '⚜ ' + esc(t.nom) + (t.thane ? ' <small>thane : ' + esc(t.thane) + '</small>' : '') : '🏰 La Châtellerie') + ' <small>· ' + x.l.length + ' citoyen' + (x.l.length > 1 ? 's' : '') + '</small>'; }); return g; };
     const fciv = S.f.cciv || '', feth = S.f.ceth || '', ethniesL = [...new Set((S.d.citoyens || []).map(c => c.ethnie).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'fr'));
     const fin = ajout(sc, 6), vue = S.f.cvue || lireLocal('chat-cvue') || 'fiches', fe = S.f.cetat || '';
-    const classe = c => { const e = et[c.id]; return c.actif !== '1' ? 'parti' : c.cour === '1' ? 'cour' : c.thanerie ? 'thane' : !montantCit(c) ? 'exempt' : e.retard.length ? 'retard' : !e.jusqu || e.jusqu < fin ? 'du' : e.jusqu < ajout(fin, 14) ? 'bientot' : 'ok'; };
+    const classe = c => { const e = et[c.id]; return c.banni === '1' ? 'banni' : c.actif !== '1' ? (c.radie ? 'radie' : 'parti') : c.cour === '1' ? 'cour' : c.thanerie ? 'thane' : !montantCit(c) ? 'exempt' : e.retard.length ? 'retard' : !e.jusqu || e.jusqu < fin ? 'du' : e.jusqu < ajout(fin, 14) ? 'bientot' : 'ok'; };
     let enRetard = 0, du = 0, semaineEnc = 0;
-    const nb = { ok: 0, bientot: 0, du: 0, retard: 0, parti: 0, exempt: 0, thane: 0, cour: 0 };
+    const nb = { ok: 0, bientot: 0, du: 0, retard: 0, parti: 0, radie: 0, banni: 0, exempt: 0, thane: 0, cour: 0 };
     cs.forEach(c => { const e = et[c.id], m = montantCit(c); nb[classe(c)]++; if (e.retard.length) { enRetard++; du += e.retard.length * m; } const p = paiement('citoyennete', c.id, sc); if (p) semaineEnc += num(p.montant); });
     const fclan = S.f.cclan || '';
     const liste = cs.filter(c => (!fe || classe(c) === fe || (fe === 'ok' && (classe(c) === 'bientot' || classe(c) === 'exempt' || classe(c) === 'cour'))) && (!fciv || statutCiv(c) === fciv) && (!feth || c.ethnie === feth) &&
       (!fclan || (fclan === '-garde' ? c.garde === '1' : fclan === '-cour' ? c.cour === '1' : fclan === '-sans' ? !clanDe(c) : fclan === '-than' ? !!c.thanerie : fclan.indexOf('th:') === 0 ? c.thanerie === fclan.slice(3) : c.clan === fclan)));
-    const ETATS = { ok: ['✓', 'En règle'], bientot: ['⌛', 'Échéance proche'], du: ['!', 'À payer cette semaine'], retard: ['✗', 'En retard'], parti: ['–', 'Parti'], exempt: ['🛡', 'Citoyenneté offerte'], thane: ['⚜', 'Paie au thane de sa thanerie'], cour: ['👑', 'Membre de la cour · toujours à jour'] };
+    const ETATS = { ok: ['✓', 'En règle'], bientot: ['⌛', 'Échéance proche'], du: ['!', 'À payer cette semaine'], retard: ['✗', 'En retard'], parti: ['–', 'Parti'], radie: ['✗', 'Radié · 4 semaines sans payer'], banni: ['⛔', 'Banni de la Châtellerie'], exempt: ['🛡', 'Citoyenneté offerte'], thane: ['⚜', 'Paie au thane de sa thanerie'], cour: ['👑', 'Membre de la cour · toujours à jour'] };
     const badgesCit = c => (thanDe(c) ? '<span class="civ than-c" title="Citoyen de la thanerie ' + esc(thanDe(c).nom) + ' : il paie sa citoyenneté au thane">⚜ ' + esc(thanDe(c).nom) + '</span>' : '') + (c.garde === '1' ? '<span class="civ garde-c" title="Garde de la châtellerie : citoyenneté offerte">🛡 Garde</span>' : '') + (c.cour === '1' ? '<span class="civ cour-c" title="Membre de la cour : citoyenneté offerte, toujours à jour">👑 Cour</span>' : '') + (clanDe(c) ? '<span class="civ clan-c' + (clanDe(c).banneret === '1' ? ' banneret' : '') + '" title="Clan ' + esc(clanDe(c).nom) + (clanDe(c).banneret === '1' ? ' (banneret)' : '') + '">' + (clanDe(c).banneret === '1' ? '⚑ ' : '') + esc(clanDe(c).nom) + '</span>' : '');
     const bande = c => {
       const e = et[c.id];
@@ -1529,24 +1554,24 @@
         (() => { const t = travailDe(c); return t ? '<p class="fc-travail">' + t + '</p>' : ''; })() +
         (() => { const l = logementsDe(c); return l.length ? '<p class="fc-logis">' + l.map(h => { const L = infoLieu(h), r = retardLoyer(h);
           return '<span title="Loyer ' + esc(fmtS(L.loyer)) + ' par semaine · ' + (L.doleance ? 'payé aux doléances' : 'prélevé automatiquement') + '">🏠 ' + esc(h.nom) + ' <small>' + esc(fmtS(L.loyer)) + '/sem. · ' + (L.doleance ? '📜 doléances' + (r.length ? ' · <b class="negatif">' + r.length + ' sem. en retard</b>' : ' · à jour') : '🔁 auto') + '</small></span>'; }).join('') + '</p>' : ''; })() +
-        '<p class="fc-etat">' + ligneEtat + '</p>' + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
-        (ed ? '<div class="fc-act">' + (c.actif === '1' && m ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '">✎ Fiche</button></div>' : '') + '</article>';
+        '<p class="fc-etat">' + (c.banni === '1' ? '⛔ <b>Banni</b> le ' + esc(fmtJ(c.ban_le)) + (c.ban_par ? ' par ' + esc(c.ban_par) : '') + ' · ' + esc(c.ban_motif || '') : c.actif !== '1' && c.radie ? '✗ <b>Carte radiée</b> le ' + esc(fmtJ(c.radie)) + ' : 4 semaines sans payer' : ligneEtat + alerteRadiation(c)) + '</p>' + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
+        (ed ? '<div class="fc-act">' + (c.actif === '1' && m ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '">✎ Fiche</button>' + boutonBan(c) + '</div>' : '') + '</article>';
     };
     const ligne = c => {
       const e = et[c.id], m = montantCit(c), k = classe(c);
-      return '<tr class="' + (c.actif === '1' ? '' : 'inactif') + '"><td><span class="fc-sceau mini fc-' + k + '" title="' + ETATS[k][1] + '">' + ETATS[k][0] + '</span><b>' + esc(c.nom) + '</b>' + (badgesCit(c) ? ' ' + badgesCit(c) : '') + (c.note ? '<br><small>' + esc(c.note) + '</small>' : '') + '</td><td>' + badgeCiv(c) + '</td><td>' + esc(c.ethnie || '—') + '</td><td>' + esc(c.fonction || '—') + '</td><td>' + esc(fmtJ(premiereDe(c))) + '</td><td class="num">' + esc(fmtS(m)) + '</td><td>' + (e.jusqu ? esc(fmtJ(e.jusqu)) : '<small>—</small>') + '</td><td>' + bande(c) + '</td>' +
+      return '<tr class="' + (c.actif === '1' ? '' : 'inactif') + '"><td><span class="fc-sceau mini fc-' + k + '" title="' + ETATS[k][1] + '">' + ETATS[k][0] + '</span><b>' + esc(c.nom) + '</b>' + (badgesCit(c) ? ' ' + badgesCit(c) : '') + (c.banni === '1' ? '<br><small class="negatif">⛔ Banni le ' + esc(fmtJ(c.ban_le)) + ' · ' + esc(c.ban_motif || '') + '</small>' : c.actif !== '1' && c.radie ? '<br><small>✗ Radié le ' + esc(fmtJ(c.radie)) + ' (4 semaines sans payer)</small>' : '') + (c.note ? '<br><small>' + esc(c.note) + '</small>' : '') + '</td><td>' + badgeCiv(c) + '</td><td>' + esc(c.ethnie || '—') + '</td><td>' + esc(c.fonction || '—') + '</td><td>' + esc(fmtJ(premiereDe(c))) + '</td><td class="num">' + esc(fmtS(m)) + '</td><td>' + (e.jusqu ? esc(fmtJ(e.jusqu)) : '<small>—</small>') + '</td><td>' + bande(c) + '</td>' +
         '<td class="num">' + (c.cour === '1' ? '<span class="etat ok" title="Membre de la cour : toujours à jour">👑 —</span>' : c.thanerie ? (() => { const n = etatThane(c).manque.length; return n ? '<span class="etat retard" title="Semaines non payées au thane">⚜ ' + n + ' sem.</span>' : '<span class="etat ok" title="Payé au thane">⚜ —</span>'; })() : e.retard.length ? '<span class="etat retard">' + e.retard.length + ' sem. (' + esc(fmtS(e.retard.length * m)) + ')</span>' : '<span class="etat ok">—</span>') + '</td>' +
-        '<td class="act">' + (ed && c.actif === '1' && m ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + (ed ? '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '" title="Fiche">✎</button>' : '') + '</td></tr>';
+        '<td class="act">' + (ed && c.actif === '1' && m ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + (ed ? '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '" title="Fiche">✎</button>' + boutonBan(c) : '') + '</td></tr>';
     };
     const filtre = (v, t, n) => '<button class="puce' + (fe === v ? ' on' : '') + '" data-act="onglet" data-k="cetat" data-v="' + v + '">' + t + ' <b>' + n + '</b></button>';
     if (vue === 'clans') return rendreClans(ed);
     if (vue === 'thaneries') return rendreRecensements(ed);
-    $('page').innerHTML = entete('Citoyenneté', 'Chaque citoyen paie ' + esc(fmtS(S.d.reglages.citoyennete)) + ' par semaine, les membres d\'un clan banneret ' + esc(fmtS(S.d.reglages.citoyennete_clan || 30)) + ', les gardes et les membres de la cour rien (toujours à jour). Quand plusieurs tarifs s\'appliquent (défaut, clan banneret, montant propre), c\'est le moins cher qui compte. Les citoyens d\'une thanerie paient leur thane : la Châtellerie ne perçoit rien (vue « ⚜ Thaneries » pour le recensement). Un paiement peut couvrir plusieurs semaines, passées ou à venir. La bande montre les 7 dernières semaines, la semaine en cours et les 4 prochaines.',
+    $('page').innerHTML = entete('Citoyenneté', 'Chaque citoyen paie ' + esc(fmtS(S.d.reglages.citoyennete)) + ' par semaine, les membres d\'un clan banneret ' + esc(fmtS(S.d.reglages.citoyennete_clan || 30)) + ', les gardes et les membres de la cour rien (toujours à jour). Quand plusieurs tarifs s\'appliquent (défaut, clan banneret, montant propre), c\'est le moins cher qui compte. Les citoyens d\'une thanerie paient leur thane : la Châtellerie ne perçoit rien (vue « ⚜ Thaneries » pour le recensement). Un paiement peut couvrir plusieurs semaines, passées ou à venir. Un citoyen qui ne paie rien 4 semaines de suite est radié automatiquement : sa carte passe dans « Partis, radiés, bannis ». La bande montre les 7 dernières semaines, la semaine en cours et les 4 prochaines.',
       '<select class="mini" data-f="ctri" aria-label="Trier">' + [['nom', 'Nom (A → Z)'], ['nomZ', 'Nom (Z → A)'], ['retard', 'Plus gros retard d\'abord'], ['jusqu', 'Payé jusqu\'au : le plus tôt'], ['jusquZ', 'Payé jusqu\'au : le plus tard'], ['montant', 'Montant le plus élevé'], ['depuis', 'Citoyens les plus récents'], ['anciens', 'Citoyens les plus anciens'], ['fonction', 'Fonction (A → Z)'], ['thanerie', 'Par thanerie']].map(o => '<option value="' + o[0] + '"' + (tri === o[0] ? ' selected' : '') + '>Tri : ' + o[1] + '</option>').join('') + '</select>' +
-      '<input class="recherche" data-f="cit" placeholder="Chercher un citoyen…" value="' + esc(S.f.cit || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="cit"' + (inactifs ? ' checked' : '') + '> Partis</label>' + (ed ? '<button class="btn or" data-act="citoyen">+ Inscrire un citoyen</button>' : '')) +
+      '<input class="recherche" data-f="cit" placeholder="Chercher un citoyen…" value="' + esc(S.f.cit || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="cit"' + (inactifs ? ' checked' : '') + '> Partis, radiés, bannis</label>' + (ed ? '<button class="btn or" data-act="citoyen">+ Inscrire un citoyen</button>' : '')) +
       bandeauThanerie(fclan, sc, ed) + gardesSansCarte(ed) +
       '<div class="chiffres"><div class="chiffre"><b>' + cs.filter(c => c.actif === '1').length + '</b><small>citoyens inscrits · dont ' + cs.filter(c => c.actif === '1' && statutCiv(c) === 'noble').length + ' noble(s)</small></div><div class="chiffre"><b>' + esc(fmtS(semaineEnc)) + '</b><small>encaissé pour la semaine en cours</small></div><div class="chiffre' + (enRetard ? ' alerte' : '') + '"><b>' + enRetard + '</b><small>citoyens en retard</small></div><div class="chiffre' + (du ? ' alerte' : '') + '"><b>' + esc(fmtS(du)) + '</b><small>total des retards</small></div></div>' +
-      '<div class="barre-cit"><div class="puces">' + filtre('', 'Tous', cs.length) + filtre('ok', 'En règle', nb.ok + nb.bientot + nb.exempt + nb.cour) + filtre('bientot', 'Échéance proche', nb.bientot) + filtre('du', 'À payer', nb.du) + filtre('retard', 'En retard', nb.retard) + (nb.thane ? filtre('thane', '⚜ Thaneries', nb.thane) : '') + '</div>' +
+      '<div class="barre-cit"><div class="puces">' + filtre('', 'Tous', cs.length) + filtre('ok', 'En règle', nb.ok + nb.bientot + nb.exempt + nb.cour) + filtre('bientot', 'Échéance proche', nb.bientot) + filtre('du', 'À payer', nb.du) + filtre('retard', 'En retard', nb.retard) + (nb.thane ? filtre('thane', '⚜ Thaneries', nb.thane) : '') + (nb.radie ? filtre('radie', '✗ Radiés', nb.radie) : '') + (nb.banni ? filtre('banni', '⛔ Bannis', nb.banni) : '') + '</div>' +
         '<div class="filtres-civ"><select class="mini" data-f="cciv" aria-label="Statut civil"><option value="">Nobles et roturiers</option><option value="noble"' + (fciv === 'noble' ? ' selected' : '') + '>Nobles (' + cs.filter(c => statutCiv(c) === 'noble').length + ')</option><option value="roturier"' + (fciv === 'roturier' ? ' selected' : '') + '>Roturiers (' + cs.filter(c => statutCiv(c) === 'roturier').length + ')</option></select>' +
         '<select class="mini" data-f="cclan" aria-label="Clan"><option value="">Tous les clans</option><option value="-garde"' + (fclan === '-garde' ? ' selected' : '') + '>🛡 Gardes (' + cs.filter(c => c.garde === '1').length + ')</option><option value="-cour"' + (fclan === '-cour' ? ' selected' : '') + '>👑 Membres de la cour (' + cs.filter(c => c.cour === '1').length + ')</option><option value="-sans"' + (fclan === '-sans' ? ' selected' : '') + '>Sans clan</option>' +
           ((S.d.thanCit || []).some(t => cs.some(c => c.thanerie === t.id)) ? '<option value="-than"' + (fclan === '-than' ? ' selected' : '') + '>⚜ Citoyens des thaneries (' + cs.filter(c => c.thanerie).length + ')</option>' + (S.d.thanCit || []).filter(t => cs.some(c => c.thanerie === t.id)).map(t => '<option value="th:' + esc(t.id) + '"' + (fclan === 'th:' + t.id ? ' selected' : '') + '>⚜ ' + esc(t.nom) + ' (' + cs.filter(c => c.thanerie === t.id).length + ')</option>').join('') : '') +
@@ -1681,7 +1706,7 @@
       '<p class="aide" id="ci-than-aide">Un citoyen d\'une thanerie paie au thane : la Châtellerie ne perçoit rien, le thane vient recenser chaque semaine qui a payé (vue « ⚜ Thaneries »).</p>' +
       caseC('ci-garde', 'Garde de la châtellerie (citoyenneté offerte : 0 septime)', !!(c && c.garde === '1')) +
       caseC('ci-cour', 'Membre de la cour (citoyenneté offerte : toujours à jour)', !!(c && c.cour === '1')) +
-      zone('ci-note', 'Note', c && c.note, 'maxlength="1000"') + caseC('ci-actif', 'Citoyen actif (décochez s\'il a quitté la ville)', c ? c.actif === '1' : true),
+      zone('ci-note', 'Note', c && c.note, 'maxlength="1000"') + (c && c.banni === '1' ? '<p class="aide negatif">⛔ Banni le ' + esc(fmtJ(c.ban_le)) + ' · ' + esc(c.ban_motif || '') + ' : levez le bannissement pour lui rendre sa carte.</p>' : caseC('ci-actif', 'Citoyen actif (décochez s\'il a quitté la ville)', c ? c.actif === '1' : true) + (c && c.actif !== '1' && c.radie ? '<p class="aide">Radié le ' + esc(fmtJ(c.radie)) + ' (4 semaines sans payer). Cochez « Citoyen actif » pour le réinscrire : le compte des semaines repart de cette semaine.</p>' : '')),
       ouvert: () => {
         const majClan = () => { $('ci-clan').closest('.champ').hidden = !$('ci-aclan').checked; };
         // un clan rattaché à une thanerie impose sa thanerie à ses membres
@@ -1701,7 +1726,7 @@
       },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         if ($('ci-aclan').checked && !val('ci-clan')) throw new Error('Choisissez le clan, ou décochez « Membre d\'un clan ».');
-        maj(await api('enregistrerCitoyen', { id: c ? c.id : '', nom: val('ci-nom'), clan: $('ci-aclan').checked ? val('ci-clan') : '', garde: val('ci-garde'), cour: val('ci-cour'), thanerie: val('ci-than'), statut: val('ci-statut'), ethnie: val('ci-ethnie'), fonction: val('ci-fonction'), premiere: val('ci-premiere'), montant: val('ci-montant'), depuis: val('ci-depuis'), note: val('ci-note'), actif: val('ci-actif') }));
+        maj(await api('enregistrerCitoyen', { id: c ? c.id : '', nom: val('ci-nom'), clan: $('ci-aclan').checked ? val('ci-clan') : '', garde: val('ci-garde'), cour: val('ci-cour'), thanerie: val('ci-than'), statut: val('ci-statut'), ethnie: val('ci-ethnie'), fonction: val('ci-fonction'), premiere: val('ci-premiere'), montant: val('ci-montant'), depuis: val('ci-depuis'), note: val('ci-note'), actif: $('ci-actif') ? val('ci-actif') : false }));
         toast('Citoyen enregistré.'); } }] });
   }
   function encaisserCit(id) {
@@ -1977,18 +2002,21 @@
   }
 
   // ---------- Comptes ----------
+  /** Grades que je peux donner (null = tous : admin) ; un non-admin ne gère que la garde, sous son rang. */
+  const gerable = gid => !S.d.moi.gerables || S.d.moi.gerables.indexOf(gid) >= 0;
   RENDUS.comptes = () => {
     const ed = niv('comptes') >= 2, q = normal(S.f.comptes || ''), inactifs = !!S.f.comptesIn;
     const cs = S.d.membres.filter(m => (inactifs || m.actif) && (!q || normal(m.nom + ' ' + grade(m.grade).nom).indexOf(q) >= 0)).sort((a, b) => (b.actif - a.actif) || grade(b.grade).rang - grade(a.grade).rang || a.nom.localeCompare(b.nom, 'fr'));
     $('page').innerHTML = entete('Comptes', 'Chaque membre de la Châtellerie a un compte. À sa première connexion, il choisit lui-même son mot de passe. Les admins ont tous les droits ; les autres comptes ont les droits des membres (page Grades et droits).',
       '<input class="recherche" data-f="comptes" placeholder="Chercher…" value="' + esc(S.f.comptes || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="comptes"' + (inactifs ? ' checked' : '') + '> Désactivés</label>' + (ed ? '<button class="btn or" data-act="compte">+ Nouveau compte</button>' : '')) +
-      tableau([['Nom'], ['Grade'], ['Droits'], ['Statut'], ['Mot de passe'], ['Créé le'], ['', 'act']], cs.map(m => '<tr class="' + (m.actif ? '' : 'inactif') + '"><td>' + esc(m.nom) + (m.note ? '<br><small>' + esc(m.note) + '</small>' : '') + '</td><td>' + badgeGrade(m.grade) + '</td><td>' + (m.admin ? '<span class="etiq-admin">Admin</span>' : '<small>Membre</small>') + '</td><td>' + badgeStatut(m.statut) + '</td><td>' + (m.aMdp ? '<span class="etat ok">choisi</span>' : '<span class="etat du">à choisir</span>') + '</td><td><small>' + esc(m.cree_le || '') + '</small></td><td class="act">' + (ed ? '<button class="btn petit" data-act="compte" data-id="' + esc(m.id) + '">Modifier</button>' : '') + '</td></tr>'));
+      tableau([['Nom'], ['Grade'], ['Droits'], ['Statut'], ['Mot de passe'], ['Créé le'], ['', 'act']], cs.map(m => '<tr class="' + (m.actif ? '' : 'inactif') + '"><td>' + esc(m.nom) + (m.note ? '<br><small>' + esc(m.note) + '</small>' : '') + '</td><td>' + badgeGrade(m.grade) + '</td><td>' + (m.admin ? '<span class="etiq-admin">Admin</span>' : '<small>Membre</small>') + '</td><td>' + badgeStatut(m.statut) + '</td><td>' + (m.aMdp ? '<span class="etat ok">choisi</span>' : '<span class="etat du">à choisir</span>') + '</td><td><small>' + esc(m.cree_le || '') + '</small></td><td class="act">' + (ed && gerable(m.grade) ? '<button class="btn petit" data-act="compte" data-id="' + esc(m.id) + '">Modifier</button>' : '') + '</td></tr>'));
   };
   function ouvrirCompte(id) {
     const m = id ? membre(id) : null;
     fenetre({ titre: m ? m.nom : 'Nouveau compte', html:
-      '<div class="rang">' + entree('co-nom', 'Nom', m && m.nom, 'maxlength="40"') + choix('co-grade', 'Grade', S.d.grades.filter(g => g.id !== 'jarl' || S.d.moi.jarl || (m && m.grade === 'jarl')).map(g => [g.id, g.nom]), m ? m.grade : (S.d.grades.find(g => g.id === 'recrue') || S.d.grades[S.d.grades.length - 1]).id) + '</div>' +
-      '<div class="rang">' + choix('co-statut', 'Statut', S.d.statuts.map(s => [s.id, s.nom]), m ? m.statut : S.d.statuts[0].id) + entree('co-prime', 'Prime hebdomadaire', m ? m.prime : 0, 'type="number" min="0" step="1"') + '</div>' +
+      '<div class="rang">' + entree('co-nom', 'Nom', m && m.nom, 'maxlength="40"') + choix('co-grade', 'Grade', S.d.grades.filter(g => (g.id !== 'jarl' || S.d.moi.jarl || (m && m.grade === 'jarl')) && gerable(g.id)).map(g => [g.id, g.nom]), m ? m.grade : ((S.d.grades.find(g => g.id === 'recrue' && gerable(g.id)) || S.d.grades.filter(g => gerable(g.id)).pop() || {}).id)) + '</div>' +
+      (S.d.moi.gerables ? '<p class="aide">Vous pouvez créer les comptes de la garde et promouvoir jusqu\'au grade juste sous le vôtre.</p>' : '') +
+      '<div class="rang">' + choix('co-statut', 'Statut', S.d.statuts.map(s => [s.id, s.nom]), m ? m.statut : S.d.statuts[0].id) + (S.d.moi.admin || niv('salaires') >= 2 ? entree('co-prime', 'Prime hebdomadaire', m ? m.prime : 0, 'type="number" min="0" step="1"') : '') + '</div>' +
       zone('co-note', 'Note', m && m.note, 'maxlength="500"') +
       (m && m.aMdp ? caseC('co-reinit', 'Réinitialiser le mot de passe (il en choisira un nouveau à sa prochaine connexion)', false) : '<p class="aide">' + (m ? 'Ce compte n\'a pas encore de mot de passe : il le choisira à sa première connexion.' : 'La personne choisira son mot de passe à sa première connexion.') + '</p>') +
       (S.d.moi.admin && S.d.modeGrade && m && m.grade !== 'jarl' ? (() => {
@@ -2759,7 +2787,7 @@
       '<div id="mc-resultat" hidden>' +
         '<div class="rang mc-famille">' + champ('', 'Catégorie des produits créés', '<input id="mc-fam" list="mc-fams" maxlength="40" value="' + esc(CAP.famille) + '"><datalist id="mc-fams">' + famillesStock().map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>') + '</div>' +
         '<div class="tableau-b"><table class="t"><thead><tr><th></th><th>Lu sur la capture</th><th class="num">Qté</th><th>Produit de nos stocks</th><th class="num">Stock</th></tr></thead><tbody id="mc-table"></tbody></table></div>' +
-        '<p class="aide" id="mc-resume"></p>' +
+        '<div class="mc-pied"><p class="aide" id="mc-resume"></p><button type="button" class="btn petit" id="mc-tout-creer" hidden></button></div>' +
       '</div>',
       boutons: [{ t: 'Fermer' }, { t: 'Appliquer', cls: 'or', f: capAppliquer }],
       ouvert: () => {
@@ -2819,6 +2847,10 @@
       qte.oninput = () => { l.quantite = Math.max(0, Math.floor(num(qte.value))); capMajEcarts(); };
       if (nom) nom.oninput = () => { l.nom = nom.value; };
     });
+    const sans = CAP.lignes.filter(l => !l.produit), bt = $('mc-tout-creer');
+    bt.hidden = !sans.length; bt.textContent = '➕ Créer les ' + sans.length + ' produit' + (sans.length > 1 ? 's' : '') + ' ignoré' + (sans.length > 1 ? 's' : '');
+    bt.title = 'Passe toutes les lignes « ignorer » en « Créer ce produit », dans la catégorie choisie ci-dessus';
+    bt.onclick = () => { sans.forEach(l => { l.produit = CAP.NOUVEAU; l.coche = true; }); capAfficherResultat(); };
     capMajEcarts();
   }
   /** Nouveau stock par produit (plusieurs lignes visant le même produit s'additionnent). */
@@ -3625,6 +3657,8 @@
       else if (a === 'mLouer') basculerLocation(id);
       else if (a === 'mFiltre') { S.f.mFiltre = b.dataset.v; dessiner(); }
       else if (a === 'citoyen') ouvrirCitoyen(id);
+      else if (a === 'bannir') bannirCit(id);
+      else if (a === 'leverBan') leverBan(id);
       else if (a === 'encCit') encaisserCit(id);
       else if (a === 'clan') ouvrirClan(id);
       else if (a === 'citGardes') { const d = await api('citoyensGardes', {}); maj(d); toast(d.resultat ? d.resultat.creees + ' carte(s) créée(s), ' + d.resultat.marquees + ' marquée(s) « garde ».' : 'Cartes des gardes à jour.'); }

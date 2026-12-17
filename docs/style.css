@@ -1479,3 +1479,14 @@ td.acces { max-width: 420px; line-height: 1.9; }
 .rec-ligne .rec-q { width: 90px; }
 .rec-ligne .rec-p { flex: 1; }
 @media (max-width: 640px) { .tr-bilan { grid-template-columns: 1fr; } }
+
+/* Citoyenneté : radiés (4 semaines sans payer) et bannis */
+.fiche-cit.fc-radie { --etat: #8a5a3a; opacity: .75; }
+.fiche-cit.fc-banni { --etat: #5c0f0a; opacity: .85; border-color: rgba(163, 39, 29, .6); }
+.fc-banni .fc-etat { color: #a3271d; }
+.fc-sceau.mini.fc-radie { --etat: #8a5a3a; } .fc-sceau.mini.fc-banni { --etat: #5c0f0a; }
+.fc-act .btn.danger { margin-left: auto; }
+
+/* Capture des stocks : bouton « Créer les produits ignorés » à côté du résumé */
+.mc-pied { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mc-pied .aide { margin: 0; }

@@ -26,7 +26,7 @@ const TABLES = {
   Etablissements: ['id', 'categorie', 'nom', 'type', 'proprietaire', 'adresse', 'taux', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'entreprises', 'proprietaire_id', 'salaries', 'thanerie', 'ferme_le'],   // thanerie : entreprise dépendant d'une thanerie (pas de taxe à la Châtellerie)
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux', 'paiement', 'auto_depuis'],   // paiement : '' = prélevé automatiquement chaque lundi, 'doleance' = l'occupant vient payer aux doléances ; auto_depuis = lundi du retour au prélèvement automatique
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
-  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde', 'thanerie', 'cour'],   // clan = id du clan ; garde = '1' / cour = '1' (membre de la cour) : citoyenneté offerte, toujours à jour ; thanerie = id de la thanerie qui perçoit sa citoyenneté (la Châtellerie ne touche rien)
+  Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde', 'thanerie', 'cour', 'radie', 'reprise', 'banni', 'ban_motif', 'ban_le', 'ban_par'],   // radie = date de radiation (4 semaines impayées) ; reprise = lundi de sa réinscription (le compte des impayés repart de là) ; banni = '1' : ne peut plus être inscrit ; clan = id du clan ; garde = '1' / cour = '1' (membre de la cour) : citoyenneté offerte, toujours à jour ; thanerie = id de la thanerie qui perçoit sa citoyenneté (la Châtellerie ne touche rien)
   Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le', 'thanerie'],   // thanerie : ses membres paient leur citoyenneté au thane de cette thanerie
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
@@ -132,6 +132,8 @@ const ACTIONS = {
   enregistrerCitoyen: ['citoyennete', 2, (c, a) => enregistrerCitoyen_(c, a)],
   enregistrerClan: ['citoyennete', 2, (c, a) => enregistrerClan_(c, a)],
   supprimerClan: ['citoyennete', 2, (c, a) => supprimerClan_(c, a)],
+  bannirCitoyen: ['citoyennete', 2, (c, a) => bannirCitoyen_(c, a)],
+  leverBannissement: ['citoyennete', 2, (c, a) => leverBannissement_(c, a)],
   citoyensGardes: ['citoyennete', 2, (c, a) => citoyensGardes_(c, a)],
   recenserThanerie: ['citoyennete', 2, (c, a) => recenserThanerie_(c, a)],
   encaisserCitoyennete: ['citoyennete', 2, (c, a) => encaisserCitoyennete_(c, a)],
@@ -450,6 +452,18 @@ const modeGrade_ = () => lire_('Reglages').some(x => x.id === 'droits_par_grade'
 const PAGES_OUVERTES_ = { frais: 2 };   // ouvertes à tout le monde, quel que soit le grade (le planning des intendants l'est déjà : il n'a pas de droit)
 function exceptions_(c) { let e = {}; try { e = JSON.parse(c.droits_perso || '{}'); } catch (x) { e = {}; } const o = {}; PAGES.forEach(p => { if (e[p] !== undefined && e[p] !== null && e[p] !== '') o[p] = Math.max(0, Math.min(2, Number(e[p]) || 0)); }); return o; }
 /** Valider ou refuser une note de frais : les admins et ceux qui gèrent le trésor (Argentière). */
+/** Grades qu'un non-admin peut donner et gérer (comptes, promotions) : ceux de la garde, de rang inférieur au sien. null = tous (admin). */
+function gradesGerables_(c) {
+  if (estAdmin_(c)) return null;
+  const gs = grades_(), moi = gs.find(x => x.id === c.grade), r = moi ? moi.rang : 0;
+  return gs.filter(g => g.garde && g.rang < r).map(g => g.id);
+}
+function verifGestionCompte_(qui, cible, grade) {
+  const ger = gradesGerables_(qui); if (!ger) return;
+  const msg = 'Vous ne pouvez gérer que les comptes de la garde d\'un rang inférieur au vôtre.';
+  if (cible && ger.indexOf(cible.grade) < 0) throw new Error(msg);
+  if (ger.indexOf(grade) < 0) throw new Error(msg);
+}
 const peutValiderFrais_ = c => estAdmin_(c) || niveau_(c, 'tresor') >= 2;
 /** Droits des membres (comptes non admin), page par page : 0 invisible, 1 lecture, 2 modification. null tant que la bascule n'est pas faite. */
 function droitsMembres_() {
@@ -558,13 +572,13 @@ function monMotDePasse_(c, a) {
 
 /** Tout ce que la page affiche, limité aux pages que le grade permet de voir. */
 function donnees_(c) {
-  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_(); migrerTauxEmpire_(); migrerDroitsGrades_(); majDroitsGrades_(); graineRecettes_();   // bascules uniques (ne font rien une fois faites)
+  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_(); migrerTauxEmpire_(); migrerDroitsGrades_(); majDroitsGrades_(); graineRecettes_(); radierImpayes_();   // bascules uniques (ne font rien une fois faites)
   const voit = p => niveau_(c, p) >= 1;
   const gs = grades_(), sts = statuts_();
   const droits = {}; PAGES.forEach(p => { droits[p] = niveau_(c, p); });
   const comptes = lire_('Comptes');
   const d = {
-    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c), sauvegarde: peutSupprimerComptes_(c) || estAdmin_(c), valideFrais: peutValiderFrais_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null, modeGrade: modeGrade_(),
+    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c), sauvegarde: peutSupprimerComptes_(c) || estAdmin_(c), valideFrais: peutValiderFrais_(c), gerables: gradesGerables_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null, modeGrade: modeGrade_(),
     grades: gs, statuts: sts, reglages: reglagesVisibles_(c), aujourdhui: aujourdhui_(),
     // la liste des membres (noms, grades) sert partout : missions, salaires…
     membres: comptes.filter(x => x.actif === '1' || voit('comptes')).map(x => {
@@ -632,6 +646,8 @@ function enregistrerCompte_(qui, a) {
   if (!g) throw new Error('Choisissez un grade.');
   if ((g.id === 'jarl' || (ex && ex.grade === 'jarl')) && !estJarl_(qui)) throw new Error('Seul le Jarl peut nommer ou modifier un Jarl.');
   if (!statuts_().some(s => s.id === String(a.statut))) throw new Error('Choisissez un statut.');
+  verifGestionCompte_(qui, ex, g.id);
+  if (niveau_(qui, 'salaires') < 2 && !estAdmin_(qui)) a.prime = ex ? ex.prime : 0;   // la prime reste aux gestionnaires des salaires
   const etaitActif = !ex || ex.actif === '1';
   const o = ex || { id: uid_('u'), cree_le: maintenant_(), hash: '', sel: '' };
   Object.assign(o, { nom, grade: g.id, statut: String(a.statut), prime: montant_(a.prime || 0, 'Prime'), actif: a.actif === false ? '' : '1', note: texte_(a.note, 500), modifie_par: qui.nom, modifie_le: maintenant_() });
@@ -684,6 +700,8 @@ function majMembre_(qui, a) {
   if ((g.id === 'jarl' || c.grade === 'jarl') && !estJarl_(qui)) throw new Error('Seul le Jarl peut nommer ou modifier un Jarl.');
   if (estAdmin_(c) && !estAdmin_(qui)) throw new Error('Seul un admin peut modifier le compte d\'un admin.');
   if (a.statut && !statuts_().some(s => s.id === String(a.statut))) throw new Error('Statut inconnu.');
+  verifGestionCompte_(qui, c, g.id);
+  if (niveau_(qui, 'salaires') < 2 && !estAdmin_(qui)) a.prime = undefined;
   Object.assign(c, { grade: g.id, statut: a.statut ? String(a.statut) : c.statut, prime: a.prime !== undefined ? montant_(a.prime, 'Prime') : c.prime, modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Comptes', c);
   journal_(qui.nom, 'Membre modifié', c.nom + ' : ' + g.nom);
@@ -1629,6 +1647,7 @@ function supprimerClan_(qui, a) {
 /** Carte citoyen d'un garde : créée si besoin (citoyenneté offerte), sinon la carte existante est marquée « garde ». */
 function citoyenDuGarde_(qui, g) {
   const cits = lire_('Citoyens'), c = cits.find(x => x.actif === '1' && normal_(x.nom) === normal_(g.nom));
+  if (cits.some(x => x.banni === '1' && normal_(x.nom) === normal_(g.nom))) return '';   // banni : pas de carte
   if (c) { if (c.garde !== '1') { c.garde = '1'; c.modifie_par = qui.nom; c.modifie_le = maintenant_(); ecrire_('Citoyens', c); return 'marquee'; } return ''; }
   const debut = lundi_(dateValide_(g.incorporation) || aujourdhui_());
   ecrire_('Citoyens', { id: uid_('c'), nom: g.nom, montant: '', depuis: debut, premiere: dateValide_(g.incorporation) || aujourdhui_(), actif: '1', statut: 'roturier', ethnie: '', fonction: 'Garde', note: '', clan: '', garde: '1', modifie_par: qui.nom, modifie_le: maintenant_() });
@@ -1648,6 +1667,10 @@ function enregistrerCitoyen_(qui, a) {
   const nom = texte_(a.nom, 60);
   if (!nom) throw new Error('Donnez un nom.');
   if (tous.some(x => x !== ex && x.actif === '1' && normal_(x.nom) === normal_(nom))) throw new Error('« ' + nom + ' » est déjà inscrit.');
+  const banni = tous.find(x => x !== ex && x.banni === '1' && normal_(x.nom) === normal_(nom));
+  if (banni) throw new Error('« ' + banni.nom + ' » est banni de la Châtellerie' + (banni.ban_motif ? ' (' + banni.ban_motif + ')' : '') + '. Levez d\'abord son bannissement.');
+  if (ex && ex.banni === '1' && a.actif !== false) throw new Error(ex.nom + ' est banni : levez d\'abord son bannissement pour le réinscrire.');
+  const etaitInactif = ex && ex.actif !== '1';
   const o = ex || { id: uid_('c') };
   const depuis = lundi_(dateValide_(a.depuis) || aujourdhui_());
   Object.assign(o, { nom, montant: String(a.montant == null ? '' : a.montant).trim() === '' ? '' : String(montant_(a.montant)), depuis,
@@ -1665,6 +1688,7 @@ function enregistrerCitoyen_(qui, a) {
     if (th && !lire_('Etablissements').some(e => e.id === th && e.categorie === 'thanerie')) throw new Error('Thanerie introuvable.');
     o.thanerie = th;
   }
+  if (o.actif === '1' && etaitInactif) { o.radie = ''; o.reprise = lundi_(aujourdhui_()); }   // réinscrit : les impayés se recomptent depuis cette semaine
   const kc = o.clan ? lire_('Clans').find(k => k.id === o.clan) : null;
   if (kc && kc.thanerie) o.thanerie = kc.thanerie;   // un membre d'un clan rattaché suit la thanerie du clan
   ecrire_('Citoyens', o);
@@ -1682,6 +1706,52 @@ function encaisserCitoyennete_(qui, a) {
   if (!m) throw new Error(c.nom + ' ne paie pas de citoyenneté (' + (c.garde === '1' ? 'garde' : c.cour === '1' ? 'membre de la cour' : c.thanerie ? 'il paie au thane de sa thanerie' : 'montant à 0') + ').');
   semaines.forEach(s => payer_(qui, 'citoyennete', c.id, s, m, 'Citoyenneté ' + c.nom, a.note));
   journal_(qui.nom, 'Citoyenneté', c.nom + ' : ' + semaines.length + ' semaine(s), ' + (m * semaines.length) + ' septimes');
+  return donnees_(qui);
+}
+/** Radiation automatique : un citoyen qui n'a rien payé les 4 dernières semaines écoulées perd sa carte (il passe dans « Partis »).
+ *  Châtellerie : aucun paiement ; thanerie : recensé « non payé » par le thane 4 semaines de suite. Gardes et cour : jamais.
+ *  Le compte part de la semaine où il commence à payer (ou de sa réinscription). Vérifié à chaque chargement, une fois par jour. */
+const SEMAINES_RADIATION_ = 4;
+function radierImpayes_() {
+  const jour = aujourdhui_(), g = lire_('Reglages').find(x => x.id === 'radiation_jour');
+  if (g && g.valeur === jour) return;
+  ecrire_('Reglages', Object.assign(g || { id: 'radiation_jour' }, { valeur: jour }));
+  const sc = lundi_(jour), lancement = lundi_(reglages_().lancement);
+  const ws = []; for (let i = SEMAINES_RADIATION_; i >= 1; i--) { const d = new Date(sc + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 7 * i); ws.push(d.toISOString().slice(0, 10)); }
+  const payes = {}; lire_('Paiements').forEach(p => { if (p.type === 'citoyennete') payes[p.cible + '|' + p.semaine] = true; });
+  const recs = {}; lire_('Recensements').forEach(r => { let l = []; try { l = JSON.parse(r.payes || '[]'); } catch (e) {} recs[r.thanerie + '|' + r.semaine] = l; });
+  const radies = [];
+  lire_('Citoyens').forEach(c => {
+    if (c.actif !== '1' || c.garde === '1' || c.cour === '1') return;
+    const debut = [lancement, c.depuis ? lundi_(c.depuis) : lancement, c.reprise ? lundi_(c.reprise) : lancement].sort().pop();
+    if (ws[0] < debut) return;   // pas encore 4 semaines à payer
+    const impaye = c.thanerie ? ws.every(s => recs[c.thanerie + '|' + s] && recs[c.thanerie + '|' + s].indexOf(c.id) < 0)
+      : montantCit_(c) > 0 && ws.every(s => !payes[c.id + '|' + s]);
+    if (!impaye) return;
+    c.actif = ''; c.radie = jour; c.modifie_par = 'Radiation automatique'; c.modifie_le = maintenant_();
+    ecrire_('Citoyens', c); radies.push(c.nom);
+  });
+  if (radies.length) journal_('Radiation automatique', 'Citoyenneté : cartes radiées', radies.length + ' citoyen(s) sans paiement depuis ' + SEMAINES_RADIATION_ + ' semaines : ' + radies.join(', '));
+}
+/** Bannit un citoyen : sa carte est retirée et il ne peut plus être inscrit tant que le bannissement n'est pas levé. */
+function bannirCitoyen_(qui, a) {
+  const c = lire_('Citoyens').find(x => x.id === String(a.id));
+  if (!c) throw new Error('Citoyen introuvable.');
+  if (c.banni === '1') throw new Error(c.nom + ' est déjà banni.');
+  const motif = texte_(a.motif, 300);
+  if (!motif) throw new Error('Indiquez le motif du bannissement.');
+  Object.assign(c, { banni: '1', actif: '', ban_motif: motif, ban_le: aujourdhui_(), ban_par: qui.nom, modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Citoyens', c);
+  journal_(qui.nom, 'Citoyen banni', c.nom + ' — ' + motif);
+  return donnees_(qui);
+}
+function leverBannissement_(qui, a) {
+  const c = lire_('Citoyens').find(x => x.id === String(a.id));
+  if (!c) throw new Error('Citoyen introuvable.');
+  if (c.banni !== '1') throw new Error(c.nom + ' n\'est pas banni.');
+  Object.assign(c, { banni: '', modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Citoyens', c);
+  journal_(qui.nom, 'Bannissement levé', c.nom + ' (motif : ' + (c.ban_motif || '—') + ')');
   return donnees_(qui);
 }
 /** Le chef d'un clan paie la citoyenneté de ses membres en une fois : une écriture au trésor par semaine pour tout le clan,
@@ -2458,7 +2528,8 @@ function majDroitsGrades_() {
   const faits = lire_('Reglages').find(x => x.id === 'droits_grades_maj');
   const deja = faits ? String(faits.valeur).split(',') : [];
   const MAJ = {
-    'membre-cour-citoyennete': g => /^membre de la cour$/.test(normal_(g.nom).replace(/[^a-z0-9]+/g, ' ').trim()) ? { citoyennete: 1 } : null   // 16/12 : le Membre de la cour voit la Citoyenneté
+    'membre-cour-citoyennete': g => /^membre de la cour$/.test(normal_(g.nom).replace(/[^a-z0-9]+/g, ' ').trim()) ? { citoyennete: 1 } : null,   // 16/12 : le Membre de la cour voit la Citoyenneté
+    'capitaine-marechal-comptes': g => /^(capitaine|marechal)$/.test(normal_(g.nom).replace(/[^a-z0-9]+/g, ' ').trim()) ? { comptes: 2 } : null   // 17/12 : comptes et promotions de la garde (sous leur rang)
   };
   const aFaire = Object.keys(MAJ).filter(k => deja.indexOf(k) < 0);
   if (!aFaire.length) return;
@@ -2469,7 +2540,7 @@ function majDroitsGrades_() {
     aFaire.forEach(k => { const m = MAJ[k](g); if (m) Object.keys(m).forEach(p => { if ((Number(d[p]) || 0) < m[p]) { d[p] = m[p]; change = true; } }); });
     if (change) { g.droits = JSON.stringify(d); g.modifie_par = 'droits par grade'; g.modifie_le = maintenant_(); ecrire_('Grades', g); }
   });
-  ecrire_('Reglages', { id: 'droits_grades_maj', valeur: deja.concat(aFaire).filter(Boolean).join(',') });
+  ecrire_('Reglages', Object.assign(faits || { id: 'droits_grades_maj' }, { valeur: deja.concat(aFaire).filter(Boolean).join(',') }));   // même ligne, mise à jour
   MEMO_.t = {};
 }
 /** Exceptions d'un compte à son grade : { page: 0|1|2 } (une page absente suit le grade). */
