@@ -1235,39 +1235,12 @@
     fenetre({ titre: 'Déclaration — ' + e.nom, large: th, html: '<p class="aide">' + esc(fmtSem(sem)) + ' · taux ' + taux + ' %</p>' +
       entree('de-rec', th ? 'Revenus totaux déclarés par la thanerie (septimes)' : 'Recettes de la semaine (septimes)', st.d ? st.d.recettes : '', 'type="number" min="0" step="1"') +
       (th ? '<p class="aide" style="margin-top:-4px">La taxe de la Châtellerie est calculée sur ce montant.</p>' + editeurDetail(e, st.d) : '') +
-      '<p>Taxe due à la Châtellerie : <b id="de-taxe">—</b></p>' + caseC('de-enc', 'Encaisser la taxe maintenant', true) + blocCitSalaries(e, sem),
-      ouvert: () => { const c = () => { $('de-taxe').textContent = $('de-rec').value === '' ? '—' : fmtS(Math.round(num($('de-rec').value) * taux) / 100); }; $('de-rec').addEventListener('input', c); if (th) brancherDetail(); c(); brancherCitSalaries(); },
+      '<p>Taxe due à la Châtellerie : <b id="de-taxe">—</b></p>' + caseC('de-enc', 'Encaisser la taxe maintenant', true),
+      ouvert: () => { const c = () => { $('de-taxe').textContent = $('de-rec').value === '' ? '—' : fmtS(Math.round(num($('de-rec').value) * taux) / 100); }; $('de-rec').addEventListener('input', c); if (th) brancherDetail(); c(); },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         if (val('de-rec') === '') throw new Error(th ? 'Indiquez le montant total déclaré par la thanerie.' : 'Indiquez les recettes.');
-        const cits = citSalariesCoches();
-        maj(await api('declarer', { etablissement: id, semaine: sem, recettes: val('de-rec'), detail: th ? lireDetail() : undefined, encaisser: val('de-enc'), citoyens: cits }));
-        toast((val('de-enc') ? 'Déclaration enregistrée et taxe encaissée' : 'Déclaration enregistrée') + (cits.length ? ', citoyenneté de ' + cits.length + ' salarié' + (cits.length > 1 ? 's' : '') + ' encaissée.' : '.')); } }] });
-  }
-  /** Salariés rattachés à un établissement (pour une thanerie : ceux de ses entreprises), sans doublon. */
-  const salariesRattaches = e => {
-    const ids = estThanerie(e) ? entsDe(e).filter(x => x.actif !== '').reduce((t, x) => t.concat((x.salaries || []).map(String)), salariesDe(e))
-        .concat((S.d.etablissements || []).filter(x => x.actif === '1' && x.thanerie === e.id).reduce((t, x) => t.concat(salariesDe(x)), [])) : salariesDe(e);
-    return [...new Set(ids)].map(citoyen).filter(c => c && c.actif === '1').sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-  };
-  /** Déclaration (taxe de la semaine S) : payer en même temps la citoyenneté des salariés rattachés pour la semaine suivante (S+1), payée d'avance. */
-  function blocCitSalaries(e, semTaxe) {
-    if (niv('citoyennete') < 2) return '';
-    const sal = salariesRattaches(e), sem = ajout(semTaxe, 7);
-    if (!sal.length) return '';
-    return '<div class="cit-sal"><h4>Citoyenneté des salariés, payée d\'avance <small>· ' + esc(fmtSem(sem)) + '</small></h4>' +
-      sal.map(c => {
-        const p = paiement('citoyennete', c.id, sem), m = montantCit(c);
-        const etat = p ? '<small class="etat ok">✓ déjà payée (' + esc(fmtS(p.montant)) + ')</small>' : !m ? '<small>exempté</small>' : '<b>' + esc(fmtS(m)) + '</b>';
-        return '<label class="case cit-ligne' + (p || !m ? ' fait' : '') + '"><input type="checkbox" class="cs-cit" value="' + esc(c.id) + '" data-m="' + m + '"' + (p || !m ? ' disabled' + (p ? ' checked' : '') : ' checked') + '> <span>' + esc(c.nom) + '</span>' + etat + '</label>';
-      }).join('') +
-      '<p class="aide" id="cs-total"></p></div>';
-  }
-  const citSalariesCoches = () => [...document.querySelectorAll('.cit-sal .cs-cit:checked:not(:disabled)')].map(i => i.value);
-  function brancherCitSalaries() {
-    const z = document.querySelector('.cit-sal');
-    if (!z) return;
-    const tot = () => { const l = [...z.querySelectorAll('.cs-cit:checked:not(:disabled)')]; $('cs-total').textContent = l.length ? 'Citoyenneté à encaisser : ' + fmtS(l.reduce((t, i) => t + num(i.dataset.m), 0)) + ' (' + l.length + ' salarié' + (l.length > 1 ? 's' : '') + ')' : 'Aucune citoyenneté à encaisser.'; };
-    z.addEventListener('change', tot); tot();
+        maj(await api('declarer', { etablissement: id, semaine: sem, recettes: val('de-rec'), detail: th ? lireDetail() : undefined, encaisser: val('de-enc') }));
+        toast(val('de-enc') ? 'Déclaration enregistrée et taxe encaissée.' : 'Déclaration enregistrée.'); } }] });   // la citoyenneté des salariés se paie à part, dans Citoyenneté
   }
   /** Corriger une taxe déjà encaissée : recettes déclarées et montant réellement payé. */
   function ouvrirCorrTaxe(id, sem) {
@@ -1586,9 +1559,8 @@
     if (fclan.indexOf('th:') !== 0) return '';
     const t = (S.d.thanCit || []).find(x => x.id === fclan.slice(3)); if (!t) return '';
     const cs = rattaches(t.id), tous = tousThan(t.id), r = recensement(t.id, sc), payes = cs.filter(c => semThane(c, sc) === 'paye').length;
-    const ks = (S.d.clans || []).filter(k => k.actif === '1' && k.thanerie === t.id);
     return '<div class="bandeau-than"><button class="btn petit" data-act="retourThan">← Toutes les thaneries</button>' +
-      '<div class="bt-titre"><span class="cc-ban">⚜</span><div><h2>' + esc(t.nom) + '</h2><small>' + (t.thane ? 'Thane : ' + esc(t.thane) : 'Thane non renseigné') + ' · ' + tous.length + ' citoyen' + (tous.length > 1 ? 's' : '') + ' rattaché' + (tous.length > 1 ? 's' : '') + (tous.length > cs.length ? ' (dont ' + (tous.length - cs.length) + ' de la cour)' : '') + (ks.length ? ' · clan' + (ks.length > 1 ? 's' : '') + ' : ' + ks.map(k => esc(k.nom)).join(', ') : '') + '</small></div></div>' +
+      '<div class="bt-titre"><span class="cc-ban">⚜</span><div><h2>' + esc(t.nom) + '</h2><small>' + (t.thane ? 'Thane : ' + esc(t.thane) : 'Thane non renseigné') + ' · ' + tous.length + ' citoyen' + (tous.length > 1 ? 's' : '') + ' rattaché' + (tous.length > 1 ? 's' : '') + (tous.length > cs.length ? ' (dont ' + (tous.length - cs.length) + ' de la cour)' : '') + '</small></div></div>' +
       '<p class="rc-etat ' + (r ? 'ok' : 'attente') + '">' + (r ? '✓ Recensée cette semaine : ' + payes + ' sur ' + cs.length + ' à jour au thane' : '⏳ Pas encore recensée cette semaine') + '</p>' +
       (ed ? '<button class="btn petit or" data-act="retourThan">Recenser</button>' : '') + '</div>';
   }
@@ -1610,7 +1582,6 @@
         (ed ? '<button class="btn petit" data-act="clan" data-id="' + esc(k.id) + '">✎</button>' : '') + '</div>' +
         (ed && ms.some(c => montantCit(c) > 0) ? '<div class="boutons-c" style="margin:6px 0"><button class="btn petit or" data-act="encClan" data-id="' + esc(k.id) + '">📜 Encaisser pour le clan</button></div>' : '') +
         '<dl class="fc-id"><div><dt>Lieu</dt><dd>' + esc(k.lieu || '—') + '</dd></div><div><dt>Chef</dt><dd>' + esc(k.chef || '—') + '</dd></div></dl>' +
-        (k.thanerie ? '<p class="cc-than"><span class="civ than-c">⚜ ' + esc((thanDe({ thanerie: k.thanerie }) || {}).nom || '?') + '</span> <small>les membres paient au thane</small></p>' : '') +
         '<div class="cc-membres"><b>' + ms.length + ' membre' + (ms.length > 1 ? 's' : '') + '</b>' + (ms.length ? '<ul>' + ms.map(c => '<li>' + esc(c.nom) + (c.garde === '1' ? ' <small>🛡</small>' : '') + (c.cour === '1' ? ' <small>👑</small>' : '') + ' <small>' + (c.thanerie ? '⚜ au thane' : esc(fmtS(montantCit(c)))) + '</small></li>').join('') + '</ul>' : '<p class="aide">Aucun membre : cochez « Membre d\'un clan » sur les cartes citoyen, ou ajoutez-les ici.</p>') + '</div>' +
         (k.note ? '<p class="fc-note">' + esc(k.note) + '</p>' : '') + '</article>';
     };
@@ -1656,8 +1627,7 @@
       '<div class="rang">' + champ('', 'Chef', '<input id="cl-chef" list="cl-chefs" maxlength="60" value="' + esc(k ? k.chef : '') + '"><datalist id="cl-chefs">' + cits.map(c => '<option value="' + esc(c.nom) + '">').join('') + '</datalist>') +
         entree('cl-tarif', 'Citoyenneté d\'un clan banneret (tous les clans)', S.d.reglages.citoyennete_clan || 30, 'type="number" min="0" step="1"') + '</div>' +
       caseC('cl-ban', 'Clan banneret : ses membres paient la citoyenneté des clans bannerets', !!(k && k.banneret === '1')) +
-      choix('cl-than', 'Rattaché à une thanerie', [['', '— Non : ses membres paient à la Châtellerie —']].concat((S.d.thanCit || []).filter(t => t.actif === '1' || (k && k.thanerie === t.id)).sort((x, y) => x.nom.localeCompare(y.nom, 'fr')).map(t => [t.id, '⚜ ' + t.nom + (t.thane ? ' (thane : ' + t.thane + ')' : '')])), k ? k.thanerie || '' : '') +
-      '<p class="aide">Rattaché à une thanerie, tous les membres du clan paient leur citoyenneté au thane, qui les recense chaque semaine : la Châtellerie ne perçoit rien.</p>' +
+      '<p class="aide">Un clan ne se rattache pas à une thanerie : chaque citoyen est rattaché soit à la Châtellerie, soit à une thanerie, sur sa propre fiche.</p>' +
       '<div class="champ"><span>Membres</span>' + ('<input id="cl-cherche" class="recherche" placeholder="Chercher un citoyen…"><div class="coches cl-membres" id="cl-membres">' + cits.map(c => '<label class="' + (dans(c) ? 'on' : '') + '" data-n="' + esc(normal(c.nom)) + '"><input type="checkbox" value="' + esc(c.id) + '"' + (dans(c) ? ' checked' : '') + '> ' + esc(c.nom) +
         (c.clan && !dans(c) && clanDe(c) ? ' <small>(' + esc(clanDe(c).nom) + ')</small>' : '') + '</label>').join('') + '</div><p class="aide">Un citoyen n\'appartient qu\'à un clan : le cocher ici le retire de son clan actuel.</p>') + '</div>' +
       zone('cl-note', 'Note', k && k.note, 'maxlength="1000"'),
@@ -1669,7 +1639,7 @@
       boutons: (k ? [{ t: 'Supprimer', cls: 'danger gauche', confirmer: 'Supprimer le clan « ' + k.nom + ' » ? Ses membres restent citoyens, sans clan.', f: async () => { maj(await api('supprimerClan', { id: k.id })); toast('Clan supprimé.'); } }] : [])
         .concat([{ t: 'Annuler' }, { t: k ? 'Enregistrer' : 'Recenser', cls: 'or', f: async () => {
           const membres = [...document.querySelectorAll('#cl-membres input:checked')].map(i => i.value);
-          maj(await api('enregistrerClan', { id: k ? k.id : '', nom: val('cl-nom'), lieu: val('cl-lieu'), chef: val('cl-chef'), banneret: val('cl-ban'), note: val('cl-note'), thanerie: val('cl-than'), membres, tarif: val('cl-tarif') }));
+          maj(await api('enregistrerClan', { id: k ? k.id : '', nom: val('cl-nom'), lieu: val('cl-lieu'), chef: val('cl-chef'), banneret: val('cl-ban'), note: val('cl-note'), membres, tarif: val('cl-tarif') }));
           toast(k ? 'Clan enregistré.' : 'Clan recensé.'); } }]) });
   }
   const ETHNIES = ['Nordique', 'Impérial', 'Bréton', 'Rougegarde', 'Haut-Elfe', 'Elfe des bois', 'Elfe noir', 'Orque', 'Khajiit', 'Argonien'];
@@ -1709,18 +1679,12 @@
       zone('ci-note', 'Note', c && c.note, 'maxlength="1000"') + (c && c.banni === '1' ? '<p class="aide negatif">⛔ Banni le ' + esc(fmtJ(c.ban_le)) + ' · ' + esc(c.ban_motif || '') + ' : levez le bannissement pour lui rendre sa carte.</p>' : caseC('ci-actif', 'Citoyen actif (décochez s\'il a quitté la ville)', c ? c.actif === '1' : true) + (c && c.actif !== '1' && c.radie ? '<p class="aide">Radié le ' + esc(fmtJ(c.radie)) + ' (4 semaines sans payer). Cochez « Citoyen actif » pour le réinscrire : le compte des semaines repart de cette semaine.</p>' : '')),
       ouvert: () => {
         const majClan = () => { $('ci-clan').closest('.champ').hidden = !$('ci-aclan').checked; };
-        // un clan rattaché à une thanerie impose sa thanerie à ses membres
-        const k0 = c && c.clan ? (S.d.clans || []).find(x => x.id === c.clan) : null;
-        let thPerso = k0 && k0.thanerie && k0.thanerie === $('ci-than').value ? '' : $('ci-than').value;
         const majThan = () => {
-          const k = $('ci-aclan').checked ? (S.d.clans || []).find(x => x.id === $('ci-clan').value) : null, th = k && k.thanerie;
-          if (th) { $('ci-than').value = th; } else if ($('ci-than').disabled) { $('ci-than').value = thPerso; }
-          $('ci-than').disabled = !!th;
           const t = !!$('ci-than').value; $('ci-than-aide').hidden = !t; $('ci-montant').closest('.champ').hidden = t;
-          $('ci-than-aide').textContent = th ? 'Imposé par le clan « ' + k.nom + ' » : ses membres paient au thane de cette thanerie. La Châtellerie ne perçoit rien.' : 'Un citoyen d\'une thanerie paie au thane : la Châtellerie ne perçoit rien, le thane vient recenser chaque semaine qui a payé (vue « ⚜ Thaneries »).';
+          $('ci-than-aide').textContent = 'Un citoyen d\'une thanerie paie au thane : la Châtellerie ne perçoit rien, le thane vient recenser chaque semaine qui a payé (vue « ⚜ Thaneries »).';
         };
-        $('ci-than').addEventListener('change', () => { thPerso = $('ci-than').value; majThan(); });
-        $('ci-clan').addEventListener('change', majThan); $('ci-aclan').addEventListener('change', majThan); majThan();
+        $('ci-than').addEventListener('change', majThan);
+        majThan();
         $('ci-aclan').addEventListener('change', majClan); majClan();
         if (!(S.d.clans || []).some(k => k.actif === '1')) $('ci-aclan').closest('label').title = 'Aucun clan recensé : ajoutez-en dans la vue « Clans ».';
       },

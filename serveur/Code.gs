@@ -27,7 +27,7 @@ const TABLES = {
   Maisons: ['id', 'nom', 'adresse', 'occupant', 'loyer', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'zone', 'etab', 'plan', 'reperes', 'proprio_type', 'proprio_id', 'portes', 'tonneaux', 'paiement', 'auto_depuis'],   // paiement : '' = prélevé automatiquement chaque lundi, 'doleance' = l'occupant vient payer aux doléances ; auto_depuis = lundi du retour au prélèvement automatique
   Plans: ['id', 'maison', 'partie', 'donnees'],   // plan d'une boutique : image découpée en morceaux (une cellule Sheets ≤ 50 000 caractères)
   Citoyens: ['id', 'nom', 'montant', 'depuis', 'actif', 'note', 'modifie_par', 'modifie_le', 'statut', 'ethnie', 'fonction', 'premiere', 'clan', 'garde', 'thanerie', 'cour', 'radie', 'reprise', 'banni', 'ban_motif', 'ban_le', 'ban_par'],   // radie = date de radiation (4 semaines impayées) ; reprise = lundi de sa réinscription (le compte des impayés repart de là) ; banni = '1' : ne peut plus être inscrit ; clan = id du clan ; garde = '1' / cour = '1' (membre de la cour) : citoyenneté offerte, toujours à jour ; thanerie = id de la thanerie qui perçoit sa citoyenneté (la Châtellerie ne touche rien)
-  Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le', 'thanerie'],   // thanerie : ses membres paient leur citoyenneté au thane de cette thanerie
+  Clans: ['id', 'nom', 'lieu', 'chef', 'banneret', 'note', 'actif', 'modifie_par', 'modifie_le', 'thanerie'],   // thanerie : plus utilisée (17/12) — ce sont les citoyens, un par un, qui sont rattachés à une thanerie
   Declarations: ['id', 'etablissement', 'semaine', 'recettes', 'taux', 'taxe', 'par', 'le', 'detail'],
   Paiements: ['id', 'type', 'cible', 'semaine', 'montant', 'mouvement', 'note', 'par', 'le'],
   Tresor: ['id', 'date', 'semaine', 'sens', 'categorie', 'montant', 'libelle', 'ref', 'par', 'le'],
@@ -1607,12 +1607,7 @@ function enregistrerClan_(qui, a) {
   if (!nom) throw new Error('Donnez le nom du clan.');
   if (tous.some(x => x !== ex && x.actif === '1' && normal_(x.nom) === normal_(nom))) throw new Error('Le clan « ' + nom + ' » est déjà recensé.');
   const o = ex || { id: uid_('k'), actif: '1' };
-  const ancienTh = ex ? ex.thanerie || '' : '';
-  if (a.thanerie !== undefined) {
-    const th = String(a.thanerie || '');
-    if (th && !lire_('Etablissements').some(e => e.id === th && e.categorie === 'thanerie')) throw new Error('Thanerie introuvable.');
-    o.thanerie = th;
-  }
+  o.thanerie = '';   // un clan n'est plus rattaché à une thanerie : chaque citoyen l'est (ou non) sur sa fiche
   Object.assign(o, { nom, lieu: texte_(a.lieu, 80), chef: texte_(a.chef, 60), banneret: a.banneret ? '1' : '', note: texte_(a.note, 1000), modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Clans', o);
   if (Array.isArray(a.membres)) {
@@ -1620,15 +1615,9 @@ function enregistrerClan_(qui, a) {
     lire_('Citoyens').forEach(c => {
       const dedans = ids.indexOf(c.id) >= 0;
       if (dedans && c.clan !== o.id) { c.clan = o.id; ecrire_('Citoyens', c); }
-      else if (!dedans && c.clan === o.id) { c.clan = ''; if (ancienTh && c.thanerie === ancienTh) c.thanerie = ''; ecrire_('Citoyens', c); }
+      else if (!dedans && c.clan === o.id) { c.clan = ''; ecrire_('Citoyens', c); }
     });
   }
-  // Les membres suivent la thanerie du clan (et la quittent si le clan n'en a plus)
-  const thClan = o.thanerie || '';
-  lire_('Citoyens').filter(c => c.clan === o.id).forEach(c => {
-    const voulu = thClan || (ancienTh && c.thanerie === ancienTh ? '' : c.thanerie || '');
-    if ((c.thanerie || '') !== voulu) { c.thanerie = voulu; ecrire_('Citoyens', c); }
-  });
   if (a.tarif !== undefined && String(a.tarif).trim() !== '') {
     const t = String(montant_(a.tarif, 'Citoyenneté des clans bannerets'));
     const g = lire_('Reglages').find(x => x.id === 'citoyennete_clan') || { id: 'citoyennete_clan' };
@@ -1639,7 +1628,7 @@ function enregistrerClan_(qui, a) {
 }
 function supprimerClan_(qui, a) {
   const k = trouver_('Clans', a.id, 'Clan');
-  lire_('Citoyens').filter(c => c.clan === k.id).forEach(c => { c.clan = ''; if (k.thanerie && c.thanerie === k.thanerie) c.thanerie = ''; ecrire_('Citoyens', c); });
+  lire_('Citoyens').filter(c => c.clan === k.id).forEach(c => { c.clan = ''; ecrire_('Citoyens', c); });
   supprimer_('Clans', [k._ligne]);
   journal_(qui.nom, 'Clan supprimé', k.nom);
   return donnees_(qui);
@@ -1689,8 +1678,6 @@ function enregistrerCitoyen_(qui, a) {
     o.thanerie = th;
   }
   if (o.actif === '1' && etaitInactif) { o.radie = ''; o.reprise = lundi_(aujourdhui_()); }   // réinscrit : les impayés se recomptent depuis cette semaine
-  const kc = o.clan ? lire_('Clans').find(k => k.id === o.clan) : null;
-  if (kc && kc.thanerie) o.thanerie = kc.thanerie;   // un membre d'un clan rattaché suit la thanerie du clan
   ecrire_('Citoyens', o);
   journal_(qui.nom, ex ? 'Citoyen modifié' : 'Citoyen inscrit', nom);
   return donnees_(qui);
