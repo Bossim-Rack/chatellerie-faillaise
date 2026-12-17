@@ -2589,9 +2589,7 @@
       });
     });
     $('page').innerHTML = entete('Nos stocks', 'Tout ce que contiennent les coffres de la Châtellerie. La page Armurerie ne montre que les produits de la catégorie « Armurerie » (et gère leurs prêts).',
-      '<input class="recherche" data-f="stq" placeholder="Chercher un produit…" value="' + esc(S.f.stq || '') + '"><button class="btn" data-act="exportStocks">⬇ PDF</button>' + (ed ? '<button class="btn" data-act="captureStocks" title="Lire une capture d\'écran de l\'inventaire (F12) et mettre les stocks à jour">📷 Depuis une capture</button><button class="btn" data-act="produit">+ Ajouter un produit</button><button class="btn or" data-act="echange" title="Racheter ou vendre des produits : les stocks et le coffre sont mis à jour">🔁 Rachat / vente</button>' : '')) +
-      '<div class="chiffres"><div class="chiffre"><b>' + tous.length + '</b><small>produits différents</small></div><div class="chiffre"><b>' + pieces + '</b><small>pièces dans les coffres</small></div>' +
-      '<div class="chiffre"><b>' + esc(fmtS(valeur)) + '</b><small>valeur des stocks</small></div><div class="chiffre' + (tous.some(e => !e.quantite) ? ' alerte' : '') + '"><b>' + tous.filter(e => !e.quantite).length + '</b><small>produits épuisés</small></div></div>' +
+      '<input class="recherche" data-f="stq" placeholder="Chercher un produit…" value="' + esc(S.f.stq || '') + '"><button class="btn" data-act="exportStocks">⬇ PDF</button>' + (ed ? '<button class="btn" data-act="captureStocks" title="Lire une capture d\'écran de l\'inventaire (F12) et mettre les stocks à jour">📷 Depuis une capture</button><button class="btn" data-act="produit">+ Ajouter un produit</button><button class="btn" data-act="transfo" title="Transformer des produits avec une recette (ex. minerai + charbon → lingot)">⚗ Transformation de produit</button><button class="btn or" data-act="echange" title="Racheter ou vendre des produits : les stocks et le coffre sont mis à jour">🔁 Rachat / vente</button>' : '')) +
       (fams.length > 1 ? '<div class="onglets-s">' + [['', 'Tout', tous.length]].concat(fams.map(f => [f, f, parFam[f]])).map(o => '<button class="' + (fam === o[0] ? 'on' : '') + '" data-act="stockFam" data-v="' + esc(o[0]) + '">' + esc(o[1]) + ' <small>' + o[2] + '</small></button>').join('') + '</div>' : '') +
       (l.length ? tableau([['Produit'], ['Catégorie'], ['Type'], ['Quantité', 'num'], ['Valeur unitaire', 'num'], ['Prix de rachat', 'num'], ['Valeur', 'num']].concat(ed ? [['', 'act']] : []), lignes)
         : vide(tous.length ? 'Aucun produit ne correspond.' : 'Les coffres sont vides : ajoutez un premier produit.'));
@@ -3189,7 +3187,87 @@
           (lignes.length ? '<small class="' + (fois ? 'ok' : 'manque') + '">' + raison + '</small>' : '') + '</div>' +
         '<div class="fr-act">' + (ed && lignes.length && c.montant > 0 ? '<button class="ban-valider' + (fois ? ' pret' : '') + '" data-act="validerCmp" data-id="frappe"' + (fois ? '' : ' disabled title="Stock insuffisant : complétez nos stocks pour frapper"') + '><span class="ban-sceau">' + (fois ? '⚒' : '🔒') + '</span> ' + (fois ? 'Livrer des lots' : 'Stock insuffisant') + '</button>' : '') +
           (c.derniere ? '<small class="ban-derniere">Dernière livraison : ' + esc(septims(c.derniere.montant)) + ' (' + (c.derniere.fois || 1) + ' lot' + ((c.derniere.fois || 1) > 1 ? 's' : '') + ')' + '<br>' + esc(String(c.derniere.le || '').split(' ')[0]) + ' · ' + esc(c.derniere.par) + '</small>' : '') + '</div>' +
-      '</div></section>';
+      '</div>' + blocFonte(c, lignes, plafond) + '</section>';
+  }
+  /** Ce qu'il faut fondre pour les lingots qui manquent (recette du barème : X minerais + Y charbons par lingot). */
+  function blocFonte(c, lignes, plafond) {
+    const avecRecette = lignes.filter(x => x.l.minerai || x.l.charbon);
+    if (!avecRecette.length) return '';
+    const lots = plafond < Infinity && plafond > 0 ? plafond : 1, besoin = {}, nf = n => n.toLocaleString('fr-FR');
+    const ajout = (id, n) => { besoin[id] = (besoin[id] || 0) + n; };
+    const details = avecRecette.map(({ l, e }) => {
+      const a = e ? e.quantite : 0, manque = Math.max(0, l.quantite * lots - a), mi = l.minerai && produitStock(l.minerai), ch = l.charbon && produitStock(l.charbon);
+      if (mi) ajout(mi.id, manque * l.parMinerai);
+      if (ch) ajout(ch.id, manque * l.parCharbon);
+      return '<li><b>' + esc(e ? e.nom : '?') + '</b> : ' + (manque ? 'il en manque <b>' + nf(manque) + '</b> → ' + [mi ? nf(manque * l.parMinerai) + ' × ' + esc(mi.nom) : '', ch ? nf(manque * l.parCharbon) + ' × ' + esc(ch.nom) : ''].filter(Boolean).join(' + ') : '<span class="ok">assez de lingots en stock</span>') +
+        ' <small>(1 lingot = ' + [mi ? l.parMinerai + ' ' + esc(mi.nom) : '', ch ? l.parCharbon + ' ' + esc(ch.nom) : ''].filter(Boolean).join(' + ') + ')</small></li>';
+    }).join('');
+    const total = Object.keys(besoin).filter(id => besoin[id] > 0).map(id => {
+      const p = produitStock(id), a = p ? p.quantite : 0, m = Math.max(0, besoin[id] - a);
+      return '<div class="fo-res ' + (m ? 'manque' : 'ok') + '"><b>' + nf(besoin[id]) + '</b><span>' + esc(p ? p.nom : '?') + '</span><small>' + nf(a) + ' en stock · ' + (m ? 'il en manque <b>' + nf(m) + '</b>' : 'suffisant ✓') + '</small></div>';
+    }).join('');
+    return '<div class="fr-fonte"><h3>🔥 À fondre ' + (lots > 1 ? 'pour les ' + lots + ' lots du contrat' : 'pour un lot') + '</h3><ul>' + details + '</ul>' + (total ? '<div class="fo-total">' + total + '</div>' : '') + '</div>';
+  }
+  /* ---------- Transformation de produits ---------- */
+  const nomStock = id => { const e = produitStock(id); return e ? e.nom : 'Produit retiré'; };
+  const texteRecette = r => r.entrees.map(x => x.quantite + ' ' + esc(nomStock(x.produit))).join(' + ') + ' → ' + r.sorties.map(x => x.quantite + ' ' + esc(nomStock(x.produit))).join(' + ');
+  /** Combien de fois la recette peut être faite avec nos stocks. */
+  const maxRecette = r => r.entrees.length ? Math.min(...r.entrees.map(x => { const e = produitStock(x.produit); return e ? Math.floor(e.quantite / x.quantite) : 0; })) : 0;
+  function ouvrirTransformation(garde) {
+    const R = S.d.recettes || [], fois = garde || {};
+    fenetre({ titre: '⚗ Transformation de produit', large: true, html:
+      '<p class="aide">Choisissez combien de fois faire chaque recette. Les ingrédients sortent de nos stocks, les produits obtenus y entrent.</p>' +
+      (R.length ? '<div class="tableau-b"><table class="t tr-recettes"><thead><tr><th>Recette</th><th class="num">Possible</th><th class="num">Fois</th><th></th></tr></thead><tbody>' + R.map(r =>
+        '<tr data-r="' + esc(r.id) + '"><td><b>' + esc(r.nom) + '</b><br><small>' + texteRecette(r) + '</small></td><td class="num"><small>' + maxRecette(r).toLocaleString('fr-FR') + '</small></td>' +
+        '<td class="num"><input class="tr-n" type="number" min="0" step="1" value="' + esc(fois[r.id] || '') + '" placeholder="0" aria-label="Nombre de fois : ' + esc(r.nom) + '"></td>' +
+        '<td class="act"><button class="btn petit" type="button" data-tr-modif="' + esc(r.id) + '">Modifier</button></td></tr>').join('') + '</tbody></table></div>'
+        : '<p class="aide">Aucune recette pour l\'instant.</p>') +
+      '<button class="btn" type="button" id="tr-nouv">+ Nouvelle recette</button>' +
+      '<div id="tr-bilan" class="tr-bilan"></div>',
+      ouvert: () => {
+        const lire = () => { const f = {}; document.querySelectorAll('#mg-corps tr[data-r]').forEach(tr => { const n = Math.floor(num(tr.querySelector('.tr-n').value)); if (n > 0) f[tr.dataset.r] = n; }); return f; };
+        const calc = () => {
+          if (!$('tr-bilan')) return;   // la fenêtre a changé (recette ouverte)
+          const f = lire(), use = {}, gain = {};
+          R.forEach(r => { const n = f[r.id]; if (!n) return; r.entrees.forEach(x => { use[x.produit] = (use[x.produit] || 0) + x.quantite * n; }); r.sorties.forEach(x => { gain[x.produit] = (gain[x.produit] || 0) + x.quantite * n; }); });
+          const ok = Object.keys(use).every(id => (produitStock(id) || { quantite: 0 }).quantite >= use[id]);
+          $('tr-bilan').innerHTML = !Object.keys(use).length ? '' :
+            '<div class="tr-col"><h4>Sort des stocks</h4>' + Object.keys(use).map(id => { const a = (produitStock(id) || { quantite: 0 }).quantite; return '<div class="' + (a >= use[id] ? '' : 'manque') + '"><b>−' + use[id].toLocaleString('fr-FR') + '</b> ' + esc(nomStock(id)) + ' <small>(' + a.toLocaleString('fr-FR') + ' en stock' + (a >= use[id] ? '' : ', il en manque ' + (use[id] - a).toLocaleString('fr-FR')) + ')</small></div>'; }).join('') + '</div>' +
+            '<div class="tr-col"><h4>Entre dans les stocks</h4>' + Object.keys(gain).map(id => '<div class="gain"><b>+' + gain[id].toLocaleString('fr-FR') + '</b> ' + esc(nomStock(id)) + '</div>').join('') + '</div>';
+          const b = [...document.querySelectorAll('#mg-boutons button')].pop(); if (b) b.disabled = !Object.keys(use).length || !ok;
+        };
+        $('mg-corps').addEventListener('input', calc); calc();
+        $('tr-nouv').onclick = () => ouvrirRecette(null, lire());
+        document.querySelectorAll('[data-tr-modif]').forEach(b => { b.onclick = () => ouvrirRecette(b.dataset.trModif, lire()); });
+      },
+      boutons: [{ t: 'Fermer' }, { t: '⚗ Transformer', cls: 'or', f: async () => {
+        const lignes = [...document.querySelectorAll('#mg-corps tr[data-r]')].map(tr => ({ recette: tr.dataset.r, fois: Math.floor(num(tr.querySelector('.tr-n').value)) })).filter(l => l.fois > 0);
+        if (!lignes.length) throw new Error('Indiquez combien de fois faire au moins une recette.');
+        maj(await api('transformer', { lignes }));
+        toast('Transformation faite : ' + lignes.map(l => l.fois + ' × ' + (R.find(r => r.id === l.recette) || {}).nom).join(', ') + '. Nos stocks sont à jour.'); } }] });
+  }
+  function ouvrirRecette(id, garde) {
+    const r = id ? (S.d.recettes || []).find(x => x.id === id) : null;
+    const prods = (S.d.equipements || []).slice().sort((a, b) => familleDe(a).localeCompare(familleDe(b), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+    const opt = v => '<option value="">— Choisir —</option>' + famillesStock().filter(f => prods.some(e => familleDe(e) === f)).map(f => '<optgroup label="' + esc(f) + '">' + prods.filter(e => familleDe(e) === f).map(e => '<option value="' + esc(e.id) + '"' + (v === e.id ? ' selected' : '') + '>' + esc(e.nom) + '</option>').join('') + '</optgroup>').join('');
+    const ligne = (cls, l) => '<div class="rec-ligne ' + cls + '"><input class="rec-q" type="number" min="1" step="1" value="' + esc(l ? l.quantite : 1) + '" aria-label="Quantité"><select class="rec-p" aria-label="Produit">' + opt(l && l.produit) + '</select><button class="btn petit danger rec-x" type="button" aria-label="Retirer">✕</button></div>';
+    const retour = () => setTimeout(() => ouvrirTransformation(garde), 30);
+    fenetre({ titre: r ? 'Modifier la recette' : 'Nouvelle recette', large: true, html:
+      entree('rec-nom', 'Nom (facultatif : sinon le nom du produit obtenu)', r ? r.nom : '', 'maxlength="80" placeholder="Ex. Lingot d\'or"') +
+      '<h4>On transforme</h4><div id="rec-e">' + (r ? r.entrees : [null]).map(l => ligne('e', l)).join('') + '</div><button class="btn petit" type="button" id="rec-e-plus">+ Ingrédient</button>' +
+      '<h4 style="margin-top:14px">On obtient</h4><div id="rec-s">' + (r ? r.sorties : [null]).map(l => ligne('s', l)).join('') + '</div><button class="btn petit" type="button" id="rec-s-plus">+ Produit obtenu</button>' +
+      '<p class="aide" style="margin-top:12px">Les produits doivent exister dans Nos stocks (« + Ajouter un produit » pour en créer un).</p>',
+      ouvert: () => {
+        $('rec-e-plus').onclick = () => $('rec-e').insertAdjacentHTML('beforeend', ligne('e', null));
+        $('rec-s-plus').onclick = () => $('rec-s').insertAdjacentHTML('beforeend', ligne('s', null));
+        $('mg-corps').addEventListener('click', ev => { const x = ev.target.closest('.rec-x'); if (x) x.closest('.rec-ligne').remove(); });
+      },
+      boutons: [{ t: 'Retour', f: async () => { retour(); } }].concat(r ? [{ t: 'Supprimer', cls: 'danger', f: async () => {
+        if (!confirm('Supprimer la recette « ' + r.nom + ' » ?')) return false;
+        maj(await api('supprimerRecette', { id: r.id })); toast('Recette supprimée.'); retour(); } }] : [], [{ t: 'Enregistrer', cls: 'or', f: async () => {
+        const lire = c => [...document.querySelectorAll('#rec-' + c + ' .rec-ligne')].map(d => ({ produit: d.querySelector('.rec-p').value, quantite: d.querySelector('.rec-q').value })).filter(l => l.produit);
+        maj(await api('enregistrerRecette', { id: r ? r.id : '', nom: val('rec-nom'), entrees: lire('e'), sorties: lire('s') }));
+        toast('Recette enregistrée.'); retour(); } }]) });
   }
   function validerFrappe() {
     const { c, lignes, stock, plafond, max } = lotsFrappe();
@@ -3241,7 +3319,10 @@
     const prods = (S.d.equipements || []).slice().sort((a, b) => familleDe(a).localeCompare(familleDe(b), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
     const ligne = (l) => '<div class="rang cmp-ligne">' + champ('', 'Produit (nos stocks)', '<select class="cmp-p"><option value="">— Choisir —</option>' +
         famillesStock().filter(f => prods.some(e => familleDe(e) === f)).map(f => '<optgroup label="' + esc(f) + '">' + prods.filter(e => familleDe(e) === f).map(e => '<option value="' + esc(e.id) + '"' + (l && l.produit === e.id ? ' selected' : '') + '>' + esc(e.nom) + ' (' + e.quantite + ' en stock)</option>').join('') + '</optgroup>').join('') + '</select>') +
-      champ('', fr ? 'Quantité par lot' : 'Quantité demandée', '<input class="cmp-q" type="number" min="1" step="1" value="' + esc(l ? l.quantite : 1) + '">') + '<button class="btn petit danger cmp-suppr" type="button" title="Retirer ce produit" aria-label="Retirer ce produit">✕</button></div>';
+      champ('', fr ? 'Quantité par lot' : 'Quantité demandée', '<input class="cmp-q" type="number" min="1" step="1" value="' + esc(l ? l.quantite : 1) + '">') +
+      (fr ? (() => { const opt = v => '<option value="">— aucun —</option>' + prods.map(e => '<option value="' + esc(e.id) + '"' + (v === e.id ? ' selected' : '') + '>' + esc(e.nom) + '</option>').join('');
+        return '<div class="cmp-fonte"><small>Fonte d\'une unité :</small><input class="cmp-pm" type="number" min="1" step="1" value="' + esc(l && l.parMinerai || 6) + '" aria-label="Minerai par lingot"><select class="cmp-mi" aria-label="Minerai">' + opt(l && l.minerai) + '</select>' +
+          '<span>+</span><input class="cmp-pc" type="number" min="1" step="1" value="' + esc(l && l.parCharbon || 6) + '" aria-label="Charbon par lingot"><select class="cmp-ch" aria-label="Charbon">' + opt(l && l.charbon) + '</select></div>'; })() : '') + '<button class="btn petit danger cmp-suppr" type="button" title="Retirer ce produit" aria-label="Retirer ce produit">✕</button></div>';
     fenetre({ titre: nom, large: true, html:
       (prods.length ? '' : '<p class="aide">Les stocks sont vides : ajoutez d\'abord les produits dans « Nos stocks ».</p>') +
       '<div id="cmp-lignes">' + c.lignes.map(ligne).join('') + '</div>' +
@@ -3255,7 +3336,11 @@
         if (!c.lignes.length && prods.length) $('cmp-ajout').click();
       },
       boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
-        const lignes = [...document.querySelectorAll('#cmp-lignes .cmp-ligne')].map(r => ({ produit: r.querySelector('.cmp-p').value, quantite: r.querySelector('.cmp-q').value })).filter(l => l.produit);
+        const lignes = [...document.querySelectorAll('#cmp-lignes .cmp-ligne')].map(r => {
+          const o = { produit: r.querySelector('.cmp-p').value, quantite: r.querySelector('.cmp-q').value }, mi = r.querySelector('.cmp-mi'), ch = r.querySelector('.cmp-ch');
+          if (mi && mi.value) { o.minerai = mi.value; o.parMinerai = r.querySelector('.cmp-pm').value; }
+          if (ch && ch.value) { o.charbon = ch.value; o.parCharbon = r.querySelector('.cmp-pc').value; }
+          return o; }).filter(l => l.produit);
         maj(await api('enregistrerCompagnie', { id, lignes, montant: val('cmp-m'), realise_par: c.realise_par || '', budget: fr ? undefined : val('cmp-b'), reserve: fr ? undefined : val('cmp-r'), plafond: fr ? val('cmp-pl') : undefined })); toast(fr ? 'Barème de frappe enregistré.' : 'Commande enregistrée.');
       } }] });
   }
@@ -3584,6 +3669,7 @@
       else if (a === 'stockFam') { S.f.stfam = b.dataset.v; dessiner(); }
       else if (a === 'exportStocks') exporterStocks();
       else if (a === 'captureStocks') ouvrirCapture();
+      else if (a === 'transfo') ouvrirTransformation();
       else if (a === 'preter') ouvrirPret(id);
       else if (a === 'retour') retourPret(id, b.dataset.e);
       else if (a === 'exportTresor') exporterTresor();

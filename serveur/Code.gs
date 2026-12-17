@@ -49,7 +49,8 @@ const TABLES = {
   Gardes: ['id', 'nom', 'grade', 'bataillon', 'fonction', 'thanerie', 'incorporation', 'serment', 'salaire', 'compte', 'statut', 'note', 'modifie_par', 'modifie_le', 'superieur'],   // superieur = id de la fiche du supérieur direct (vide : rattachement automatique) ; effectifs de la garde (sans compte obligatoire ; compte = compte associé)   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
   Recensements: ['id', 'thanerie', 'semaine', 'payes', 'par', 'le'],   // recensement hebdomadaire d'une thanerie : payes = ids JSON des citoyens qui ont payé leur citoyenneté au thane
   Reglages: ['id', 'valeur'],
-  Journal: ['date', 'par', 'action', 'detail']
+  Journal: ['date', 'par', 'action', 'detail'],
+  Recettes: ['id', 'nom', 'entrees', 'sorties', 'note', 'modifie_par', 'modifie_le']   // transformation de produits : entrees / sorties = JSON [{ produit, quantite }] (ex. 6 minerais d'or + 6 charbons → 1 lingot d'or)
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
@@ -178,6 +179,9 @@ const ACTIONS = {
   enregistrerProduit: ['stocks', 2, (c, a) => enregistrerEquipement_(c, a, true)],
   ajusterStocks: ['stocks', 2, (c, a) => ajusterStocks_(c, a)],
   echangeStocks: ['stocks', 2, (c, a) => echangeStocks_(c, a)],
+  enregistrerRecette: ['stocks', 2, (c, a) => enregistrerRecette_(c, a)],
+  supprimerRecette: ['stocks', 2, (c, a) => supprimerRecette_(c, a)],
+  transformer: ['stocks', 2, (c, a) => transformer_(c, a)],
   supprimerProduit: ['stocks', 2, (c, a) => supprimerEquipement_(c, a, true)],
   preter: ['armurerie', 2, (c, a) => preter_(c, a)],
   retourPret: ['armurerie', 2, (c, a) => retourPret_(c, a)],
@@ -554,7 +558,7 @@ function monMotDePasse_(c, a) {
 
 /** Tout ce que la page affiche, limité aux pages que le grade permet de voir. */
 function donnees_(c) {
-  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_(); migrerTauxEmpire_(); migrerDroitsGrades_();   // bascules uniques (ne font rien une fois faites)
+  migrerDroits_(); migrerGardes_(); migrerDroitsMembres2_(); migrerTauxEmpire_(); migrerDroitsGrades_(); majDroitsGrades_(); graineRecettes_();   // bascules uniques (ne font rien une fois faites)
   const voit = p => niveau_(c, p) >= 1;
   const gs = grades_(), sts = statuts_();
   const droits = {}; PAGES.forEach(p => { droits[p] = niveau_(c, p); });
@@ -799,7 +803,11 @@ function enregistrerCompagnie_(qui, a) {
     if (!e) throw new Error('Choisissez un produit des stocks pour chaque ligne.');
     if (vus[e.id]) throw new Error('« ' + e.nom + ' » est demandé deux fois.');
     vus[e.id] = true;
-    return { produit: e.id, quantite: entier_(l.quantite, 1, 10000000) };
+    const o = { produit: e.id, quantite: entier_(l.quantite, 1, 10000000) };
+    // Frappe : recette de fonte d'un lingot (ex. 6 minerais d'or + 6 charbons), pour calculer ce qu'il faut fondre
+    if (id === 'frappe' && l.minerai && eqs.some(x => x.id === String(l.minerai))) { o.minerai = String(l.minerai); o.parMinerai = entier_(l.parMinerai || 1, 1, 1000); }
+    if (id === 'frappe' && l.charbon && eqs.some(x => x.id === String(l.charbon))) { o.charbon = String(l.charbon); o.parCharbon = entier_(l.parCharbon || 1, 1, 1000); }
+    return o;
   });
   const o = lire_('Compagnie').find(x => x.id === id) || { id };
   Object.assign(o, { lignes: JSON.stringify(lignes), montant: String(montant_(a.montant || 0, 'Montant')), realise_par: texte_(a.realise_par, 80), modifie_par: qui.nom, modifie_le: maintenant_() });
@@ -1998,6 +2006,7 @@ function donneesPlus_(c, d, voit) {
   const prets = lire_('Prets').filter(p => voit('armurerie') || voit('salaires') || p.membre === c.id);
   d.prets = prets.map(p => Object.assign(sans_(p), { quantite: Number(p.quantite) || 0, retenue: Number(p.retenue) || 0, nomEquipement: (eqs.find(e => e.id === p.equipement) || {}).nom || '?' }));
   if (voit('compagnie')) d.compagnie = lire_('Compagnie').map(x => { let l = []; try { l = JSON.parse(x.lignes || '[]'); } catch (e) { l = []; } let dn = null; try { dn = x.derniere ? JSON.parse(x.derniere) : null; } catch (e) { dn = null; } return { id: x.id, lignes: l, montant: Number(x.montant) || 0, realise_par: x.realise_par, budget: x.budget === '' || x.budget == null ? null : Number(x.budget) || 0, reserve: x.reserve || '', plafond: Number(x.plafond) > 0 ? Number(x.plafond) : null, modifie_par: x.modifie_par, modifie_le: x.modifie_le, derniere: dn }; });
+  if (voit('stocks')) d.recettes = lire_('Recettes').map(r => ({ id: r.id, nom: r.nom, note: r.note, entrees: JSON.parse(r.entrees || '[]'), sorties: JSON.parse(r.sorties || '[]') })).sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
   if (voit('armurerie') || voit('stocks') || voit('compagnie')) d.equipements = eqs.map(e => Object.assign(sans_(e), { famille: famille_(e), quantite: Number(e.quantite) || 0, valeur: Number(e.valeur) || 0, rachat: Number(e.rachat) || 0, alias: json_(e.alias, []) }));
   // Équipement de la garde
   if (voit('inventaire')) d.dotations = lire_('Dotations').map(x => Object.assign(sans_(x), { quantite: Number(x.quantite) || 0 }));
@@ -2433,7 +2442,7 @@ function migrerDroitsGrades_() {
     [/^vice chancelier$/, m(G, ['thaneries', 'entreprises', 'maisons'])], [/^chancelier$/, m(G, ['thaneries', 'entreprises', 'maisons'])],
     [/^argentiere?$/, m(F)],
     [/^huscarl$/, m(G)], [/^capitaine$/, m(G)],
-    [/^diplomate$/, m()], [/^scribe$/, m()], [/^crieur de la cour$/, m()], [/^membre de la cour$/, m()]
+    [/^diplomate$/, m()], [/^scribe$/, m()], [/^crieur de la cour$/, m()], [/^membre de la cour$/, m([], ['citoyennete'])]
   ];
   const cle = t => normal_(t).replace(/[^a-z0-9]+/g, ' ').trim();
   lire_('Grades').forEach(g => {
@@ -2442,6 +2451,25 @@ function migrerDroitsGrades_() {
     if (r) { g.droits = JSON.stringify(r[1]); g.modifie_par = 'droits par grade'; g.modifie_le = maintenant_(); ecrire_('Grades', g); }
   });
   ecrire_('Reglages', { id: 'droits_par_grade', valeur: '1' });
+  MEMO_.t = {};
+}
+/** Ajustements des droits par grade demandés après la bascule (une fois chacun). */
+function majDroitsGrades_() {
+  const faits = lire_('Reglages').find(x => x.id === 'droits_grades_maj');
+  const deja = faits ? String(faits.valeur).split(',') : [];
+  const MAJ = {
+    'membre-cour-citoyennete': g => /^membre de la cour$/.test(normal_(g.nom).replace(/[^a-z0-9]+/g, ' ').trim()) ? { citoyennete: 1 } : null   // 16/12 : le Membre de la cour voit la Citoyenneté
+  };
+  const aFaire = Object.keys(MAJ).filter(k => deja.indexOf(k) < 0);
+  if (!aFaire.length) return;
+  lire_('Grades').forEach(g => {
+    if (g.id === 'jarl') return;
+    let d = {}; try { d = JSON.parse(g.droits || '{}'); } catch (e) { d = {}; }
+    let change = false;
+    aFaire.forEach(k => { const m = MAJ[k](g); if (m) Object.keys(m).forEach(p => { if ((Number(d[p]) || 0) < m[p]) { d[p] = m[p]; change = true; } }); });
+    if (change) { g.droits = JSON.stringify(d); g.modifie_par = 'droits par grade'; g.modifie_le = maintenant_(); ecrire_('Grades', g); }
+  });
+  ecrire_('Reglages', { id: 'droits_grades_maj', valeur: deja.concat(aFaire).filter(Boolean).join(',') });
   MEMO_.t = {};
 }
 /** Exceptions d'un compte à son grade : { page: 0|1|2 } (une page absente suit le grade). */
@@ -2533,6 +2561,82 @@ function enregistrerEquipement_(qui, a, stocks) {
 }
 /** Échange commercial : rachat (les stocks montent, le coffre paie) ou vente (les stocks baissent, le coffre encaisse).
  *  lignes = [{ id, quantite, prix }] ou [{ nom, famille, quantite, prix }] pour un produit nouveau (rachat seulement). */
+/* ---------- Transformation de produits (recettes) ---------- */
+function lignesRecette_(l, eqs, quoi) {
+  const vus = {}, o = (Array.isArray(l) ? l : []).slice(0, 20).map(x => {
+    const e = eqs.find(y => y.id === String(x && x.produit || ''));
+    if (!e) throw new Error('Choisissez un produit de nos stocks pour chaque ' + quoi + '.');
+    if (vus[e.id]) throw new Error('« ' + e.nom + ' » apparaît deux fois dans les ' + quoi + 's.');
+    vus[e.id] = true;
+    return { produit: e.id, quantite: entier_(x.quantite, 1, 100000) };
+  });
+  if (!o.length) throw new Error('Il faut au moins un produit ' + (quoi === 'ingrédient' ? 'à transformer' : 'obtenu') + '.');
+  return o;
+}
+function enregistrerRecette_(qui, a) {
+  const eqs = lire_('Equipements');
+  const entrees = lignesRecette_(a.entrees, eqs, 'ingrédient'), sorties = lignesRecette_(a.sorties, eqs, 'produit obtenu');
+  if (sorties.some(s => entrees.some(e => e.produit === s.produit))) throw new Error('Un produit ne peut pas être à la fois transformé et obtenu.');
+  const ex = a.id ? lire_('Recettes').find(x => x.id === String(a.id)) : null;
+  const nom = texte_(a.nom, 80) || (eqs.find(e => e.id === sorties[0].produit) || {}).nom || 'Recette';
+  const o = Object.assign(ex || { id: uid_('r') }, { nom, entrees: JSON.stringify(entrees), sorties: JSON.stringify(sorties), note: texte_(a.note, 200), modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Recettes', o);
+  journal_(qui.nom, ex ? 'Recette modifiée' : 'Recette ajoutée', nom);
+  return donnees_(qui);
+}
+function supprimerRecette_(qui, a) {
+  const r = lire_('Recettes').find(x => x.id === String(a.id));
+  if (!r) throw new Error('Recette introuvable.');
+  supprimer_('Recettes', [r._ligne]);
+  journal_(qui.nom, 'Recette supprimée', r.nom);
+  return donnees_(qui);
+}
+/** Transforme : chaque recette choisie, autant de fois que demandé ; les ingrédients sortent des stocks, les produits obtenus y entrent. */
+function transformer_(qui, a) {
+  const recettes = lire_('Recettes'), eqs = lire_('Equipements'), besoin = {}, gain = {}, faits = [];
+  (Array.isArray(a.lignes) ? a.lignes : []).forEach(l => {
+    const r = recettes.find(x => x.id === String(l && l.recette || '')), n = entier_(l && l.fois, 0, 100000);
+    if (!r || !n) return;
+    JSON.parse(r.entrees || '[]').forEach(x => { besoin[x.produit] = (besoin[x.produit] || 0) + x.quantite * n; });
+    JSON.parse(r.sorties || '[]').forEach(x => { gain[x.produit] = (gain[x.produit] || 0) + x.quantite * n; });
+    faits.push(n + ' × ' + r.nom);
+  });
+  if (!faits.length) throw new Error('Indiquez combien de fois transformer au moins une recette.');
+  const touches = {};
+  Object.keys(besoin).forEach(id => {
+    const e = eqs.find(x => x.id === id);
+    if (!e) throw new Error('Un ingrédient n\'existe plus dans nos stocks : modifiez la recette.');
+    const dispo = (Number(e.quantite) || 0) - enPret_(id);
+    if (dispo < besoin[id]) throw new Error('« ' + e.nom + ' » : il en faut ' + besoin[id] + ', il n\'y en a que ' + Math.max(0, dispo) + ' disponible(s).');
+    e.quantite = String((Number(e.quantite) || 0) - besoin[id]); touches[id] = e;
+  });
+  Object.keys(gain).forEach(id => {
+    const e = eqs.find(x => x.id === id);
+    if (!e) throw new Error('Un produit obtenu n\'existe plus dans nos stocks : modifiez la recette.');
+    e.quantite = String((Number(e.quantite) || 0) + gain[id]); touches[id] = e;
+  });
+  Object.keys(touches).forEach(id => { touches[id].modifie_par = qui.nom; touches[id].modifie_le = maintenant_(); ecrire_('Equipements', touches[id]); });
+  const nom = id => (eqs.find(x => x.id === id) || {}).nom || '?';
+  journal_(qui.nom, 'Transformation', faits.join(', ') + ' — utilisé : ' + Object.keys(besoin).map(id => besoin[id] + ' × ' + nom(id)).join(', ') + ' — obtenu : ' + Object.keys(gain).map(id => gain[id] + ' × ' + nom(id)).join(', '));
+  return donnees_(qui);
+}
+/** Une seule fois : les recettes de fonte du barème de la frappe deviennent des recettes de transformation. */
+function graineRecettes_() {
+  if (lire_('Reglages').some(x => x.id === 'recettes_graine')) return;
+  const fr = lire_('Compagnie').find(x => x.id === 'frappe'), eqs = lire_('Equipements'), deja = lire_('Recettes');
+  let lignes = []; try { lignes = JSON.parse(fr && fr.lignes || '[]'); } catch (e) { lignes = []; }
+  lignes.filter(l => l.minerai || l.charbon).forEach(l => {
+    const e = eqs.find(x => x.id === l.produit);
+    if (!e || deja.some(r => JSON.parse(r.sorties || '[]').some(s => s.produit === l.produit))) return;
+    const entrees = [];
+    if (l.minerai) entrees.push({ produit: l.minerai, quantite: Number(l.parMinerai) || 1 });
+    if (l.charbon) entrees.push({ produit: l.charbon, quantite: Number(l.parCharbon) || 1 });
+    ecrire_('Recettes', { id: uid_('r'), nom: e.nom, entrees: JSON.stringify(entrees), sorties: JSON.stringify([{ produit: l.produit, quantite: 1 }]), note: 'Fonte', modifie_par: 'installation', modifie_le: maintenant_() });
+  });
+  ecrire_('Reglages', { id: 'recettes_graine', valeur: maintenant_() });
+  MEMO_.t = {};
+}
+
 function echangeStocks_(qui, a) {
   const vente = a.sens === 'vente', tiers = texte_(a.tiers, 80);
   const lignes = Array.isArray(a.lignes) ? a.lignes : [];
