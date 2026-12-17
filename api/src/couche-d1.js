@@ -68,8 +68,11 @@ const cellule_ = v => (v == null ? '' : (typeof v === 'object' ? JSON.stringify(
 /** Identifiant de ligne (rowid) : croissant, pour garder l'ordre d'ajout comme dans le tableur. */
 function nouvelleLigne_() { CTX.rid = Math.max(CTX.rid + 1, Date.now() * 1000); return CTX.rid; }
 function table_(nom) { if (!TABLES[nom]) throw new Error('Table inconnue : ' + nom); return CTX.tables[nom] || (CTX.tables[nom] = []); }
+/** Valeurs d'une ligne telles qu'enregistrées (pour l'annulation depuis le Journal). */
+const valeurs_ = (nom, o) => TABLES[nom].map(h => cellule_(o[h]));
 function inserer_(nom, o) {
   const ent = TABLES[nom];
+  if (suivi_(nom)) noterModif_(nom, null, valeurs_(nom, o));
   o._ligne = nouvelleLigne_();
   CTX.ops.push({ sql: 'INSERT INTO ' + q_(nom) + ' (rid, ' + ent.map(q_).join(', ') + ') VALUES (' + ent.map(() => '?').concat('?').join(', ') + ')', params: [o._ligne].concat(ent.map(h => cellule_(o[h]))) });
   table_(nom).push(o);
@@ -95,6 +98,7 @@ function lire_(nom) { return table_(nom); }
 function ecrire_(nom, o) {
   const ent = TABLES[nom], t = table_(nom);
   if (o._ligne) {
+    if (suivi_(nom)) noterModif_(nom, (CTX.orig[nom] || {})[o._ligne] || null, valeurs_(nom, o));
     CTX.ops.push({ sql: 'UPDATE ' + q_(nom) + ' SET ' + ent.map(h => q_(h) + ' = ?').join(', ') + ' WHERE rid = ?', params: ent.map(h => cellule_(o[h])).concat([o._ligne]) });
     const i = t.findIndex(x => x._ligne === o._ligne);
     if (i >= 0) t[i] = o; else t.push(o);
@@ -105,13 +109,15 @@ function ecrire_(nom, o) {
 function supprimer_(nom, lignes) {
   const ids = (lignes || []).map(Number).filter(Boolean);
   if (!ids.length) return;
+  if (suivi_(nom)) table_(nom).filter(x => ids.indexOf(x._ligne) >= 0).forEach(x => noterModif_(nom, (CTX.orig[nom] || {})[x._ligne] || valeurs_(nom, x), null));
   CTX.ops.push({ sql: 'DELETE FROM ' + q_(nom) + ' WHERE rid IN (' + ids.map(() => '?').join(', ') + ')', params: ids });
   CTX.tables[nom] = table_(nom).filter(x => ids.indexOf(x._ligne) < 0);
 }
 function ajouterLignes_(nom, objets) { (objets || []).forEach(o => inserer_(nom, Object.assign({}, o))); }
 function journal_(qui, action, detail) {
   const rid = nouvelleLigne_();
-  CTX.ops.push({ sql: 'INSERT INTO "Journal" (rid, "date", "par", "action", "detail") VALUES (?, ?, ?, ?, ?)', params: [rid, maintenant_(), qui || '', action, String(detail || '').slice(0, 300)] });
+  CTX.ops.push({ sql: 'INSERT INTO "Journal" (rid, "date", "par", "action", "detail", "ref") VALUES (?, ?, ?, ?, ?, ?)', params: [rid, maintenant_(), qui || '', action, String(detail || '').slice(0, 300), TRACE_ ? TRACE_.ref : ''] });
+  if (TRACE_) TRACE_.journalise = true;
   // le journal garde ses 4 000 dernières lignes (ménage de temps en temps)
   if (Math.random() < 0.02) CTX.ops.push({ sql: 'DELETE FROM "Journal" WHERE rid < (SELECT rid FROM "Journal" ORDER BY rid DESC LIMIT 1 OFFSET 4000)', params: [] });
 }
@@ -120,7 +126,16 @@ function purgerJournal_(debut) {
   CTX.ops.push({ sql: 'DELETE FROM "Journal" WHERE (substr("date", 7, 4) || \'-\' || substr("date", 4, 2) || \'-\' || substr("date", 1, 2)) < ?', params: [debut] });
 }
 function journalListe_() {
-  return (CTX.tables.Journal || []).map(r => ({ date: r.date, par: r.par, action: r.action, detail: r.detail })).filter(x => x.action);   // déjà du plus récent au plus ancien
+  const ok = CTX.annulables || {};
+  return (CTX.tables.Journal || []).map(r => ({ date: r.date, par: r.par, action: r.action, detail: r.detail, ref: r.ref || '', annule: r.annule || '', annulable: !!(r.ref && ok[r.ref] && !r.annule) })).filter(x => x.action);   // déjà du plus récent au plus ancien
+}
+/** Enregistre ce qu'une action a changé (pour l'annuler depuis le Journal) ; on garde les 2 000 dernières. */
+function sauverTrace_(qui, t) {
+  const changes = t.ordre.map(k => t.modifs[k]).filter(m => JSON.stringify(m.avant) !== JSON.stringify(m.apres));
+  if (!changes.length) return;
+  let js = JSON.stringify(changes); if (js.length > 400000) js = '';   // trop gros : visible au Journal mais pas annulable
+  CTX.ops.push({ sql: 'INSERT INTO "Annulations" (rid, "id", "quand", "par", "changes", "annule") VALUES (?, ?, ?, ?, ?, \'\')', params: [nouvelleLigne_(), t.ref, maintenant_(), qui ? qui.nom : '', js] });
+  if (Math.random() < 0.05) CTX.ops.push({ sql: 'DELETE FROM "Annulations" WHERE rid < (SELECT rid FROM "Annulations" ORDER BY rid DESC LIMIT 1 OFFSET 2000)', params: [] });
 }
 
 /* ---------------- Structure de la base (créée et complétée toute seule) ---------------- */
@@ -148,23 +163,27 @@ async function migrer_(db) {
 /* ---------------- Chargement des données utiles à l'appel ---------------- */
 async function precharger_(db, req) {
   const action = String(req && req.action || ''), args = (req && req.args) || {};
-  const noms = Object.keys(TABLES).filter(n => n !== 'Journal' && n !== 'Plans');
+  const noms = Object.keys(TABLES).filter(n => n !== 'Journal' && n !== 'Plans' && n !== 'Annulations');
   const st = noms.map(n => db.prepare('SELECT * FROM ' + q_(n) + ' ORDER BY rid'));
   st.push(db.prepare('SELECT cle, valeur, expire FROM _cache WHERE expire > ?').bind(Date.now()));
   st.push(db.prepare('SELECT cle, valeur FROM _proprietes'));
   st.push(db.prepare('SELECT MAX(rid) AS m FROM "Journal"'));
-  if (action === 'journal') st.push(db.prepare('SELECT * FROM "Journal" ORDER BY rid DESC LIMIT 800'));
+  if (action === 'journal') st.push(db.prepare('SELECT * FROM "Journal" ORDER BY rid DESC LIMIT 800'), db.prepare('SELECT "id" FROM "Annulations" WHERE "annule" = \'\' AND "changes" <> \'\''));
+  if (action === 'annulerAction') st.push(db.prepare('SELECT * FROM "Annulations" WHERE "id" = ?').bind(String(args.ref || '')), db.prepare('SELECT * FROM "Journal" WHERE "ref" = ? ORDER BY rid').bind(String(args.ref || '')));
   if (action === 'lirePlan') st.push(db.prepare('SELECT * FROM "Plans" WHERE "maison" = ? ORDER BY rid').bind(String(args.id || '')));
   if (action === 'planMaison') st.push(db.prepare('SELECT rid, "id", "maison", "partie", \'\' AS "donnees" FROM "Plans" WHERE "maison" = ?').bind(String(args.id || '')));
   const r = await db.batch(st);
-  const ctx = { tables: {}, cache: {}, props: {}, ops: [], rid: 0 };
+  const ctx = { tables: {}, cache: {}, props: {}, ops: [], rid: 0, orig: {} };
   const versObjet = (nom, l) => { const o = { _ligne: Number(l.rid) }; TABLES[nom].forEach(h => { o[h] = String(l[h] == null ? '' : l[h]); }); ctx.rid = Math.max(ctx.rid, o._ligne); return o; };
   noms.forEach((n, i) => { ctx.tables[n] = (r[i].results || []).map(l => versObjet(n, l)).filter(o => o[TABLES[n][0]]); });
+  // instantané des lignes au chargement : l'« avant » de chaque modification, pour pouvoir annuler l'action depuis le Journal
+  noms.forEach(n => { const m = ctx.orig[n] = {}; ctx.tables[n].forEach(o => { m[o._ligne] = TABLES[n].map(h => o[h]); }); });
   let i = noms.length;
   (r[i++].results || []).forEach(l => { ctx.cache[l.cle] = { valeur: l.valeur, expire: Number(l.expire) }; });
   (r[i++].results || []).forEach(l => { ctx.props[l.cle] = l.valeur; });
   ctx.rid = Math.max(ctx.rid, Number((r[i++].results[0] || {}).m) || 0);
-  if (action === 'journal') ctx.tables.Journal = (r[i++].results || []).map(l => versObjet('Journal', l));
+  if (action === 'journal') { ctx.tables.Journal = (r[i++].results || []).map(l => versObjet('Journal', l)); ctx.annulables = {}; (r[i++].results || []).forEach(l => { ctx.annulables[l.id] = true; }); }
+  if (action === 'annulerAction') { ctx.tables.Annulations = (r[i++].results || []).map(l => versObjet('Annulations', l)); ctx.tables.Journal = (r[i++].results || []).map(l => versObjet('Journal', l)); }
   if (action === 'lirePlan' || action === 'planMaison') ctx.tables.Plans = (r[i++].results || []).map(l => versObjet('Plans', l));
   return ctx;
 }

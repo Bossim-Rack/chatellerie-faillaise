@@ -49,7 +49,8 @@ const TABLES = {
   Gardes: ['id', 'nom', 'grade', 'bataillon', 'fonction', 'thanerie', 'incorporation', 'serment', 'salaire', 'compte', 'statut', 'note', 'modifie_par', 'modifie_le', 'superieur'],   // superieur = id de la fiche du supérieur direct (vide : rattachement automatique) ; effectifs de la garde (sans compte obligatoire ; compte = compte associé)   // prime ponctuelle : s'ajoute au salaire d'une seule semaine
   Recensements: ['id', 'thanerie', 'semaine', 'payes', 'par', 'le'],   // recensement hebdomadaire d'une thanerie : payes = ids JSON des citoyens qui ont payé leur citoyenneté au thane
   Reglages: ['id', 'valeur'],
-  Journal: ['date', 'par', 'action', 'detail'],
+  Journal: ['date', 'par', 'action', 'detail', 'ref', 'annule'],   // ref : action d'origine (voir Annulations) ; annule : « annulée le … par … »
+  Annulations: ['id', 'quand', 'par', 'changes', 'annule'],   // ce qu'une action a changé (avant / après), pour pouvoir l'annuler depuis le Journal
   Recettes: ['id', 'nom', 'entrees', 'sorties', 'note', 'modifie_par', 'modifie_le']   // transformation de produits : entrees / sorties = JSON [{ produit, quantite }] (ex. 6 minerais d'or + 6 charbons → 1 lingot d'or)
 };
 
@@ -128,6 +129,7 @@ const ACTIONS = {
   zoneMaison: ['maisons', 2, (c, a) => zoneMaison_(c, a)],
   planMaison: ['maisons', 2, (c, a) => planMaison_(c, a)],
   lirePlan: ['maisons', 1, (c, a) => lirePlan_(a)],
+  annulerAction: [null, 0, (c, a) => verrou_(() => annulerAction_(c, a))],
   reperesPlan: ['maisons', 2, (c, a) => reperesPlan_(c, a)],
   enregistrerCitoyen: ['citoyennete', 2, (c, a) => enregistrerCitoyen_(c, a)],
   enregistrerClan: ['citoyennete', 2, (c, a) => enregistrerClan_(c, a)],
@@ -208,8 +210,8 @@ function traiter(req) {
   const c = session_(req.jeton);
   const page = typeof def[0] === 'function' ? def[0](args) : def[0];
   if (page && niveau_(c, page) < def[1]) throw new Error('Vous n\'avez pas le droit de faire cela.');
-  if (def[1] >= 2 || action === 'monMotDePasse') return verrou_(() => { DEPENSES_ = []; const r = def[2](c, args); annoncerDepenses_(c); return r; });
-  return def[2](c, args);
+  if (def[1] >= 2 || action === 'monMotDePasse') return verrou_(() => { DEPENSES_ = []; const r = avecTrace_(c, () => def[2](c, args)); annoncerDepenses_(c); return r; });
+  return avecTrace_(c, () => def[2](c, args));
 }
 
 // =====================================================================
@@ -252,18 +254,90 @@ function lire_(nom) {
 function ecrire_(nom, o) {
   const sh = classeur_().getSheetByName(nom), ent = TABLES[nom];
   const v = [ent.map(h => o[h] == null ? '' : (typeof o[h] === 'object' ? JSON.stringify(o[h]) : String(o[h])))];
+  if (suivi_(nom)) noterModif_(nom, o._ligne ? ligneBrute_(sh, o._ligne, ent) : null, v[0]);
   if (o._ligne) sh.getRange(o._ligne, 1, 1, ent.length).setNumberFormat('@').setValues(v);
   else { o._ligne = sh.getLastRow() + 1; sh.getRange(o._ligne, 1, 1, ent.length).setNumberFormat('@').setValues(v); if (MEMO_.t && MEMO_.t[nom]) MEMO_.t[nom].push(o); }
   return o;
 }
 function supprimer_(nom, lignes) {
   const sh = classeur_().getSheetByName(nom);
+  if (suivi_(nom)) lignes.forEach(l => noterModif_(nom, ligneBrute_(sh, l, TABLES[nom]), null));
   lignes.slice().sort((a, b) => b - a).forEach(l => sh.deleteRow(l));
   if (MEMO_.t) delete MEMO_.t[nom];
 }
 const sans_ = o => { const c = Object.assign({}, o); delete c._ligne; return c; };
 const uid_ = p => p + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
 function verrou_(fn) { const l = LockService.getScriptLock(); l.waitLock(20000); try { return fn(); } finally { l.releaseLock(); } }
+
+// ---------- Annulation d'une action depuis le Journal ----------
+/** Comptes qui peuvent annuler une action du Journal (par id de compte : Sakéré Uhum). */
+const ANNULEURS_ = ['u5eaa4617ac'];
+const peutAnnuler_ = c => !!c && ANNULEURS_.indexOf(c.id) >= 0;
+/** Pendant une action : ce qu'elle change, table par table (avant / après), pour pouvoir l'annuler. */
+let TRACE_ = null;
+const NON_SUIVIES_ = { Journal: 1, Annulations: 1, Plans: 1 };   // Plans : images trop lourdes, non restaurées
+const suivi_ = nom => !!TRACE_ && !NON_SUIVIES_[nom];
+function ligneBrute_(sh, ligne, ent) {
+  return sh.getRange(ligne, 1, 1, ent.length).getValues()[0].map(x => x instanceof Date ? Utilities.formatDate(x, 'Europe/Paris', 'yyyy-MM-dd') : String(x == null ? '' : x));
+}
+function noterModif_(nom, avant, apres) {
+  const id = String((apres || avant || [])[0] || ''); if (!id) return;
+  const k = nom + '|' + id, m = TRACE_.modifs[k];
+  if (m) m.apres = apres; else { TRACE_.modifs[k] = { t: nom, id: id, avant: avant, apres: apres }; TRACE_.ordre.push(k); }
+}
+function avecTrace_(qui, fn) {
+  const precedent = TRACE_;
+  TRACE_ = { ref: uid_('a'), modifs: {}, ordre: [], journalise: false };
+  try {
+    const r = fn();
+    const t = TRACE_; TRACE_ = precedent;
+    if (t.journalise && t.ordre.length) sauverTrace_(qui, t);
+    return r;
+  } finally { TRACE_ = precedent; }
+}
+function sauverTrace_(qui, t) {
+  try {
+    const changes = t.ordre.map(k => t.modifs[k]).filter(m => JSON.stringify(m.avant) !== JSON.stringify(m.apres));
+    if (!changes.length) return;
+    let js = JSON.stringify(changes); if (js.length > 400000) js = '';   // trop gros : l'action restera dans le Journal mais ne pourra pas être annulée
+    const sh = classeur_().getSheetByName('Annulations');
+    sh.getRange(sh.getLastRow() + 1, 1, 1, 5).setNumberFormat('@').setValues([[t.ref, maintenant_(), qui ? qui.nom : '', js, '']]);
+    if (sh.getLastRow() > 2000) sh.deleteRows(2, 300);   // on garde les ~2000 dernières actions annulables
+    if (MEMO_.t) delete MEMO_.t.Annulations;
+  } catch (e) {}
+}
+/** Annule une action : remet chaque ligne qu'elle a touchée dans son état d'avant (lignes créées retirées, supprimées remises).
+ *  Si une ligne a été modifiée depuis par une autre action, on prévient d'abord (forcer = true pour passer outre). */
+function annulerAction_(qui, a) {
+  if (!peutAnnuler_(qui)) throw new Error('Seule Sakéré peut annuler une action du Journal.');
+  const ref = String(a.ref || '');
+  const enr = lire_('Annulations').find(x => x.id === ref);
+  if (!enr || !enr.changes) throw new Error('Cette action ne peut pas être annulée (trop ancienne, trop lourde, ou sans modification enregistrée).');
+  if (enr.annule) throw new Error('Cette action est déjà annulée (' + enr.annule + ').');
+  const changes = JSON.parse(enr.changes);
+  const actuel = ch => { const ent = TABLES[ch.t]; return ent ? lire_(ch.t).find(o => String(o[ent[0]]) === ch.id) || null : null; };
+  const valeurs = (ch, o) => o ? TABLES[ch.t].map(h => String(o[h] == null ? '' : o[h])) : null;
+  const conflits = changes.filter(ch => TABLES[ch.t] && JSON.stringify(valeurs(ch, actuel(ch))) !== JSON.stringify(ch.apres));
+  if (conflits.length && !a.forcer) {
+    const quoi = {}; conflits.forEach(ch => { quoi[ch.t] = (quoi[ch.t] || 0) + 1; });
+    throw new Error('CONFLIT|' + Object.keys(quoi).map(t => quoi[t] + ' ' + t).join(', '));
+  }
+  changes.slice().reverse().forEach(ch => {
+    const ent = TABLES[ch.t]; if (!ent) return;
+    const o = actuel(ch);
+    if (!ch.avant) { if (o) supprimer_(ch.t, [o._ligne]); return; }
+    const n = o || {}; ent.forEach((h, i) => { n[h] = ch.avant[i]; });
+    ecrire_(ch.t, n);
+  });
+  const quand = 'annulée le ' + maintenant_() + ' par ' + qui.nom;
+  enr.annule = quand; ecrire_('Annulations', enr);
+  const lignes = lire_('Journal').filter(j => j.ref === ref);
+  lignes.forEach(j => { j.annule = quand; ecrire_('Journal', j); });
+  const orig = lignes[0];
+  journal_(qui.nom, 'Action annulée', orig ? orig.action + ' (' + orig.par + ', ' + orig.date + ')' + (orig.detail ? ' — ' + orig.detail : '') : ref);
+  MEMO_.t = {};
+  return donnees_(qui);
+}
 
 // ---------- Petits outils ----------
 const texte_ = (v, max) => String(v == null ? '' : v).trim().slice(0, max || 200);
@@ -371,7 +445,8 @@ function reglages_() {
 function journal_(qui, action, detail) {
   try {
     const sh = classeur_().getSheetByName('Journal');
-    sh.getRange(sh.getLastRow() + 1, 1, 1, 4).setNumberFormat('@').setValues([[maintenant_(), qui || '', action, String(detail || '').slice(0, 300)]]);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, 6).setNumberFormat('@').setValues([[maintenant_(), qui || '', action, String(detail || '').slice(0, 300), TRACE_ ? TRACE_.ref : '', '']]);
+    if (TRACE_) TRACE_.journalise = true;
     if (sh.getLastRow() > 4000) sh.deleteRows(2, 500);
   } catch (e) {}
 }
@@ -379,7 +454,10 @@ function journalListe_() {
   const sh = classeur_().getSheetByName('Journal'), n = sh.getLastRow() - 1;
   if (n < 1) return [];
   const d = Math.max(2, n + 2 - 800);
-  return sh.getRange(d, 1, n + 2 - d, 4).getValues().map(r => ({ date: String(r[0]), par: String(r[1]), action: String(r[2]), detail: String(r[3]) })).filter(x => x.action).reverse();
+  const sa = classeur_().getSheetByName('Annulations'), na = sa.getLastRow() - 1;
+  const annulables = {}; if (na > 0) sa.getRange(2, 1, na, 5).getValues().forEach(r => { if (r[0] && !r[4] && r[3]) annulables[String(r[0])] = true; });
+  return sh.getRange(d, 1, n + 2 - d, 6).getValues().map(r => ({ date: String(r[0]), par: String(r[1]), action: String(r[2]), detail: String(r[3]), ref: String(r[4] || ''), annule: String(r[5] || ''),
+    annulable: !!(r[4] && annulables[String(r[4])] && !r[5]) })).filter(x => x.action).reverse();
 }
 
 // =====================================================================
@@ -578,7 +656,7 @@ function donnees_(c) {
   const droits = {}; PAGES.forEach(p => { droits[p] = niveau_(c, p); });
   const comptes = lire_('Comptes');
   const d = {
-    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c), sauvegarde: peutSupprimerComptes_(c) || estAdmin_(c), valideFrais: peutValiderFrais_(c), gerables: gradesGerables_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null, modeGrade: modeGrade_(),
+    moi: Object.assign(comptePublic_(c), { droits, jarl: estJarl_(c), supprime: peutSupprimerComptes_(c), sauvegarde: peutSupprimerComptes_(c) || estAdmin_(c), valideFrais: peutValiderFrais_(c), gerables: gradesGerables_(c), annuleur: peutAnnuler_(c) }), droitsMembres: voit('admin') ? droitsMembres_() : null, modeGrade: modeGrade_(),
     grades: gs, statuts: sts, reglages: reglagesVisibles_(c), aujourdhui: aujourdhui_(),
     // la liste des membres (noms, grades) sert partout : missions, salaires…
     membres: comptes.filter(x => x.actif === '1' || voit('comptes')).map(x => {
@@ -1781,6 +1859,7 @@ function ajouterLignes_(nom, objets) {
   if (!objets.length) return;
   const sh = classeur_().getSheetByName(nom), ent = TABLES[nom];
   const v = objets.map(o => ent.map(h => o[h] == null ? '' : (typeof o[h] === 'object' ? JSON.stringify(o[h]) : String(o[h]))));
+  if (suivi_(nom)) v.forEach(r => noterModif_(nom, null, r));
   sh.getRange(sh.getLastRow() + 1, 1, v.length, ent.length).setNumberFormat('@').setValues(v);
   if (MEMO_.t) delete MEMO_.t[nom];
 }

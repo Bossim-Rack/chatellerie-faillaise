@@ -2008,11 +2008,30 @@
   }
 
   // ---------- Journal ----------
+  /** Annuler une action du Journal (Sakéré) : remet les données comme avant ; prévient si elles ont été retouchées depuis. */
+  function annulerJournal(ref) {
+    const x = (S.journal || []).find(j => j.ref === ref); if (!x) return;
+    const memes = S.journal.filter(j => j.ref === ref);
+    const fin = r => { maj(r); S.journal = null; if (S.page === 'journal') RENDUS.journal(); toast('Action annulée : les données sont revenues comme avant.'); };
+    fenetre({ titre: '↶ Annuler cette action ?', html: '<p><b>' + esc(x.action) + '</b> — ' + esc(x.par) + ', ' + esc(x.date) + '</p>' +
+      (memes.length > 1 ? '<ul class="aide">' + memes.map(j => '<li>' + esc(j.action) + (j.detail ? ' — ' + esc(j.detail) : '') + '</li>').join('') + '</ul>' : (x.detail ? '<p class="aide">' + esc(x.detail) + '</p>' : '')) +
+      '<p class="aide">Tout ce que cette action a changé est remis comme avant : ce qu\'elle a créé disparaît, ce qu\'elle a supprimé revient, ce qu\'elle a modifié reprend son ancienne valeur. L\'annulation est notée dans le Journal (et peut elle-même être annulée).</p>',
+      boutons: [{ t: 'Retour' }, { t: '↶ Annuler l\'action', cls: 'danger', f: async () => {
+        try { fin(await api('annulerAction', { ref })); }
+        catch (e) {
+          const m = msg(e); if (m.indexOf('CONFLIT|') !== 0) throw e;
+          setTimeout(() => fenetre({ titre: '⚠ Données modifiées depuis', html: '<p>Depuis cette action, d\'autres modifications ont touché les mêmes éléments (' + esc(m.slice(8)) + ').</p><p class="aide">Si tu annules quand même, ces éléments reprennent leur état d\'avant l\'action, et les modifications faites depuis sur eux sont perdues.</p>',
+            boutons: [{ t: 'Retour' }, { t: 'Annuler quand même', cls: 'danger', f: async () => fin(await api('annulerAction', { ref, forcer: true })) }] }), 50);
+        }
+      } }] });
+  }
   RENDUS.journal = () => {
     const q = normal(S.f.journal || '');
     const l = (S.journal || []).filter(x => !q || normal(x.par + ' ' + x.action + ' ' + x.detail).indexOf(q) >= 0);
     $('page').innerHTML = entete('Journal', 'Qui a fait quoi, et quand.', '<input class="recherche" data-f="journal" placeholder="Filtrer…" value="' + esc(S.f.journal || '') + '"><button class="btn" data-act="journalMaj">Actualiser</button>') +
-      (S.journal ? (l.length ? '<div class="carte">' + l.slice(0, 500).map(x => '<div class="ligne-j"><small>' + esc(x.date) + '</small><b>' + esc(x.par) + '</b><span>' + esc(x.action) + (x.detail ? ' — ' + esc(x.detail) : '') + '</span></div>').join('') + '</div>' : vide('Rien pour l\'instant.')) : '<div class="chargement">Chargement…</div>');
+      (S.journal ? (l.length ? '<div class="carte">' + l.slice(0, 500).map(x => '<div class="ligne-j' + (x.annule ? ' j-annule' : '') + '"><small>' + esc(x.date) + '</small><b>' + esc(x.par) + '</b><span>' + esc(x.action) + (x.detail ? ' — ' + esc(x.detail) : '') +
+        (x.annule ? ' <em class="j-annulee">↶ ' + esc(x.annule) + '</em>' : '') + '</span>' +
+        (S.d.moi.annuleur && x.annulable ? '<button class="btn petit" data-act="annulerJ" data-ref="' + esc(x.ref) + '" title="Remet les données comme avant cette action">↶ Annuler</button>' : '') + '</div>').join('') + '</div>' : vide('Rien pour l\'instant.')) : '<div class="chargement">Chargement…</div>');
     if (!S.journal) api('journal').then(j => { S.journal = j; if (S.page === 'journal') RENDUS.journal(); }).catch(e => toast(msg(e), true));
   };
 
@@ -3638,6 +3657,7 @@
       else if (a === 'annulerP') { if (confirm('Annuler ce paiement ? Il sera retiré du trésor et la semaine redeviendra due.')) { maj(await api('annulerPaiement', { id })); toast('Paiement annulé.'); } }
       else if (a === 'compte') ouvrirCompte(id);
       else if (a === 'journalMaj') { S.journal = null; RENDUS.journal(); }
+      else if (a === 'annulerJ') annulerJournal(b.dataset.ref);
       else if (a === 'grade') ouvrirGrade(id);
       else if (a === 'statut') ouvrirStatut(id);
       else if (a === 'onglet') { S.f[b.dataset.k] = b.dataset.v; dessiner(); }
