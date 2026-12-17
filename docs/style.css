@@ -1482,8 +1482,11 @@ td.acces { max-width: 420px; line-height: 1.9; }
 
 /* Citoyenneté : radiés (4 semaines sans payer) et bannis */
 .fiche-cit.fc-radie { --etat: #8a5a3a; opacity: .75; }
-.fiche-cit.fc-banni { --etat: #5c0f0a; opacity: .85; border-color: rgba(163, 39, 29, .6); }
-.fc-banni .fc-etat { color: #a3271d; }
+.fiche-cit.fc-banni { --etat: #a3271d; background-color: #e9b8a8; background-image: radial-gradient(ellipse at 50% 30%, rgba(255, 220, 205, .5), transparent 70%), radial-gradient(ellipse at 100% 100%, rgba(140, 20, 10, .35), transparent 55%), var(--grain); box-shadow: 0 0 0 2px #a3271d, 0 6px 18px rgba(120, 10, 5, .35); }
+.fiche-cit.fc-banni .fc-nom h3 { color: #7a120b; }
+.fc-banni .fc-etat { color: #8a160d; }
+.t tr.cit-banni td { background: rgba(163, 39, 29, .18); }
+.t tr.cit-banni td:first-child { box-shadow: inset 3px 0 0 #a3271d; }
 .fc-sceau.mini.fc-radie { --etat: #8a5a3a; } .fc-sceau.mini.fc-banni { --etat: #5c0f0a; }
 .fc-act .btn.danger { margin-left: auto; }
 
