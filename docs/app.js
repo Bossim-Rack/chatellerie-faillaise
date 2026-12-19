@@ -520,9 +520,7 @@
 
   // ---------- Garde ----------
   RENDUS.garde = () => {
-    const ed = niv('garde') >= 2, vue = S.f.gvue || 'effectifs';
-    const onglets = '<div class="vues g-vues">' + [['effectifs', '🛡️ Effectifs'], ['organigramme', '🏛 Organigramme']].map(o => '<button class="' + (vue === o[0] ? 'on' : '') + '" data-act="onglet" data-k="gvue" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
-    if (vue === 'organigramme') { $('page').innerHTML = entete('Garde de Faillaise', 'L\'organigramme de la garde, rempli avec les effectifs actuels.', onglets + '<button class="btn" data-act="orgaPdf">📄 Exporter en PDF</button>' + (ed ? '<button class="btn" data-act="orgaModif">✎ Modifier l\'organigramme</button>' : '')) + organigramme(); return; }
+    const ed = niv('garde') >= 2;
     const gs = gardes(), q = normal(S.f.garde || ''), fc = S.f.gcat || '', fb = S.f.gbat || '', partis = !!S.f.gpartis;
     const presents = gs.filter(g => g.statut !== 'parti');
     const cat = g => g.statut === 'absent' ? 'absent' : g.thanerie || normal(g.grade) === normal('Garde de Thannerie') ? 'thanerie' : ['recrue', 'candidat'].indexOf(normal(g.grade)) >= 0 ? 'recrues' : (infoGradeG(g.grade) || {}).grade ? 'grades' : 'gardes';
@@ -557,7 +555,9 @@
     };
     const racines = A.racines.filter(visible);
     const niveaux = [...new Set(gradesG().map(x => x.nom))];
-    $('page').innerHTML = entete('Garde de Faillaise', 'La chaîne de commandement : chacun sous son supérieur direct. Cliquez sur un nom pour voir sa fiche' + (ed ? ' ; glissez une carte sur un autre chef pour l\'y rattacher.' : '.'), onglets +
+    $('page').innerHTML = entete('Garde de Faillaise', 'La chaîne de commandement : chacun sous son supérieur direct. Cliquez sur un nom pour voir sa fiche' + (ed ? ' ; glissez une carte sur un autre chef pour l\'y rattacher.' : '.'),
+      '<button class="btn" data-act="pyrPdf" title="Télécharge la chaîne de commandement telle qu\'affichée (filtres et branches repliées compris)">📄 Exporter en PDF</button>' +
+      (ed ? '<button class="btn" data-act="orgaModif" title="Grades de la garde, bataillons…">⚙ Grades et bataillons</button>' : '') +
       '<input class="recherche" data-f="garde" placeholder="Chercher un garde…" value="' + esc(S.f.garde || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="tog" data-k="gpartis"' + (partis ? ' checked' : '') + '> Partis</label>' +
       (ed ? '<button class="btn or" data-act="ficheGarde">+ Inscrire un garde</button>' : '')) +
       '<div class="chiffres">' + [[presents.length, 'membres de la garde'], [nb('gardes'), 'gardes confirmés'], [nb('grades'), 'gradés'], [presents.filter(g => normal(g.grade) === 'recrue' && g.statut !== 'absent').length, 'recrue(s)'], [presents.filter(g => normal(g.grade) === 'candidat' && g.statut !== 'absent').length, 'candidat(s)'], [nb('thanerie'), 'gardes de thanerie'], [nb('absent'), 'absent(s)'], [fmtS(solde), 'de solde par semaine']]
@@ -682,60 +682,10 @@
         maj(await api('enregistrerFicheGarde', { id: g ? g.id : '', nom: val('gf-nom'), grade: val('gf-grade'), bataillon: val('gf-bat'), thanerie: val('gf-than'), fonction: val('gf-fonc'), incorporation: val('gf-inc'), salaire: val('gf-sal'), statut: val('gf-statut'), compte: val('gf-compte'), serment: val('gf-serment'), note: val('gf-note'), superieur: val('gf-sup') }));
         toast(g ? 'Fiche enregistrée.' : 'Garde inscrit.'); } }]) });
   }
-  /** Organigramme de la garde, d'après le réglage (modifiable), rempli avec les effectifs. */
-  function organigramme() {
-    const O = orga(), gs = gardes().filter(g => g.statut !== 'parti'), N = s => normal(s);
-    const noms = l => l.length ? l.map(g => '<span class="o-nom' + (g.statut === 'absent' ? ' abs' : '') + '">' + esc(g.nom) + '</span>').join('') : '<span class="o-vacant">à pourvoir</span>';
-    const comptes = id => S.d.membres.filter(m => m.actif && m.grade === id && !/^demo/.test(m.id));
-    const nomsC = l => l.length ? l.map(m => '<span class="o-nom">' + esc(m.nom) + '</span>').join('') : '<span class="o-vacant">à pourvoir</span>';
-    const texteNoms = t => { const l = String(t || '').split(',').map(x => x.trim()).filter(Boolean); return l.length ? l.map(x => '<span class="o-nom">' + esc(x) + '</span>').join('') : '<span class="o-vacant">—</span>'; };
-    const parGrade = (gr, l) => (l || gs).filter(g => N(g.grade) === N(gr));
-    const breche = gs.filter(g => !g.thanerie && N(g.grade) !== N('Garde de Thannerie'));
-    const marechaux = parGrade('Maréchal', breche), mar = marechaux.length ? noms(marechaux) : nomsC(comptes('marechal'));
-    const poste = (t, contenu, cls) => '<div class="o-poste' + (cls ? ' ' + cls : '') + '"><b>' + esc(t) + '</b>' + (contenu == null ? '' : '<div class="o-noms">' + contenu + '</div>') + '</div>';
-    const fil = '<i class="o-fil"></i>';
-    const placees = new Set(marechaux.concat(parGrade(O.general, breche)));
-    const ech = (libelle, contenu, n) => '<div class="o-ech"><span>' + esc(libelle) + (n > 1 ? ' <em>' + n + '</em>' : '') + '</span><div class="o-noms">' + contenu + '</div></div>';
-    const unite = u => {
-      let corps = '';
-      if (u.source === 'bataillon') {
-        const l = breche.filter(g => g.bataillon === u.valeur && !placees.has(g));
-        gradesG().filter(x => N(x.nom) !== N(O.general) && N(x.nom) !== N('Maréchal')).forEach(x => {
-          const p = parGrade(x.nom, l); p.forEach(g => placees.add(g));
-          if (p.length || x.vacant) corps += ech(x.nom, noms(p), p.length);
-        });
-        const autres = l.filter(g => !placees.has(g)); autres.forEach(g => placees.add(g));
-        if (autres.length) corps += ech('Autres', noms(autres), autres.length);
-      } else if (u.source === 'fonction') {
-        const l = breche.filter(g => N(g.fonction).indexOf(N(u.valeur)) >= 0); l.forEach(g => placees.add(g));
-        corps += ech('Titulaire', noms(l), l.length);
-      }
-      corps += (u.lignes || []).map(x => ech(x.libelle || '', texteNoms(x.noms))).join('');
-      const cls = u.source === 'bataillon' ? '' : ' aux';
-      return '<div class="o-unite' + cls + '"><div class="o-tete">' + (u.etiquette ? '<small>' + esc(u.etiquette) + '</small>' : '') + '<b>' + esc(u.titre) + '</b></div>' + corps + '</div>';
-    };
-    // les fonctions d'abord (un forestier reste dans sa case même s'il a un bataillon), puis les sections dans l'ordre affiché
-    const html = {}; O.unites.forEach((u, i) => { if (u.source === 'fonction') html[i] = unite(u); }); O.unites.forEach((u, i) => { if (u.source !== 'fonction') html[i] = unite(u); });
-    const cits = id => ((S.d.citoyens || []).find(c => c.id === id) || {}).nom;
-    const thans = (S.d.etablissements || []).filter(e => e.categorie === 'thanerie' && e.actif === '1').sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-    const thane = e => {
-      const l = gs.filter(g => g.thanerie === e.id), chefs = parGrade('Chef de la garde', l), reste = l.filter(g => chefs.indexOf(g) < 0).sort(triGardes);
-      const t = cits(e.proprietaire_id) || e.proprietaire;
-      return '<div class="o-unite than"><div class="o-tete"><small>Thane' + (t ? ' · ' + esc(t) : '') + '</small><b>' + esc(e.nom.replace(/^Th?ann?erie (de |du |d')?/i, '')) + '</b></div>' +
-        ech('Chef de la garde', noms(chefs)) + ech('Gardes', reste.length ? noms(reste) : '<span class="o-vacant">—</span>', reste.length) + '</div>';
-    };
-    const hors = breche.filter(g => !placees.has(g) && N(g.grade) !== N(O.general));
-    return '<div class="orga">' +
-      '<div class="o-chaine">' + poste('Jarl', nomsC(comptes('jarl')), 'jarl') + fil + poste('Chambellan', nomsC(comptes('chambellan'))) + fil + poste('Maréchal', mar, 'marechal') + '</div>' +
-      '<div class="o-branches"><section class="o-branche"><div class="o-titre-b">' + poste(O.general, noms(parGrade(O.general, breche))) + '<p>' + esc(O.branche) + '</p></div>' +
-        '<div class="o-unites">' + O.unites.map((u, i) => html[i]).join('') + '</div>' +
-        (hors.length ? '<p class="o-hors">Hors organigramme : ' + hors.map(g => esc(g.nom) + ' <small>(' + esc([g.grade, g.bataillon].filter(Boolean).join(', ')) + (g.statut === 'absent' ? ', absent' : '') + ')</small>').join(', ') + '</p>' : '') + '</section>' +
-      '<section class="o-branche thanes"><div class="o-titre-b"><div class="o-poste"><b>Thanes</b></div><p>Gardes des thaneries</p></div><div class="o-unites">' + thans.map(thane).join('') + '</div></section></div></div>';
-  }
-  /** Organigramme en PDF : une image fidèle de la page (html2canvas), posée sur une feuille A4 dans le sens qui lui va le mieux. */
+  /** Chaîne de commandement (vue Effectifs) en PDF : une image fidèle de l'arbre affiché (html2canvas), posée sur une feuille A4 dans le sens qui lui va le mieux. */
   let H2C = null;
-  async function organigrammePdf() {
-    const el = document.querySelector('.orga'); if (!el) return;
+  async function pyramidePdf() {
+    const el = document.querySelector('.pyramide'); if (!el) { toast('Rien à exporter : aucun garde affiché.', true); return; }
     try {
       toast('Préparation du PDF…');
       await chargerPdf();
@@ -743,19 +693,24 @@
       await H2C;
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
       const fond = getComputedStyle(document.body).backgroundColor;
-      const cv = await window.html2canvas(el, { scale: 2, backgroundColor: fond && fond !== 'rgba(0, 0, 0, 0)' ? fond : '#f3ead7', useCORS: true, logging: false, windowWidth: Math.max(el.scrollWidth + 80, 1400) });
+      const larg = Math.max(el.scrollWidth, el.clientWidth), haut0 = Math.max(el.scrollHeight, el.clientHeight);
+      const cv = await window.html2canvas(el, { scale: larg > 2400 ? 1.5 : 2, backgroundColor: fond && fond !== 'rgba(0, 0, 0, 0)' ? fond : '#f3ead7', useCORS: true, logging: false,
+        width: larg, height: haut0, windowWidth: Math.max(larg + 80, document.documentElement.clientWidth),
+        onclone: d => { const c = d.querySelector('.pyramide'); if (c) { c.style.overflow = 'visible'; c.style.width = larg + 'px'; c.style.maxWidth = 'none'; c.scrollLeft = 0; } } });
       const { jsPDF } = window.jspdf, paysage = cv.width >= cv.height;
       const doc = new jsPDF({ orientation: paysage ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
       const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), m = 8, haut = 14;
       doc.setFillColor(fond && fond !== 'rgba(0, 0, 0, 0)' ? fond : '#f3ead7'); doc.rect(0, 0, W, H, 'F');
       const rgb = (String(fond).match(/\d+/g) || [243, 234, 215]).slice(0, 3).map(Number), sombre = rgb[0] * .3 + rgb[1] * .59 + rgb[2] * .11 < 128;
       doc.setFont('times', 'bold'); doc.setFontSize(15); if (sombre) doc.setTextColor(224, 194, 122); else doc.setTextColor(60, 40, 20);
-      doc.text('Garde de Faillaise — Organigramme', m, m + 5);
+      const fil = [S.f.gcat && ({ grades: 'Gradés', gardes: 'Gardes', recrues: 'Recrues et candidats', thanerie: 'Thaneries', absent: 'Absents' })[S.f.gcat], S.f.gbat, S.f.getage && 'jusqu\'au grade ' + S.f.getage, S.f.garde && '« ' + S.f.garde + ' »'].filter(Boolean).join(' · ');
+      doc.text('Garde de Faillaise — Chaîne de commandement', m, m + 5);
+      if (fil) { doc.setFont('times', 'italic'); doc.setFontSize(9); doc.text('Filtre : ' + fil, m, m + 10); }
       doc.setFont('times', 'normal'); doc.setFontSize(9); doc.text('Effectifs au ' + new Date().toLocaleDateString('fr-FR'), W - m, m + 5, { align: 'right' });
       const r = Math.min((W - 2 * m) / cv.width, (H - m - haut) / cv.height), w = cv.width * r, h = cv.height * r;
       doc.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', (W - w) / 2, haut, w, h);
-      const j = new Date(); doc.save('Organigramme garde de Faillaise ' + j.getFullYear() + '-' + String(j.getMonth() + 1).padStart(2, '0') + '-' + String(j.getDate()).padStart(2, '0') + '.pdf');
-      toast('PDF de l\'organigramme téléchargé.');
+      const j = new Date(); doc.save('Garde de Faillaise - effectifs ' + j.getFullYear() + '-' + String(j.getMonth() + 1).padStart(2, '0') + '-' + String(j.getDate()).padStart(2, '0') + '.pdf');
+      toast('PDF de la chaîne de commandement téléchargé.');
     } catch (e) { toast(msg(e), true); }
   }
   /** Modifier l'organigramme : bataillons, cases (sections, auxiliaires, bannières…) et intitulés. */
@@ -773,13 +728,13 @@
       '<label>Remplie avec<select class="og-src">' + SRC.map(s => '<option value="' + s[0] + '"' + (u.source === s[0] ? ' selected' : '') + '>' + s[1] + '</option>').join('') + '</select></label>' +
       '<label class="og-vb">Bataillon<select class="og-vbat"></select></label><label class="og-vf">Fonction (sur la fiche)<input class="og-vfon" maxlength="40" placeholder="Ex. Forestier" value="' + esc(u.source === 'fonction' ? u.valeur : '') + '"></label></div>' +
       '<div class="og-ls">' + (u.lignes || []).map(ligneL).join('') + '</div><button type="button" class="btn petit og-l-plus">+ Ligne de noms fixes</button></div>';
-    fenetre({ titre: '🏛 Modifier l\'organigramme', large: true, html:
-      '<p class="aide">Le haut (Jarl, Chambellan, Maréchal) et les Thanes se remplissent tout seuls. Ici, vous réglez la branche de la garde : ses bataillons et ses cases.</p>' +
-      '<div class="rang">' + entree('og-gen', 'Grade du chef de la branche', O.general, 'maxlength="40"') + entree('og-br', 'Nom de la branche', O.branche, 'maxlength="60"') + '</div>' +
+    fenetre({ titre: '⚙ Grades et bataillons de la garde', large: true, html:
+      '<p class="aide">Les grades et les bataillons servent à la chaîne de commandement (vue Effectifs) et sont proposés sur les fiches des gardes.</p>' +
+      '<div class="rang" hidden>' + entree('og-gen', 'Grade du chef de la branche', O.general, 'maxlength="40"') + entree('og-br', 'Nom de la branche', O.branche, 'maxlength="60"') + '</div>' +
       '<h3>Grades de la garde</h3><p class="aide">Du plus haut au plus bas (▲▼ pour changer l\'ordre). Ils sont proposés sur les fiches ; renommer un grade renomme aussi les fiches. « À pourvoir » : la ligne reste visible dans les sections même vide. « Annexe » : dans la pyramide, ce grade forme une branche à part sous son supérieur.</p>' +
       '<div id="og-grs" class="og-grs">' + (O.grades || []).map(grLigne).join('') + '</div><button type="button" class="btn petit" id="og-gr-plus">+ Grade</button>' +
       '<h3 style="margin-top:16px">Bataillons</h3><p class="aide">Proposés sur les fiches des gardes. Renommer un bataillon renomme aussi les fiches.</p><div id="og-bats" class="og-bats">' + O.bataillons.map(batLigne).join('') + '</div><button type="button" class="btn petit" id="og-bat-plus">+ Bataillon</button>' +
-      '<h3 style="margin-top:16px">Cases de la branche</h3><div id="og-us">' + O.unites.map(carte).join('') + '</div><button type="button" class="btn" id="og-u-plus">+ Ajouter une case</button>',
+      '<div hidden><h3 style="margin-top:16px">Cases de la branche</h3><div id="og-us">' + O.unites.map(carte).join('') + '</div><button type="button" class="btn" id="og-u-plus">+ Ajouter une case</button></div>',   // ancien organigramme : gardé tel quel, plus affiché
       ouvert: () => {
         const us = $('og-us'), bats = $('og-bats');
         const nomsBats = () => [...bats.querySelectorAll('.og-bn')].map(x => x.value.trim()).filter(Boolean);
@@ -817,14 +772,14 @@
         $('og-u-plus').addEventListener('click', () => { us.insertAdjacentHTML('beforeend', carte({ etiquette: '', titre: '', source: 'aucune', lignes: [] })); synchro(); us.lastElementChild.querySelector('.og-ti').focus(); });
         synchro();
       },
-      boutons: [{ t: 'Annuler' }, { t: 'Enregistrer l\'organigramme', cls: 'or', f: async () => {
+      boutons: [{ t: 'Annuler' }, { t: 'Enregistrer', cls: 'or', f: async () => {
         const organigramme = { general: val('og-gen'), branche: val('og-br'),
           grades: [...document.querySelectorAll('#og-grs .og-gr')].map(r => ({ nom: r.querySelector('.og-gn').value.trim(), ancien: r.querySelector('.og-gn').dataset.ancien || '', couleur: r.querySelector('.og-gc').value, chevrons: Number(r.querySelector('.og-gch').value), grade: r.querySelector('.og-gg').checked, vacant: r.querySelector('.og-gv').checked, annexe: r.querySelector('.og-ga').checked })).filter(g => g.nom),
           bataillons: [...document.querySelectorAll('#og-bats .og-bn')].map(x => ({ nom: x.value.trim(), ancien: x.dataset.ancien || '' })).filter(x => x.nom),
           unites: [...document.querySelectorAll('#og-us .og-u')].map(u => { const src = u.querySelector('.og-src').value; return { etiquette: u.querySelector('.og-et').value, titre: u.querySelector('.og-ti').value, source: src,
             valeur: src === 'bataillon' ? u.querySelector('.og-vbat').value : src === 'fonction' ? u.querySelector('.og-vfon').value : '',
             lignes: [...u.querySelectorAll('.og-l')].map(l => ({ libelle: l.querySelector('.og-ll').value, noms: l.querySelector('.og-ln').value })) }; }) };
-        maj(await api('enregistrerOrganigramme', { organigramme })); toast('Organigramme enregistré.');
+        maj(await api('enregistrerOrganigramme', { organigramme })); toast('Grades et bataillons enregistrés.');
       } }] });
   }
   function ouvrirMembre(id) {
@@ -3620,7 +3575,7 @@
       else if (a === 'quitter') deconnecter('À bientôt.');
       else if (a === 'membre') ouvrirMembre(id);
       else if (a === 'ficheGarde') ouvrirFicheGarde(id);
-      else if (a === 'orgaPdf') organigrammePdf();
+      else if (a === 'pyrPdf') pyramidePdf();
       else if (a === 'orgaModif') ouvrirOrganigramme();
       else if (a === 'typesProprio') ouvrirTypesProprio();
       else if (a === 'fraisNouv') ouvrirFrais();
