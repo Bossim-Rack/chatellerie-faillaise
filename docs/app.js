@@ -522,7 +522,7 @@
   RENDUS.garde = () => {
     const ed = niv('garde') >= 2, vue = S.f.gvue || 'effectifs';
     const onglets = '<div class="vues g-vues">' + [['effectifs', '🛡️ Effectifs'], ['organigramme', '🏛 Organigramme']].map(o => '<button class="' + (vue === o[0] ? 'on' : '') + '" data-act="onglet" data-k="gvue" data-v="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
-    if (vue === 'organigramme') { $('page').innerHTML = entete('Garde de Faillaise', 'L\'organigramme de la garde, rempli avec les effectifs actuels.', onglets + (ed ? '<button class="btn" data-act="orgaModif">✎ Modifier l\'organigramme</button>' : '')) + organigramme(); return; }
+    if (vue === 'organigramme') { $('page').innerHTML = entete('Garde de Faillaise', 'L\'organigramme de la garde, rempli avec les effectifs actuels.', onglets + '<button class="btn" data-act="orgaPdf">📄 Exporter en PDF</button>' + (ed ? '<button class="btn" data-act="orgaModif">✎ Modifier l\'organigramme</button>' : '')) + organigramme(); return; }
     const gs = gardes(), q = normal(S.f.garde || ''), fc = S.f.gcat || '', fb = S.f.gbat || '', partis = !!S.f.gpartis;
     const presents = gs.filter(g => g.statut !== 'parti');
     const cat = g => g.statut === 'absent' ? 'absent' : g.thanerie || normal(g.grade) === normal('Garde de Thannerie') ? 'thanerie' : ['recrue', 'candidat'].indexOf(normal(g.grade)) >= 0 ? 'recrues' : (infoGradeG(g.grade) || {}).grade ? 'grades' : 'gardes';
@@ -731,6 +731,32 @@
         '<div class="o-unites">' + O.unites.map((u, i) => html[i]).join('') + '</div>' +
         (hors.length ? '<p class="o-hors">Hors organigramme : ' + hors.map(g => esc(g.nom) + ' <small>(' + esc([g.grade, g.bataillon].filter(Boolean).join(', ')) + (g.statut === 'absent' ? ', absent' : '') + ')</small>').join(', ') + '</p>' : '') + '</section>' +
       '<section class="o-branche thanes"><div class="o-titre-b"><div class="o-poste"><b>Thanes</b></div><p>Gardes des thaneries</p></div><div class="o-unites">' + thans.map(thane).join('') + '</div></section></div></div>';
+  }
+  /** Organigramme en PDF : une image fidèle de la page (html2canvas), posée sur une feuille A4 dans le sens qui lui va le mieux. */
+  let H2C = null;
+  async function organigrammePdf() {
+    const el = document.querySelector('.orga'); if (!el) return;
+    try {
+      toast('Préparation du PDF…');
+      await chargerPdf();
+      if (!H2C) H2C = new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'; sc.onload = ok; sc.onerror = () => { H2C = null; ko(new Error('Impossible de charger l\'outil d\'image. Vérifiez la connexion puis réessayez.')); }; document.head.appendChild(sc); });
+      await H2C;
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      const fond = getComputedStyle(document.body).backgroundColor;
+      const cv = await window.html2canvas(el, { scale: 2, backgroundColor: fond && fond !== 'rgba(0, 0, 0, 0)' ? fond : '#f3ead7', useCORS: true, logging: false, windowWidth: Math.max(el.scrollWidth + 80, 1400) });
+      const { jsPDF } = window.jspdf, paysage = cv.width >= cv.height;
+      const doc = new jsPDF({ orientation: paysage ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+      const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), m = 8, haut = 14;
+      doc.setFillColor(fond && fond !== 'rgba(0, 0, 0, 0)' ? fond : '#f3ead7'); doc.rect(0, 0, W, H, 'F');
+      const rgb = (String(fond).match(/\d+/g) || [243, 234, 215]).slice(0, 3).map(Number), sombre = rgb[0] * .3 + rgb[1] * .59 + rgb[2] * .11 < 128;
+      doc.setFont('times', 'bold'); doc.setFontSize(15); if (sombre) doc.setTextColor(224, 194, 122); else doc.setTextColor(60, 40, 20);
+      doc.text('Garde de Faillaise — Organigramme', m, m + 5);
+      doc.setFont('times', 'normal'); doc.setFontSize(9); doc.text('Effectifs au ' + new Date().toLocaleDateString('fr-FR'), W - m, m + 5, { align: 'right' });
+      const r = Math.min((W - 2 * m) / cv.width, (H - m - haut) / cv.height), w = cv.width * r, h = cv.height * r;
+      doc.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', (W - w) / 2, haut, w, h);
+      const j = new Date(); doc.save('Organigramme garde de Faillaise ' + j.getFullYear() + '-' + String(j.getMonth() + 1).padStart(2, '0') + '-' + String(j.getDate()).padStart(2, '0') + '.pdf');
+      toast('PDF de l\'organigramme téléchargé.');
+    } catch (e) { toast(msg(e), true); }
   }
   /** Modifier l'organigramme : bataillons, cases (sections, auxiliaires, bannières…) et intitulés. */
   function ouvrirOrganigramme() {
@@ -3594,6 +3620,7 @@
       else if (a === 'quitter') deconnecter('À bientôt.');
       else if (a === 'membre') ouvrirMembre(id);
       else if (a === 'ficheGarde') ouvrirFicheGarde(id);
+      else if (a === 'orgaPdf') organigrammePdf();
       else if (a === 'orgaModif') ouvrirOrganigramme();
       else if (a === 'typesProprio') ouvrirTypesProprio();
       else if (a === 'fraisNouv') ouvrirFrais();
