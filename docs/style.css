@@ -1500,3 +1500,9 @@ td.acces { max-width: 420px; line-height: 1.9; }
 .ligne-j .btn { margin-left: auto; flex: none; }
 .ligne-j.j-annule > span, .ligne-j.j-annule > b { text-decoration: line-through; opacity: .6; }
 .ligne-j .j-annulee { display: inline-block; text-decoration: none; opacity: 1; color: #c9a25a; font-size: .85em; }
+
+/* Nos stocks : quantité modifiable directement dans la liste */
+.q-ligne { width: 84px; text-align: right; padding: 4px 6px; font: inherit; font-variant-numeric: tabular-nums; background: transparent; border: 1px solid transparent; border-radius: 6px; color: inherit; }
+.q-ligne:hover { border-color: var(--trait); }
+.q-ligne:focus { border-color: var(--or, #d4a73a); background: rgba(0, 0, 0, .25); outline: none; }
+.q-ligne:disabled { opacity: .5; }

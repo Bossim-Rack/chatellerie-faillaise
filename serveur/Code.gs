@@ -135,6 +135,7 @@ const ACTIONS = {
   enregistrerClan: ['citoyennete', 2, (c, a) => enregistrerClan_(c, a)],
   supprimerClan: ['citoyennete', 2, (c, a) => supprimerClan_(c, a)],
   bannirCitoyen: ['citoyennete', 2, (c, a) => bannirCitoyen_(c, a)],
+  reinscrireCitoyen: ['citoyennete', 2, (c, a) => reinscrireCitoyen_(c, a)],
   leverBannissement: ['citoyennete', 2, (c, a) => leverBannissement_(c, a)],
   citoyensGardes: ['citoyennete', 2, (c, a) => citoyensGardes_(c, a)],
   recenserThanerie: ['citoyennete', 2, (c, a) => recenserThanerie_(c, a)],
@@ -187,6 +188,8 @@ const ACTIONS = {
   supprimerRecette: ['stocks', 2, (c, a) => supprimerRecette_(c, a)],
   transformer: ['stocks', 2, (c, a) => transformer_(c, a)],
   supprimerProduit: ['stocks', 2, (c, a) => supprimerEquipement_(c, a, true)],
+  quantiteStock: ['stocks', 2, (c, a) => quantiteStock_(c, a)],
+  fusionnerProduits: ['stocks', 2, (c, a) => fusionnerProduits_(c, a)],
   preter: ['armurerie', 2, (c, a) => preter_(c, a)],
   retourPret: ['armurerie', 2, (c, a) => retourPret_(c, a)],
   enregistrerGarde: ['planning', 2, (c, a) => enregistrerGarde_(c, a)],
@@ -1798,6 +1801,17 @@ function radierImpayes_() {
   });
   if (radies.length) journal_('Radiation automatique', 'Citoyenneté : cartes radiées', radies.length + ' citoyen(s) sans paiement depuis ' + SEMAINES_RADIATION_ + ' semaines : ' + radies.join(', '));
 }
+/** Réinscrit un citoyen radié (ou parti) : sa carte revient ; le compte des semaines impayées repart de cette semaine. */
+function reinscrireCitoyen_(qui, a) {
+  const c = lire_('Citoyens').find(x => x.id === String(a.id));
+  if (!c) throw new Error('Citoyen introuvable.');
+  if (c.banni === '1') throw new Error(c.nom + ' est banni : levez d\'abord son bannissement.');
+  if (c.actif === '1') throw new Error(c.nom + ' est déjà inscrit.');
+  Object.assign(c, { actif: '1', radie: '', reprise: lundi_(aujourdhui_()), modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Citoyens', c);
+  journal_(qui.nom, 'Citoyen réinscrit', c.nom);
+  return donnees_(qui);
+}
 /** Bannit un citoyen : sa carte est retirée et il ne peut plus être inscrit tant que le bannissement n'est pas levé. */
 function bannirCitoyen_(qui, a) {
   const c = lire_('Citoyens').find(x => x.id === String(a.id));
@@ -2874,6 +2888,34 @@ function ajusterStocks_(qui, a) {
     if (!nouveau) modifies++;
   });
   journal_(qui.nom, 'Stocks : capture d\'écran', (a.mode === 'ajouter' ? 'ajout' : 'inventaire') + ' — ' + modifies + ' produit(s) mis à jour' + (crees ? ', ' + crees + ' créé(s)' : ''));
+  return donnees_(qui);
+}
+/** Quantité changée directement dans la liste des stocks. */
+function quantiteStock_(qui, a) {
+  const e = trouver_('Equipements', a.id, 'Produit'), q = entier_(a.quantite, 0, 100000), avant = Number(e.quantite) || 0;
+  if (q < enPret_(e.id)) throw new Error('« ' + e.nom + ' » : ' + enPret_(e.id) + ' en prêt, le stock ne peut pas descendre à ' + q + '.');
+  if (q === avant) return donnees_(qui);
+  Object.assign(e, { quantite: String(q), modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Equipements', e);
+  journal_(qui.nom, 'Stocks : quantité', e.nom + ' : ' + avant + ' → ' + q);
+  return donnees_(qui);
+}
+/** Fusionne deux produits (doublon, nom anglais…) : les quantités s'additionnent dans celui qu'on garde, l'autre nom devient un « autre nom »,
+ *  et tout ce qui pointait vers le produit fondu (recettes, commandes de la Compagnie, prêts) pointe vers celui qu'on garde. */
+function fusionnerProduits_(qui, a) {
+  const g = trouver_('Equipements', a.garder, 'Produit à garder'), f = trouver_('Equipements', a.fondre, 'Produit à fusionner');
+  if (g.id === f.id) throw new Error('Choisissez deux produits différents.');
+  let al = []; try { al = JSON.parse(g.alias || '[]'); } catch (e) {}
+  let alf = []; try { alf = JSON.parse(f.alias || '[]'); } catch (e) {}
+  Object.assign(g, { quantite: String((Number(g.quantite) || 0) + (Number(f.quantite) || 0)), alias: JSON.stringify(aliasPropres_(al.concat([f.nom], alf), g.nom)),
+    valeur: Number(g.valeur) ? g.valeur : f.valeur, rachat: Number(g.rachat) ? g.rachat : f.rachat, note: g.note || f.note, modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Equipements', g);
+  const vieux = '"' + f.id + '"', neuf = '"' + g.id + '"';
+  lire_('Recettes').forEach(r => { if ((r.entrees + r.sorties).indexOf(vieux) >= 0) { r.entrees = String(r.entrees).split(vieux).join(neuf); r.sorties = String(r.sorties).split(vieux).join(neuf); ecrire_('Recettes', r); } });
+  lire_('Compagnie').forEach(c => { if (String(c.lignes).indexOf(vieux) >= 0) { c.lignes = String(c.lignes).split(vieux).join(neuf); ecrire_('Compagnie', c); } });
+  lire_('Prets').forEach(p => { if (p.equipement === f.id) { p.equipement = g.id; ecrire_('Prets', p); } });
+  supprimer_('Equipements', [f._ligne]);
+  journal_(qui.nom, 'Stocks : produits fusionnés', f.nom + ' (' + (Number(f.quantite) || 0) + ') → ' + g.nom + ' (maintenant ' + g.quantite + ')');
   return donnees_(qui);
 }
 function supprimerEquipement_(qui, a, stocks) {

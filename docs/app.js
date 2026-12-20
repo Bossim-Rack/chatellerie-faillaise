@@ -1000,6 +1000,13 @@
     const okRat = e => !rat || (rat === 'chat' ? !thanerieDe(e) : rat === 'than' ? !!thanerieDe(e) : e.thanerie === rat);
     const es = (S.d.etablissements || []).filter(e => e.categorie === cat && okRat(e) && (inactifs || e.actif === '1') && (!q || normal(e.nom + ' ' + e.type + ' ' + proprioDe(e) + ' ' + e.adresse + ' ' + entsDe(e).map(r => r.nom).join(' ') + ' ' + salariesDe(e).map(citoyen).filter(Boolean).map(c => c.nom).join(' ')).indexOf(q) >= 0))
       .sort((a, b) => (b.actif === '1') - (a.actif === '1') || a.nom.localeCompare(b.nom, 'fr'));
+    // filtre « a payé / pas encore payé » la taxe de la semaine affichée (seulement celles que la Châtellerie taxe)
+    const kPaye = page + 'Paye', fPaye = S.f[kPaye] || '';
+    const redevable = e => e.actif === '1' && sem >= debutDe(e.depuis) && !thanerieDe(e), aPaye = e => !!paiement('taxe', e.id, sem);
+    const nPaye = es.filter(e => redevable(e) && aPaye(e)).length, nImpaye = es.filter(e => redevable(e) && !aPaye(e)).length;
+    const okPaye = e => !fPaye || (redevable(e) && (fPaye === 'paye' ? aPaye(e) : !aPaye(e)));
+    const pucePaye = (v, t, n) => '<button class="puce' + (fPaye === v ? ' on' : '') + '" data-act="onglet" data-k="' + kPaye + '" data-v="' + v + '">' + t + (n == null ? '' : ' <b>' + n + '</b>') + '</button>';
+    const barrePaye = '<div class="barre-cit"><div class="puces">' + pucePaye('', 'Toutes') + pucePaye('paye', '✓ Ont payé', nPaye) + pucePaye('impaye', '⏳ Pas encore payé', nImpaye) + '</div></div>';
     let decl = 0, taxeEnc = 0, taxeDue = 0, loyEnc = 0;
     const loyHebdo = es.filter(e => e.actif === '1').reduce((t, e) => t + num(e.loyer), 0);
     const cartes = es.map(e => {
@@ -1060,7 +1067,8 @@
           return '<select class="mini" data-f="entRat" aria-label="Rattachement"><option value="">Toutes (' + tous.length + ')</option><option value="chat"' + (rat === 'chat' ? ' selected' : '') + '>🏰 Châtellerie (' + n(e => !thanerieDe(e)) + ')</option>' +
             (thans.length ? '<option value="than"' + (rat === 'than' ? ' selected' : '') + '>⚜ Toutes les thaneries (' + n(e => !!thanerieDe(e)) + ')</option>' + thans.map(t => '<option value="' + esc(t.id) + '"' + (rat === t.id ? ' selected' : '') + '>&nbsp;&nbsp;⚜ ' + esc(t.nom) + ' (' + n(e => e.thanerie === t.id) + ')</option>').join('') : '') + '</select>'; })() : '') + (cat === 'entreprise' ? '' : '<label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="' + page + '"' + (inactifs ? ' checked' : '') + '> Fermées</label>') + (ed ? '<button class="btn or" data-act="etab" data-cat="' + cat + '">+ Ajouter ' + un + '</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + decl + ' / ' + es.filter(e => e.actif === '1' && !thanerieDe(e)).length + '</b><small>déclarations cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(taxeEnc)) + '</b><small>taxes encaissées</small></div><div class="chiffre' + (taxeDue ? ' alerte' : '') + '"><b>' + esc(fmtS(taxeDue)) + '</b><small>taxes déclarées à encaisser</small></div><div class="chiffre"><b>' + esc(fmtS(loyEnc)) + '</b><small>loyers prélevés cette semaine</small></div><div class="chiffre"><b>' + esc(fmtS(loyHebdo)) + '</b><small>loyers attendus chaque semaine (prélevés automatiquement)</small></div></div>' +
-      (es.length ? '<div class="fiches-etab">' + cartes.join('') + '</div>' : vide(rat ? 'Aucune entreprise rattachée ici.' : 'Aucun établissement pour l\'instant.'));
+      barrePaye +
+      (es.some(okPaye) ? '<div class="fiches-etab">' + cartes.filter((c, i) => okPaye(es[i])).join('') + '</div>' : vide(fPaye === 'paye' ? 'Personne n\'a encore payé la taxe de cette semaine.' : fPaye === 'impaye' ? 'Tout le monde a payé la taxe de cette semaine.' : rat ? 'Aucune entreprise rattachée ici.' : 'Aucun établissement pour l\'instant.'));
   }
   RENDUS.entreprises = () => rendreEtabs('entreprises', 'entreprise');
   RENDUS.thaneries = () => rendreEtabs('thaneries', 'thanerie');
@@ -1484,7 +1492,9 @@
     const nb = { ok: 0, bientot: 0, du: 0, retard: 0, parti: 0, radie: 0, banni: 0, exempt: 0, thane: 0, cour: 0 };
     cs.forEach(c => { const e = et[c.id], m = montantCit(c); nb[classe(c)]++; if (e.retard.length) { enRetard++; du += e.retard.length * m; } const p = paiement('citoyennete', c.id, sc); if (p) semaineEnc += num(p.montant); });
     const fclan = S.f.cclan || '';
-    const liste = cs.filter(c => (!fe || classe(c) === fe || (fe === 'ok' && (classe(c) === 'bientot' || classe(c) === 'exempt' || classe(c) === 'cour'))) && (!fciv || statutCiv(c) === fciv) && (!feth || c.ethnie === feth) &&
+    const nonPaye = c => c.actif === '1' && c.banni !== '1' && !c.thanerie && c.garde !== '1' && c.cour !== '1' && montantCit(c) > 0 && !paiement('citoyennete', c.id, sc);
+    const nNonPaye = cs.filter(nonPaye).length;
+    const liste = cs.filter(c => (!fe || (fe === 'nonpaye' ? nonPaye(c) : classe(c) === fe) || (fe === 'ok' && (classe(c) === 'bientot' || classe(c) === 'exempt' || classe(c) === 'cour'))) && (!fciv || statutCiv(c) === fciv) && (!feth || c.ethnie === feth) &&
       (!fclan || (fclan === '-garde' ? c.garde === '1' : fclan === '-cour' ? c.cour === '1' : fclan === '-sans' ? !clanDe(c) : fclan === '-than' ? !!c.thanerie : fclan.indexOf('th:') === 0 ? c.thanerie === fclan.slice(3) : c.clan === fclan)));
     const ETATS = { ok: ['✓', 'En règle'], bientot: ['⌛', 'Échéance proche'], du: ['!', 'À payer cette semaine'], retard: ['✗', 'En retard'], parti: ['–', 'Parti'], radie: ['✗', 'Radié · 4 semaines sans payer'], banni: ['⛔', 'Banni de la Châtellerie'], exempt: ['🛡', 'Citoyenneté offerte'], thane: ['⚜', 'Paie au thane de sa thanerie'], cour: ['👑', 'Membre de la cour · toujours à jour'] };
     const badgesCit = c => (thanDe(c) ? '<span class="civ than-c" title="Citoyen de la thanerie ' + esc(thanDe(c).nom) + ' : il paie sa citoyenneté au thane">⚜ ' + esc(thanDe(c).nom) + '</span>' : '') + (c.garde === '1' ? '<span class="civ garde-c" title="Garde de la châtellerie : citoyenneté offerte">🛡 Garde</span>' : '') + (c.cour === '1' ? '<span class="civ cour-c" title="Membre de la cour : citoyenneté offerte, toujours à jour">👑 Cour</span>' : '') + (clanDe(c) ? '<span class="civ clan-c' + (clanDe(c).banneret === '1' ? ' banneret' : '') + '" title="Clan ' + esc(clanDe(c).nom) + (clanDe(c).banneret === '1' ? ' (banneret)' : '') + '">' + (clanDe(c).banneret === '1' ? '⚑ ' : '') + esc(clanDe(c).nom) + '</span>' : '');
@@ -1509,7 +1519,10 @@
         (() => { const l = logementsDe(c); return l.length ? '<p class="fc-logis">' + l.map(h => { const L = infoLieu(h), r = retardLoyer(h);
           return '<span title="Loyer ' + esc(fmtS(L.loyer)) + ' par semaine · ' + (L.doleance ? 'payé aux doléances' : 'prélevé automatiquement') + '">🏠 ' + esc(h.nom) + ' <small>' + esc(fmtS(L.loyer)) + '/sem. · ' + (L.doleance ? '📜 doléances' + (r.length ? ' · <b class="negatif">' + r.length + ' sem. en retard</b>' : ' · à jour') : '🔁 auto') + '</small></span>'; }).join('') + '</p>' : ''; })() +
         '<p class="fc-etat">' + (c.banni === '1' ? '⛔ <b>Banni</b> le ' + esc(fmtJ(c.ban_le)) + (c.ban_par ? ' par ' + esc(c.ban_par) : '') + ' · ' + esc(c.ban_motif || '') : c.actif !== '1' && c.radie ? '✗ <b>Carte radiée</b> le ' + esc(fmtJ(c.radie)) + ' : 4 semaines sans payer' : ligneEtat + alerteRadiation(c)) + '</p>' + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
-        (ed ? '<div class="fc-act">' + (c.actif === '1' && m ? '<button class="btn petit or" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser</button>' : '') + '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '">✎ Fiche</button>' + boutonBan(c) + '</div>' : '') + '</article>';
+        (ed ? '<div class="fc-act">' + (c.actif === '1' && m && !paiement('citoyennete', c.id, sc) ? '<button class="btn petit or" data-act="paieSem" data-id="' + esc(c.id) + '" title="Encaisse ' + esc(fmtS(m)) + ' pour la semaine en cours, sans ouvrir de fenêtre">✓ Payé cette semaine</button>' : '') +
+          (c.actif === '1' && m ? '<button class="btn petit" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser…</button>' : '') +
+          (c.actif !== '1' && c.radie && c.banni !== '1' ? '<button class="btn petit or" data-act="reinscrire" data-id="' + esc(c.id) + '" title="Lui rend sa carte : le compte des 4 semaines repart de cette semaine">↺ Réinscrire</button>' : '') +
+          '<button class="btn petit" data-act="citoyen" data-id="' + esc(c.id) + '">✎ Fiche</button>' + boutonBan(c) + '</div>' : '') + '</article>';
     };
     const ligne = c => {
       const e = et[c.id], m = montantCit(c), k = classe(c);
@@ -1525,7 +1538,7 @@
       '<input class="recherche" data-f="cit" placeholder="Chercher un citoyen…" value="' + esc(S.f.cit || '') + '"><label class="case" style="margin:0"><input type="checkbox" data-act="inactifs" data-p="cit"' + (inactifs ? ' checked' : '') + '> Partis et radiés</label>' + (ed ? '<button class="btn or" data-act="citoyen">+ Inscrire un citoyen</button>' : '')) +
       bandeauThanerie(fclan, sc, ed) + gardesSansCarte(ed) +
       '<div class="chiffres"><div class="chiffre"><b>' + cs.filter(c => c.actif === '1').length + '</b><small>citoyens inscrits · dont ' + cs.filter(c => c.actif === '1' && statutCiv(c) === 'noble').length + ' noble(s)</small></div><div class="chiffre"><b>' + esc(fmtS(semaineEnc)) + '</b><small>encaissé pour la semaine en cours</small></div><div class="chiffre' + (enRetard ? ' alerte' : '') + '"><b>' + enRetard + '</b><small>citoyens en retard</small></div><div class="chiffre' + (du ? ' alerte' : '') + '"><b>' + esc(fmtS(du)) + '</b><small>total des retards</small></div></div>' +
-      '<div class="barre-cit"><div class="puces">' + filtre('', 'Tous', cs.length) + filtre('ok', 'En règle', nb.ok + nb.bientot + nb.exempt + nb.cour) + filtre('bientot', 'Échéance proche', nb.bientot) + filtre('du', 'À payer', nb.du) + filtre('retard', 'En retard', nb.retard) + (nb.thane ? filtre('thane', '⚜ Thaneries', nb.thane) : '') + (nb.radie ? filtre('radie', '✗ Radiés', nb.radie) : '') + (nb.banni ? filtre('banni', '⛔ Bannis', nb.banni) : '') + '</div>' +
+      '<div class="barre-cit"><div class="puces">' + filtre('', 'Tous', cs.length) + filtre('ok', 'En règle', nb.ok + nb.bientot + nb.exempt + nb.cour) + filtre('bientot', 'Échéance proche', nb.bientot) + filtre('nonpaye', '⏳ Pas payé cette semaine', nNonPaye) + filtre('du', 'À payer', nb.du) + filtre('retard', 'En retard', nb.retard) + (nb.thane ? filtre('thane', '⚜ Thaneries', nb.thane) : '') + (nb.radie ? filtre('radie', '✗ Radiés', nb.radie) : '') + (nb.banni ? filtre('banni', '⛔ Bannis', nb.banni) : '') + '</div>' +
         '<div class="filtres-civ"><select class="mini" data-f="cciv" aria-label="Statut civil"><option value="">Nobles et roturiers</option><option value="noble"' + (fciv === 'noble' ? ' selected' : '') + '>Nobles (' + cs.filter(c => statutCiv(c) === 'noble').length + ')</option><option value="roturier"' + (fciv === 'roturier' ? ' selected' : '') + '>Roturiers (' + cs.filter(c => statutCiv(c) === 'roturier').length + ')</option></select>' +
         '<select class="mini" data-f="cclan" aria-label="Clan"><option value="">Tous les clans</option><option value="-garde"' + (fclan === '-garde' ? ' selected' : '') + '>🛡 Gardes (' + cs.filter(c => c.garde === '1').length + ')</option><option value="-cour"' + (fclan === '-cour' ? ' selected' : '') + '>👑 Membres de la cour (' + cs.filter(c => c.cour === '1').length + ')</option><option value="-sans"' + (fclan === '-sans' ? ' selected' : '') + '>Sans clan</option>' +
           ((S.d.thanCit || []).some(t => cs.some(c => c.thanerie === t.id)) ? '<option value="-than"' + (fclan === '-than' ? ' selected' : '') + '>⚜ Citoyens des thaneries (' + cs.filter(c => c.thanerie).length + ')</option>' + (S.d.thanCit || []).filter(t => cs.some(c => c.thanerie === t.id)).map(t => '<option value="th:' + esc(t.id) + '"' + (fclan === 'th:' + t.id ? ' selected' : '') + '>⚜ ' + esc(t.nom) + ' (' + cs.filter(c => c.thanerie === t.id).length + ')</option>').join('') : '') +
@@ -2563,6 +2576,35 @@
     return (S.d.equipements || []).filter(e => (!fam || familleDe(e) === fam) && (!q || normal(e.nom + ' ' + familleDe(e) + ' ' + (e.categorie || '') + ' ' + (e.note || '')).indexOf(q) >= 0))
       .sort((a, b) => familleDe(a).localeCompare(familleDe(b), 'fr') || a.nom.localeCompare(b.nom, 'fr'));
   }
+  /** Quantité modifiée directement dans la liste : enregistrée dès qu'on valide (Entrée ou sortie du champ). */
+  document.addEventListener('change', async ev => {
+    const i = ev.target.closest && ev.target.closest('.q-ligne'); if (!i) return;
+    const v = i.value.trim();
+    if (v === '' || !/^\d+$/.test(v)) { i.value = i.dataset.avant; toast('Quantité invalide : un nombre entier, 0 ou plus.', true); return; }
+    if (v === i.dataset.avant) return;
+    i.disabled = true;
+    try { const nom = ((S.d.equipements || []).find(x => x.id === i.dataset.id) || {}).nom || ''; maj(await api('quantiteStock', { id: i.dataset.id, quantite: v })); toast(nom + ' : ' + i.dataset.avant + ' → ' + v); }
+    catch (e) { i.value = i.dataset.avant; i.disabled = false; toast(msg(e), true); }
+  });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('q-ligne')) { ev.preventDefault(); ev.target.blur(); } });
+  /** Fusionner deux fiches du même produit : on choisit celle qu'on garde, l'autre s'y ajoute (quantité + nom en « autre nom »). */
+  function ouvrirFusion() {
+    const ps = (S.d.equipements || []).filter(e => e.famille !== 'Armurerie').sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+    const opts = sel => '<option value="">— choisir —</option>' + ps.map(e => '<option value="' + esc(e.id) + '"' + (sel === e.id ? ' selected' : '') + '>' + esc(e.nom) + ' — ' + e.quantite + ' (' + esc(e.famille || '') + ')</option>').join('');
+    fenetre({ titre: '🔗 Fusionner deux produits', html: '<p class="aide">Pour un doublon (« Fil » et « Bobine de fil », un nom anglais…). Les quantités s\'additionnent dans le produit gardé, le nom de l\'autre devient un « autre nom » (reconnu sur les captures), et ses recettes, commandes et prêts passent sur le produit gardé.</p>' +
+      '<input class="recherche" id="fu-q" placeholder="Filtrer les listes…" style="width:100%;margin-bottom:8px">' +
+      champ('fu-f', 'Produit à fusionner (il disparaît)', '<select id="fu-f">' + opts('') + '</select>') +
+      champ('fu-g', 'Dans le produit à garder', '<select id="fu-g">' + opts('') + '</select>') + '<p class="aide" id="fu-bilan"></p>',
+      ouvert: () => {
+        const bilan = () => { const f = ps.find(e => e.id === $('fu-f').value), g = ps.find(e => e.id === $('fu-g').value);
+          $('fu-bilan').innerHTML = f && g ? (f.id === g.id ? '<b class="negatif">Choisissez deux produits différents.</b>' : '<b>' + esc(g.nom) + '</b> passera à <b>' + (num(g.quantite) + num(f.quantite)) + '</b> (' + g.quantite + ' + ' + f.quantite + ') ; « ' + esc(f.nom) + ' » disparaîtra.') : ''; };
+        $('fu-f').addEventListener('change', bilan); $('fu-g').addEventListener('change', bilan);
+        $('fu-q').addEventListener('input', () => { const q = normal($('fu-q').value); ['fu-f', 'fu-g'].forEach(id => [...$(id).options].forEach(o => { if (o.value) o.hidden = !!q && normal(o.textContent).indexOf(q) < 0 && o.value !== $(id).value; })); });
+      },
+      boutons: [{ t: 'Annuler' }, { t: '🔗 Fusionner', cls: 'or', f: async () => {
+        if (!val('fu-f') || !val('fu-g')) throw new Error('Choisissez les deux produits.');
+        maj(await api('fusionnerProduits', { fondre: val('fu-f'), garder: val('fu-g') })); toast('Produits fusionnés.'); } }] });
+  }
   RENDUS.stocks = () => {
     const ed = niv('stocks') >= 2, tous = S.d.equipements || [], l = produitsStock(), fam = S.f.stfam || '';
     const pieces = tous.reduce((t, e) => t + e.quantite, 0), valeur = tous.reduce((t, e) => t + e.quantite * e.valeur, 0);
@@ -2576,12 +2618,12 @@
       g.forEach(e => {
         const pr = estArmurerie(e) ? enPret(e.id) : 0;
         lignes.push('<tr' + (e.quantite ? '' : ' class="inactif"') + '><td><b>' + esc(e.nom) + '</b>' + (e.note ? '<br><small>' + esc(e.note) + '</small>' : '') + '</td><td>' + esc(f) + '</td><td>' + esc(e.categorie || '') + '</td>' +
-          '<td class="num">' + e.quantite + (pr ? '<br><small>dont ' + pr + ' en prêt</small>' : '') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.valeur)) : '—') + '</td><td class="num">' + (e.rachat ? esc(fmtS(e.rachat)) : '—') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.quantite * e.valeur)) : '—') + '</td>' +
+          '<td class="num">' + (ed ? '<input class="q-ligne" type="number" min="0" step="1" value="' + e.quantite + '" data-id="' + esc(e.id) + '" data-avant="' + e.quantite + '" title="Modifier la quantité (Entrée pour valider)" aria-label="Quantité de ' + esc(e.nom) + '">' : e.quantite) + (pr ? '<br><small>dont ' + pr + ' en prêt</small>' : '') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.valeur)) : '—') + '</td><td class="num">' + (e.rachat ? esc(fmtS(e.rachat)) : '—') + '</td><td class="num">' + (e.valeur ? esc(fmtS(e.quantite * e.valeur)) : '—') + '</td>' +
           (ed ? '<td class="act"><button class="btn petit" data-act="produit" data-id="' + esc(e.id) + '">Modifier</button></td>' : '') + '</tr>');
       });
     });
     $('page').innerHTML = entete('Nos stocks', 'Tout ce que contiennent les coffres de la Châtellerie. La page Armurerie ne montre que les produits de la catégorie « Armurerie » (et gère leurs prêts).',
-      '<input class="recherche" data-f="stq" placeholder="Chercher un produit…" value="' + esc(S.f.stq || '') + '"><button class="btn" data-act="exportStocks">⬇ PDF</button>' + (ed ? '<button class="btn" data-act="captureStocks" title="Lire une capture d\'écran de l\'inventaire (F12) et mettre les stocks à jour">📷 Depuis une capture</button><button class="btn" data-act="produit">+ Ajouter un produit</button><button class="btn" data-act="transfo" title="Transformer des produits avec une recette (ex. minerai + charbon → lingot)">⚗ Transformation de produit</button><button class="btn or" data-act="echange" title="Racheter ou vendre des produits : les stocks et le coffre sont mis à jour">🔁 Rachat / vente</button>' : '')) +
+      '<input class="recherche" data-f="stq" placeholder="Chercher un produit…" value="' + esc(S.f.stq || '') + '"><button class="btn" data-act="exportStocks">⬇ PDF</button>' + (ed ? '<button class="btn" data-act="fusionProduits" title="Réunir deux fiches du même produit (doublon, nom anglais…)">🔗 Fusionner deux produits</button>' : '') + (ed ? '<button class="btn" data-act="captureStocks" title="Lire une capture d\'écran de l\'inventaire (F12) et mettre les stocks à jour">📷 Depuis une capture</button><button class="btn" data-act="produit">+ Ajouter un produit</button><button class="btn" data-act="transfo" title="Transformer des produits avec une recette (ex. minerai + charbon → lingot)">⚗ Transformation de produit</button><button class="btn or" data-act="echange" title="Racheter ou vendre des produits : les stocks et le coffre sont mis à jour">🔁 Rachat / vente</button>' : '')) +
       (fams.length > 1 ? '<div class="onglets-s">' + [['', 'Tout', tous.length]].concat(fams.map(f => [f, f, parFam[f]])).map(o => '<button class="' + (fam === o[0] ? 'on' : '') + '" data-act="stockFam" data-v="' + esc(o[0]) + '">' + esc(o[1]) + ' <small>' + o[2] + '</small></button>').join('') + '</div>' : '') +
       (l.length ? tableau([['Produit'], ['Catégorie'], ['Type'], ['Quantité', 'num'], ['Valeur unitaire', 'num'], ['Prix de rachat', 'num'], ['Valeur', 'num']].concat(ed ? [['', 'act']] : []), lignes)
         : vide(tous.length ? 'Aucun produit ne correspond.' : 'Les coffres sont vides : ajoutez un premier produit.'));
@@ -3625,6 +3667,10 @@
       else if (a === 'bannir') bannirCit(id);
       else if (a === 'leverBan') leverBan(id);
       else if (a === 'encCit') encaisserCit(id);
+      else if (a === 'paieSem') { const c = (S.d.citoyens || []).find(x => x.id === id); b.disabled = true;
+        try { maj(await api('encaisserCitoyennete', { citoyen: id, semaines: [semCour()] })); toast((c ? c.nom : 'Citoyen') + ' : semaine encaissée (' + fmtS(montantCit(c)) + ').'); } catch (e) { b.disabled = false; toast(msg(e), true); } }
+      else if (a === 'reinscrire') { const c = (S.d.citoyens || []).find(x => x.id === id); b.disabled = true;
+        try { maj(await api('reinscrireCitoyen', { id })); toast((c ? c.nom : 'Citoyen') + ' est réinscrit : sa carte est de retour.'); } catch (e) { b.disabled = false; toast(msg(e), true); } }
       else if (a === 'clan') ouvrirClan(id);
       else if (a === 'citGardes') { const d = await api('citoyensGardes', {}); maj(d); toast(d.resultat ? d.resultat.creees + ' carte(s) créée(s), ' + d.resultat.marquees + ' marquée(s) « garde ».' : 'Cartes des gardes à jour.'); }
       else if (a === 'recenser') recenser(id);
@@ -3670,6 +3716,7 @@
       else if (a === 'exportStocks') exporterStocks();
       else if (a === 'captureStocks') ouvrirCapture();
       else if (a === 'transfo') ouvrirTransformation();
+      else if (a === 'fusionProduits') ouvrirFusion();
       else if (a === 'preter') ouvrirPret(id);
       else if (a === 'retour') retourPret(id, b.dataset.e);
       else if (a === 'exportTresor') exporterTresor();
