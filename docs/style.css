@@ -1506,3 +1506,14 @@ td.acces { max-width: 420px; line-height: 1.9; }
 .q-ligne:hover { border-color: var(--trait); }
 .q-ligne:focus { border-color: var(--or, #d4a73a); background: rgba(0, 0, 0, .25); outline: none; }
 .q-ligne:disabled { opacity: .5; }
+
+/* ---------- Contraventions ---------- */
+.cv-qui { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 8px; }
+.cv-gardes { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 10px; max-height: 210px; overflow-y: auto; border: 1px solid var(--trait); border-radius: 8px; padding: 6px 8px; margin-top: 6px; }
+.cv-gardes .case { margin: 0; display: flex; align-items: flex-start; gap: 7px; padding: 3px 0; line-height: 1.2; }
+.cv-gardes .case input { margin-top: 2px; }
+.cv-gardes .case small { display: block; font-size: .78rem; }
+.cv-gardes .case[hidden] { display: none; }
+.cv-gardes input:disabled + * , .cv-gardes label:has(input:disabled) { opacity: .45; }
+td.cv-motif { max-width: 340px; white-space: pre-wrap; }
+.fc-contra { margin: 4px 0 0; font-size: .85rem; }

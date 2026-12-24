@@ -51,11 +51,12 @@ const TABLES = {
   Reglages: ['id', 'valeur'],
   Journal: ['date', 'par', 'action', 'detail', 'ref', 'annule'],   // ref : action d'origine (voir Annulations) ; annule : « annulée le … par … »
   Annulations: ['id', 'quand', 'par', 'changes', 'annule'],   // ce qu'une action a changé (avant / après), pour pouvoir l'annuler depuis le Journal
-  Recettes: ['id', 'nom', 'entrees', 'sorties', 'note', 'modifie_par', 'modifie_le']   // transformation de produits : entrees / sorties = JSON [{ produit, quantite }] (ex. 6 minerais d'or + 6 charbons → 1 lingot d'or)
+  Recettes: ['id', 'nom', 'entrees', 'sorties', 'note', 'modifie_par', 'modifie_le'],
+  Contraventions: ['id', 'date', 'citoyen', 'nom', 'motif', 'montant', 'auteur', 'auteur_nom', 'participants', 'payee', 'mouvement', 'par', 'le', 'modifie_par', 'modifie_le']   // amendes de la garde : citoyen = id de la carte citoyen (vide = étranger, nom libre) ; auteur = fiche de garde qui a verbalisé ; participants = JSON [{ id, nom }] des gardes présents ; payee = '1' quand le montant est entré au coffre (mouvement = ligne du Trésor)   // transformation de produits : entrees / sorties = JSON [{ produit, quantite }] (ex. 6 minerais d'or + 6 charbons → 1 lingot d'or)
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
-const PAGES = ['garde', 'inventaire', 'missions', 'planning', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
+const PAGES = ['garde', 'contraventions', 'inventaire', 'missions', 'planning', 'armurerie', 'salaires', 'frais', 'justice', 'lois', 'prison', 'recherches', 'entreprises', 'thaneries', 'maisons', 'citoyennete', 'stocks', 'tresor', 'bilan', 'monnaie', 'compagnie', 'annonces', 'comptes', 'journal', 'admin'];
 /** Droits proposés pour les pages ajoutées après coup, tant que le Jarl ne les a pas réglés lui-même pour ce grade. */
 const DROITS_NOUVEAUX = {
   intendant: { inventaire: 2, stocks: 2, lois: 2, planning: 2, armurerie: 2, justice: 2, prison: 2, recherches: 2, bilan: 2, annonces: 2 },
@@ -160,6 +161,9 @@ const ACTIONS = {
   enregistrerAffaire: ['justice', 2, (c, a) => enregistrerAffaire_(c, a)],
   supprimerAffaire: ['justice', 2, (c, a) => supprimerAffaire_(c, a)],
   encaisserAmende: ['justice', 2, (c, a) => encaisserAmende_(c, a)],
+  enregistrerContravention: ['contraventions', 2, (c, a) => enregistrerContravention_(c, a)],
+  encaisserContravention: ['contraventions', 2, (c, a) => encaisserContravention_(c, a)],
+  supprimerContravention: ['contraventions', 2, (c, a) => supprimerContravention_(c, a)],
   enregistrerLoi: ['lois', 2, (c, a) => enregistrerLoi_(c, a)],
   supprimerLoi: ['lois', 2, (c, a) => supprimerLoi_(c, a)],
   enregistrerDetention: ['prison', 2, (c, a) => enregistrerDetention_(c, a)],
@@ -505,7 +509,9 @@ function grades_() {
   return lire_('Grades').map(g => {
     let d = {}; try { d = JSON.parse(g.droits || '{}'); } catch (e) { d = {}; }
     const prop = DROITS_NOUVEAUX[g.id] || {};
-    const droits = {}; PAGES.forEach(p => { droits[p] = g.systeme === '1' ? 2 : Math.max(0, Math.min(2, Number(d[p] !== undefined ? d[p] : prop[p]) || 0)); });
+    // Contraventions (ajoutées le 24/12) : tant que ce n'est pas réglé, un grade de la garde peut verbaliser, les autres ont le même accès qu'à la page Garde
+    const defaut = p => p === 'contraventions' && prop[p] === undefined ? (g.garde === '1' ? 2 : d.garde) : prop[p];
+    const droits = {}; PAGES.forEach(p => { droits[p] = g.systeme === '1' ? 2 : Math.max(0, Math.min(2, Number(d[p] !== undefined ? d[p] : defaut(p)) || 0)); });
     return { id: g.id, nom: g.nom, rang: Number(g.rang) || 0, salaire: Number(g.salaire) || 0, garde: g.garde === '1', couleur: g.couleur || '#7f8c8d', droits, systeme: g.systeme === '1', echelons: echelons_(g) };
   }).sort((a, b) => b.rang - a.rang);
 }
@@ -682,7 +688,8 @@ function donnees_(c) {
       .sort((p, q) => (p.date + p.heure).localeCompare(q.date + q.heure));
   }
   if (voit('frais')) d.frais = lire_('Frais').filter(x => peutValiderFrais_(c) || x.membre === c.id).map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 })).sort((a, b) => String(b.le).localeCompare(String(a.le)));
-  if (voit('garde') || voit('salaires')) d.gardes = lire_('Gardes').map(sans_);
+  if (voit('garde') || voit('salaires') || voit('contraventions')) d.gardes = lire_('Gardes').map(sans_);
+  if (voit('contraventions')) d.contraventions = lire_('Contraventions').map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0, participants: json_(x.participants, []), payee: x.payee === '1' })).sort((a, b) => (b.date + b.le).localeCompare(a.date + a.le));
   if (voit('garde')) d.organigramme = organigramme_();
   if (voit('maisons')) d.typesProprio = typesProprio_();
   if (voit('salaires')) d.gardesDepuis = lundiFr_((lire_('Reglages').find(r => r.id === 'gardes_import') || {}).valeur);
@@ -705,7 +712,7 @@ function donnees_(c) {
     d.thanCit = lire_('Etablissements').filter(e => e.categorie === 'thanerie').map(e => ({ id: e.id, nom: e.nom, actif: e.actif, thane: cn[e.proprietaire_id] || e.proprietaire || '' }));
     d.recensements = lire_('Recensements').map(r => Object.assign(sans_(r), { payes: json_(r.payes, []) }));
   }
-  else if (voit('entreprises') || voit('thaneries') || voit('maisons')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
+  else if (voit('entreprises') || voit('thaneries') || voit('maisons') || voit('contraventions')) d.citoyens = lire_('Citoyens').map(x => ({ id: x.id, nom: x.nom, actif: x.actif, fonction: x.fonction, statut: x.statut, ethnie: x.ethnie }));   // pour choisir propriétaires et salariés
   const typesVus = { taxe: voit('entreprises') || voit('thaneries') || bil, loyer_etab: voit('entreprises') || voit('thaneries') || bil, loyer_maison: voit('maisons') || bil, citoyennete: voit('citoyennete') || bil, salaire: voit('salaires') || bil, amende: voit('justice') || bil, taxe_empire: voit('tresor') || bil };
   // loyers des entreprises installées sur un lieu du plan : visibles depuis la page Maisons (carte « Loyers perçus »)
   const entsLieux = {}; if (voit('maisons')) lire_('Maisons').forEach(h => { if (h.etab) entsLieux[h.etab] = true; });
@@ -2270,6 +2277,71 @@ function encaisserAmende_(qui, a) {
   const inf = json_(af.infractions, []).map(x => x.nom).join(', ');
   payer_(qui, 'amende', af.id, lundi_(aujourdhui_()), m, 'Amende : ' + af.personne + (inf ? ' (' + inf + ')' : ''), a.note);
   journal_(qui.nom, 'Amende encaissée', af.personne + ' : ' + m + ' septimes');
+  return donnees_(qui);
+}
+
+// ---------- Contraventions (page de la garde) ----------
+// Une amende donnée par la garde à un citoyen (sa carte) ou à un étranger. Payée : le montant entre au coffre
+// (Trésor, catégorie « Amendes »). Modifier le montant d'une amende payée corrige la ligne du coffre ; la supprimer la retire.
+function libelleContravention_(o) { return 'Contravention : ' + o.nom + ' — ' + o.motif; }
+function enregistrerContravention_(qui, a) {
+  const ex = a.id ? trouver_('Contraventions', a.id, 'Contravention') : null;
+  const o = ex ? Object.assign({}, ex) : { id: uid_('cv'), payee: '', mouvement: '', par: qui.nom, le: maintenant_() };
+  if (a.citoyen) {
+    const c = lire_('Citoyens').find(x => x.id === String(a.citoyen));
+    if (!c) throw new Error('Carte citoyen introuvable.');
+    o.citoyen = c.id; o.nom = c.nom;
+  } else {
+    o.citoyen = ''; o.nom = texte_(a.nom, 60) || 'Étranger inconnu';
+  }
+  o.motif = texte_(a.motif, 500);
+  if (!o.motif) throw new Error('Décrivez ce qui justifie l\'amende.');
+  const montant = montant_(a.montant, 'Montant');
+  if (!(montant > 0)) throw new Error('Indiquez le montant de l\'amende.');
+  o.montant = String(montant);
+  const date = dateValide_(a.date) || aujourdhui_();
+  if (date > aujourdhui_()) throw new Error('La date ne peut pas être dans le futur.');
+  o.date = date;
+  const gs = lire_('Gardes');
+  const auteur = gs.find(g => g.id === String(a.auteur || ''));
+  if (!auteur) throw new Error('Indiquez le garde qui a mis l\'amende.');
+  o.auteur = auteur.id; o.auteur_nom = auteur.nom;
+  const vus = {};
+  o.participants = JSON.stringify((Array.isArray(a.participants) ? a.participants : []).map(String)
+    .filter(id => id !== auteur.id && !vus[id] && (vus[id] = true))
+    .map(id => gs.find(g => g.id === id)).filter(Boolean).slice(0, 30).map(g => ({ id: g.id, nom: g.nom })));
+  Object.assign(o, { modifie_par: qui.nom, modifie_le: maintenant_() });
+  // le coffre
+  const t = o.mouvement ? lire_('Tresor').find(x => x.id === o.mouvement) : null;
+  if (a.payee && !t) {
+    o.mouvement = mouvement_(qui, 'entree', 'Amendes', montant, libelleContravention_(o), lundi_(o.date), 'contravention-' + o.id).id;
+    o.payee = '1';
+  } else if (a.payee && t) {
+    Object.assign(t, { montant: String(montant), libelle: texte_(libelleContravention_(o), 200) }); ecrire_('Tresor', t);
+  } else if (!a.payee && t) {
+    if (ex && ex.payee === '1' && !a.retirerCoffre) throw new Error('Cette amende est déjà entrée au coffre.');
+    supprimer_('Tresor', [t._ligne]); o.mouvement = ''; o.payee = '';
+  } else { o.mouvement = ''; o.payee = a.payee ? '1' : ''; }
+  ecrire_('Contraventions', o);
+  journal_(qui.nom, ex ? 'Contravention modifiée' : 'Contravention', o.nom + (o.citoyen ? '' : ' (étranger)') + ' : ' + montant + ' septimes — ' + o.motif +
+    ' · verbalisé par ' + o.auteur_nom + (json_(o.participants, []).length ? ' avec ' + json_(o.participants, []).map(x => x.nom).join(', ') : '') + (o.payee === '1' ? ' · payée' : ' · à encaisser'));
+  return donnees_(qui);
+}
+function encaisserContravention_(qui, a) {
+  const o = trouver_('Contraventions', a.id, 'Contravention');
+  if (o.payee === '1') throw new Error('Cette amende est déjà payée.');
+  o.mouvement = mouvement_(qui, 'entree', 'Amendes', Number(o.montant), libelleContravention_(o), lundi_(aujourdhui_()), 'contravention-' + o.id).id;
+  Object.assign(o, { payee: '1', modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Contraventions', o);
+  journal_(qui.nom, 'Contravention encaissée', o.nom + ' : ' + o.montant + ' septimes');
+  return donnees_(qui);
+}
+function supprimerContravention_(qui, a) {
+  const o = trouver_('Contraventions', a.id, 'Contravention');
+  const t = o.mouvement ? lire_('Tresor').find(x => x.id === o.mouvement) : null;
+  if (t) supprimer_('Tresor', [t._ligne]);
+  supprimer_('Contraventions', [lire_('Contraventions').find(x => x.id === o.id)._ligne]);
+  journal_(qui.nom, 'Contravention supprimée', o.nom + ' : ' + o.montant + ' septimes — ' + o.motif + (t ? ' (retirée du coffre)' : ''));
   return donnees_(qui);
 }
 
