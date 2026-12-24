@@ -1517,3 +1517,6 @@ td.acces { max-width: 420px; line-height: 1.9; }
 .cv-gardes input:disabled + * , .cv-gardes label:has(input:disabled) { opacity: .45; }
 td.cv-motif { max-width: 340px; white-space: pre-wrap; }
 .fc-contra { margin: 4px 0 0; font-size: .85rem; }
+.cv-regle { display: flex; flex-direction: column; gap: 4px; }
+.cv-regle .case { margin: 0; }
+#cv-p-saisie { border-left: 3px solid var(--or, #d4a73a); padding-left: 12px; margin: 6px 0 4px; }

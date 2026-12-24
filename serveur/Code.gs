@@ -52,7 +52,7 @@ const TABLES = {
   Journal: ['date', 'par', 'action', 'detail', 'ref', 'annule'],   // ref : action d'origine (voir Annulations) ; annule : « annulée le … par … »
   Annulations: ['id', 'quand', 'par', 'changes', 'annule'],   // ce qu'une action a changé (avant / après), pour pouvoir l'annuler depuis le Journal
   Recettes: ['id', 'nom', 'entrees', 'sorties', 'note', 'modifie_par', 'modifie_le'],
-  Contraventions: ['id', 'date', 'citoyen', 'nom', 'motif', 'montant', 'auteur', 'auteur_nom', 'participants', 'payee', 'mouvement', 'par', 'le', 'modifie_par', 'modifie_le']   // amendes de la garde : citoyen = id de la carte citoyen (vide = étranger, nom libre) ; auteur = fiche de garde qui a verbalisé ; participants = JSON [{ id, nom }] des gardes présents ; payee = '1' quand le montant est entré au coffre (mouvement = ligne du Trésor)   // transformation de produits : entrees / sorties = JSON [{ produit, quantite }] (ex. 6 minerais d'or + 6 charbons → 1 lingot d'or)
+  Contraventions: ['id', 'date', 'citoyen', 'nom', 'motif', 'montant', 'auteur', 'auteur_nom', 'participants', 'payee', 'mouvement', 'par', 'le', 'modifie_par', 'modifie_le', 'saisie', 'echeance', 'saisie_etat', 'saisie_le', 'saisie_par']   // saisie = JSON [{ nom, valeur }] des objets pris en garantie quand la personne ne peut pas payer ; echeance = date limite pour payer et les récupérer ; saisie_etat : gardee | rendue | confisquee ; amendes de la garde : citoyen = id de la carte citoyen (vide = étranger, nom libre) ; auteur = fiche de garde qui a verbalisé ; participants = JSON [{ id, nom }] des gardes présents ; payee = '1' quand le montant est entré au coffre (mouvement = ligne du Trésor)   // transformation de produits : entrees / sorties = JSON [{ produit, quantite }] (ex. 6 minerais d'or + 6 charbons → 1 lingot d'or)
 };
 
 /** Pages de l'appli dont l'accès se règle par grade (0 = invisible, 1 = lecture, 2 = modification). */
@@ -164,6 +164,7 @@ const ACTIONS = {
   enregistrerContravention: ['contraventions', 2, (c, a) => enregistrerContravention_(c, a)],
   encaisserContravention: ['contraventions', 2, (c, a) => encaisserContravention_(c, a)],
   supprimerContravention: ['contraventions', 2, (c, a) => supprimerContravention_(c, a)],
+  confisquerContravention: ['contraventions', 2, (c, a) => confisquerContravention_(c, a)],
   enregistrerLoi: ['lois', 2, (c, a) => enregistrerLoi_(c, a)],
   supprimerLoi: ['lois', 2, (c, a) => supprimerLoi_(c, a)],
   enregistrerDetention: ['prison', 2, (c, a) => enregistrerDetention_(c, a)],
@@ -689,7 +690,7 @@ function donnees_(c) {
   }
   if (voit('frais')) d.frais = lire_('Frais').filter(x => peutValiderFrais_(c) || x.membre === c.id).map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0 })).sort((a, b) => String(b.le).localeCompare(String(a.le)));
   if (voit('garde') || voit('salaires') || voit('contraventions')) d.gardes = lire_('Gardes').map(sans_);
-  if (voit('contraventions')) d.contraventions = lire_('Contraventions').map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0, participants: json_(x.participants, []), payee: x.payee === '1' })).sort((a, b) => (b.date + b.le).localeCompare(a.date + a.le));
+  if (voit('contraventions')) d.contraventions = lire_('Contraventions').map(x => Object.assign(sans_(x), { montant: Number(x.montant) || 0, participants: json_(x.participants, []), payee: x.payee === '1', saisie: json_(x.saisie, []) })).sort((a, b) => (b.date + b.le).localeCompare(a.date + a.le));
   if (voit('garde')) d.organigramme = organigramme_();
   if (voit('maisons')) d.typesProprio = typesProprio_();
   if (voit('salaires')) d.gardesDepuis = lundiFr_((lire_('Reglages').find(r => r.id === 'gardes_import') || {}).valeur);
@@ -2284,6 +2285,9 @@ function encaisserAmende_(qui, a) {
 // Une amende donnée par la garde à un citoyen (sa carte) ou à un étranger. Payée : le montant entre au coffre
 // (Trésor, catégorie « Amendes »). Modifier le montant d'une amende payée corrige la ligne du coffre ; la supprimer la retire.
 function libelleContravention_(o) { return 'Contravention : ' + o.nom + ' — ' + o.motif; }
+const DELAI_SAISIE_ = 2;   // jours pour venir payer l'amende et récupérer les objets saisis
+function jourPlus_(s, j) { const d = new Date(String(s) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + j); return d.toISOString().slice(0, 10); }
+const objetsSaisis_ = o => json_(o.saisie, []).map(x => x.nom).join(', ');
 function enregistrerContravention_(qui, a) {
   const ex = a.id ? trouver_('Contraventions', a.id, 'Contravention') : null;
   const o = ex ? Object.assign({}, ex) : { id: uid_('cv'), payee: '', mouvement: '', par: qui.nom, le: maintenant_() };
@@ -2310,6 +2314,16 @@ function enregistrerContravention_(qui, a) {
   o.participants = JSON.stringify((Array.isArray(a.participants) ? a.participants : []).map(String)
     .filter(id => id !== auteur.id && !vus[id] && (vus[id] = true))
     .map(id => gs.find(g => g.id === id)).filter(Boolean).slice(0, 30).map(g => ({ id: g.id, nom: g.nom })));
+  // objets saisis en garantie (la personne ne peut pas payer) : 2 jours pour revenir payer et les récupérer
+  const objets = (Array.isArray(a.saisie) ? a.saisie : []).map(x => ({ nom: texte_(x && x.nom, 80), valeur: x && x.valeur !== '' && x.valeur != null ? montant_(x.valeur, 'Valeur') : 0 })).filter(x => x.nom).slice(0, 5);
+  if (a.payee) {
+    if (o.saisie_etat === 'gardee') Object.assign(o, { saisie_etat: 'rendue', saisie_le: maintenant_(), saisie_par: qui.nom });
+  } else if (objets.length) {
+    if (o.saisie_etat === 'confisquee' && !a.annulerConfiscation) throw new Error('Les objets de cette amende ont été confisqués.');
+    const neuf = o.saisie_etat !== 'gardee';
+    Object.assign(o, { saisie: JSON.stringify(objets), saisie_etat: 'gardee', echeance: dateValide_(a.echeance) || (neuf || !o.echeance ? jourPlus_(o.date, DELAI_SAISIE_) : o.echeance) });
+    if (neuf) Object.assign(o, { saisie_le: maintenant_(), saisie_par: qui.nom });
+  } else if (o.saisie_etat === 'gardee') Object.assign(o, { saisie: '', echeance: '', saisie_etat: '', saisie_le: '', saisie_par: '' });
   Object.assign(o, { modifie_par: qui.nom, modifie_le: maintenant_() });
   // le coffre
   const t = o.mouvement ? lire_('Tresor').find(x => x.id === o.mouvement) : null;
@@ -2324,16 +2338,30 @@ function enregistrerContravention_(qui, a) {
   } else { o.mouvement = ''; o.payee = a.payee ? '1' : ''; }
   ecrire_('Contraventions', o);
   journal_(qui.nom, ex ? 'Contravention modifiée' : 'Contravention', o.nom + (o.citoyen ? '' : ' (étranger)') + ' : ' + montant + ' septimes — ' + o.motif +
-    ' · verbalisé par ' + o.auteur_nom + (json_(o.participants, []).length ? ' avec ' + json_(o.participants, []).map(x => x.nom).join(', ') : '') + (o.payee === '1' ? ' · payée' : ' · à encaisser'));
+    ' · verbalisé par ' + o.auteur_nom + (json_(o.participants, []).length ? ' avec ' + json_(o.participants, []).map(x => x.nom).join(', ') : '') +
+    (o.payee === '1' ? ' · payée' + (o.saisie_etat === 'rendue' ? ', objets rendus' : '') : o.saisie_etat === 'gardee' ? ' · objets saisis (' + objetsSaisis_(o) + ') à récupérer avant le ' + o.echeance.split('-').reverse().join('/') : ' · à encaisser'));
   return donnees_(qui);
 }
 function encaisserContravention_(qui, a) {
   const o = trouver_('Contraventions', a.id, 'Contravention');
   if (o.payee === '1') throw new Error('Cette amende est déjà payée.');
+  if (o.saisie_etat === 'confisquee') throw new Error('Les objets de cette amende ont été confisqués : elle est close.');
+  const rendus = o.saisie_etat === 'gardee';
+  if (rendus) Object.assign(o, { saisie_etat: 'rendue', saisie_le: maintenant_(), saisie_par: qui.nom });
   o.mouvement = mouvement_(qui, 'entree', 'Amendes', Number(o.montant), libelleContravention_(o), lundi_(aujourdhui_()), 'contravention-' + o.id).id;
   Object.assign(o, { payee: '1', modifie_par: qui.nom, modifie_le: maintenant_() });
   ecrire_('Contraventions', o);
-  journal_(qui.nom, 'Contravention encaissée', o.nom + ' : ' + o.montant + ' septimes');
+  journal_(qui.nom, 'Contravention encaissée', o.nom + ' : ' + o.montant + ' septimes' + (rendus ? ' · objets rendus : ' + objetsSaisis_(o) : ''));
+  return donnees_(qui);
+}
+/** Délai passé sans paiement : la Châtellerie garde les objets saisis, l'amende est close. */
+function confisquerContravention_(qui, a) {
+  const o = trouver_('Contraventions', a.id, 'Contravention');
+  if (o.saisie_etat !== 'gardee') throw new Error('Aucun objet en garde pour cette amende.');
+  if (o.payee === '1') throw new Error('Cette amende est payée : les objets doivent être rendus.');
+  Object.assign(o, { saisie_etat: 'confisquee', saisie_le: maintenant_(), saisie_par: qui.nom, modifie_par: qui.nom, modifie_le: maintenant_() });
+  ecrire_('Contraventions', o);
+  journal_(qui.nom, 'Objets confisqués', o.nom + ' : ' + objetsSaisis_(o) + ' (amende de ' + o.montant + ' septimes non payée)');
   return donnees_(qui);
 }
 function supprimerContravention_(qui, a) {

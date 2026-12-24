@@ -577,27 +577,39 @@
   const contraventions = () => S.d.contraventions || [];
   const contrasDe = idCit => contraventions().filter(x => x.citoyen === idCit);
   const maFiche = () => gardes().find(g => g.compte === S.d.moi.id && g.statut !== 'parti');
+  const DELAI_SAISIE = 2;   // jours pour venir payer et récupérer les objets saisis (même valeur que le serveur)
+  const enGarde = x => x.saisie_etat === 'gardee' && !x.payee;
+  const delaiPasse = x => enGarde(x) && x.echeance && x.echeance < S.d.aujourdhui;
+  const aEncaisser = x => !x.payee && x.saisie_etat !== 'confisquee';
+  const listeObjets = x => x.saisie.map(o => esc(o.nom) + (o.valeur ? ' <small>(≈ ' + esc(fmtS(o.valeur)) + ')</small>' : '')).join(', ');
+  const etatContra = x => x.payee ? '<span class="etat ok">✓ Au coffre</span>' + (x.saisie_etat === 'rendue' ? '<br><small class="aide">objets rendus</small>' : '')
+    : x.saisie_etat === 'confisquee' ? '<span class="etat">🔒 Objets confisqués</span><br><small class="aide">amende non payée</small>'
+    : delaiPasse(x) ? '<span class="etat retard">⏰ Délai dépassé</span><br><small class="aide">depuis le ' + esc(fmtJ(x.echeance)) + '</small>'
+    : enGarde(x) ? '<span class="etat du">🔒 Objets saisis</span><br><small class="aide">à récupérer avant le ' + esc(fmtJ(x.echeance)) + ' inclus</small>'
+    : '<span class="etat du">À encaisser</span>';
   RENDUS.contraventions = () => {
     const ed = niv('contraventions') >= 2, l = contraventions(), q = normal(S.f.cv || ''), fc = S.f.cvf || '';
     const sc = semCour(), cetteSem = l.filter(x => lundi(x.date) === sc);
-    const nb = { '': l.length, impayees: l.filter(x => !x.payee).length, citoyens: l.filter(x => x.citoyen).length, etrangers: l.filter(x => !x.citoyen).length };
-    const garde = x => fc === 'impayees' ? !x.payee : fc === 'citoyens' ? !!x.citoyen : fc === 'etrangers' ? !x.citoyen : true;
-    const trouve = x => !q || normal([x.nom, x.motif, x.auteur_nom].concat(x.participants.map(p => p.nom)).join(' ')).indexOf(q) >= 0;
+    const nb = { '': l.length, impayees: l.filter(aEncaisser).length, saisies: l.filter(enGarde).length, citoyens: l.filter(x => x.citoyen).length, etrangers: l.filter(x => !x.citoyen).length };
+    const garde = x => fc === 'impayees' ? aEncaisser(x) : fc === 'saisies' ? enGarde(x) : fc === 'citoyens' ? !!x.citoyen : fc === 'etrangers' ? !x.citoyen : true;
+    const trouve = x => !q || normal([x.nom, x.motif, x.auteur_nom].concat(x.participants.map(p => p.nom), x.saisie.map(o => o.nom)).join(' ')).indexOf(q) >= 0;
     const vus = l.filter(x => garde(x) && trouve(x));
     const puce = (v, t) => '<button class="puce' + (fc === v ? ' on' : '') + '" data-act="onglet" data-k="cvf" data-v="' + v + '">' + t + ' <b>' + nb[v] + '</b></button>';
     const qui = x => x.citoyen ? '<b>' + esc(x.nom) + '</b><br><small class="aide">🪪 carte citoyen</small>' : '<b>' + esc(x.nom) + '</b><br><small class="aide">🧳 étranger</small>';
-    const ligne = x => '<tr><td>' + esc(fmtJ(x.date)) + '</td><td>' + qui(x) + '</td><td class="cv-motif">' + esc(x.motif) + '</td><td class="num"><b>' + esc(fmtS(x.montant)) + '</b></td>' +
+    const ligne = x => '<tr><td>' + esc(fmtJ(x.date)) + '</td><td>' + qui(x) + '</td><td class="cv-motif">' + esc(x.motif) + (x.saisie.length && x.saisie_etat ? '<br><small class="aide">🔒 Saisi : ' + listeObjets(x) + '</small>' : '') + '</td><td class="num"><b>' + esc(fmtS(x.montant)) + '</b></td>' +
       '<td>' + esc(x.auteur_nom) + (x.participants.length ? '<br><small class="aide">avec ' + esc(x.participants.map(p => p.nom).join(', ')) + '</small>' : '') + '</td>' +
-      '<td>' + (x.payee ? '<span class="etat ok">✓ Au coffre</span>' : '<span class="etat du">À encaisser</span>') + '</td><td class="act">' +
-      (ed && !x.payee ? '<button class="btn petit or" data-act="cvPayer" data-id="' + esc(x.id) + '" title="Le montant entre au coffre">Encaisser</button>' : '') +
+      '<td>' + etatContra(x) + '</td><td class="act">' +
+      (ed && aEncaisser(x) ? '<button class="btn petit or" data-act="cvPayer" data-id="' + esc(x.id) + '" title="Le montant entre au coffre' + (enGarde(x) ? ' et les objets saisis sont rendus' : '') + '">' + (enGarde(x) ? 'Payée · rendre' : 'Encaisser') + '</button>' : '') +
+      (ed && delaiPasse(x) ? '<button class="btn petit danger" data-act="cvConfisquer" data-id="' + esc(x.id) + '" title="La Châtellerie garde les objets, l\'amende est close">Confisquer</button>' : '') +
       (ed ? '<button class="btn petit" data-act="cvModif" data-id="' + esc(x.id) + '" title="Modifier">✎</button><button class="btn petit danger" data-act="cvSuppr" data-id="' + esc(x.id) + '" title="Supprimer">✕</button>' : '') + '</td></tr>';
     $('page').innerHTML = entete('Contraventions', 'Les amendes données par la garde. Une amende payée entre au coffre (livre de comptes, catégorie « Amendes »).',
       '<input class="recherche" data-f="cv" placeholder="Chercher un nom, un motif, un garde…" value="' + esc(S.f.cv || '') + '">' +
       (ed ? '<button class="btn or" data-act="cvNouv">+ Nouvelle contravention</button>' : '')) +
       '<div class="chiffres"><div class="chiffre"><b>' + cetteSem.length + '</b><small>contravention(s) cette semaine</small></div>' +
       '<div class="chiffre"><b>' + esc(fmtS(cetteSem.filter(x => x.payee).reduce((t, x) => t + x.montant, 0))) + '</b><small>entrés au coffre cette semaine</small></div>' +
-      '<div class="chiffre' + (nb.impayees ? ' alerte' : '') + '"><b>' + esc(fmtS(l.filter(x => !x.payee).reduce((t, x) => t + x.montant, 0))) + '</b><small>reste à encaisser (' + nb.impayees + ')</small></div></div>' +
-      '<div class="puces">' + puce('', 'Toutes') + puce('impayees', 'À encaisser') + puce('citoyens', 'Citoyens') + puce('etrangers', 'Étrangers') + '</div>' +
+      '<div class="chiffre' + (nb.impayees ? ' alerte' : '') + '"><b>' + esc(fmtS(l.filter(aEncaisser).reduce((t, x) => t + x.montant, 0))) + '</b><small>reste à encaisser (' + nb.impayees + ')</small></div>' +
+      '<div class="chiffre' + (l.some(delaiPasse) ? ' alerte' : '') + '"><b>' + nb.saisies + '</b><small>amende(s) avec objets en garde' + (l.some(delaiPasse) ? ' · ' + l.filter(delaiPasse).length + ' délai dépassé' : '') + '</small></div></div>' +
+      '<div class="puces">' + puce('', 'Toutes') + puce('impayees', 'À encaisser') + puce('saisies', 'Objets en garde') + puce('citoyens', 'Citoyens') + puce('etrangers', 'Étrangers') + '</div>' +
       (vus.length ? tableau([['Date'], ['Contrevenant'], ['Motif'], ['Montant', 'num'], ['Verbalisé par'], ['État'], ['', 'act']], vus.map(ligne))
         : vide(l.length ? 'Aucune contravention dans ce filtre.' : 'Aucune contravention pour l\'instant.'));
   };
@@ -608,6 +620,7 @@
     const moi = maFiche(), auteur = x ? x.auteur : moi ? moi.id : '';
     const avec = new Set(x ? x.participants.map(p => p.id) : []);
     const etranger = x ? !x.citoyen : false;
+    const regle = !x ? 'paye' : x.payee ? 'paye' : x.saisie_etat === 'gardee' ? 'saisie' : 'plustard';
     fenetre({ titre: x ? 'Modifier la contravention' : 'Nouvelle contravention', large: true, html:
       '<div class="cv-qui"><label class="case"><input type="radio" name="cv-type" value="cit"' + (etranger ? '' : ' checked') + '> 🪪 Un citoyen (sa carte)</label><label class="case"><input type="radio" name="cv-type" value="etr"' + (etranger ? ' checked' : '') + '> 🧳 Un étranger</label></div>' +
       '<div id="cv-p-cit"' + (etranger ? ' hidden' : '') + '>' + champ('', 'Carte citoyen', '<input id="cv-cit" list="cv-cits" maxlength="60" autocomplete="off" value="' + esc(x && x.citoyen ? x.nom : '') + '" placeholder="Taper le nom du citoyen…"><datalist id="cv-cits">' +
@@ -618,8 +631,13 @@
         choix('cv-auteur', 'Verbalisé par', [['', '— choisir le garde —']].concat(gs.map(g => [g.id, g.nom + (g.grade ? ' · ' + g.grade : '')])), auteur) + '</div>' +
       champ('', 'Gardes présents', '<input id="cv-gf" class="recherche" placeholder="Filtrer les gardes…" autocomplete="off"><div class="cv-gardes" id="cv-gardes">' +
         gs.map(g => '<label class="case" data-n="' + esc(normal(g.nom + ' ' + (g.grade || ''))) + '"><input type="checkbox" value="' + esc(g.id) + '"' + (avec.has(g.id) ? ' checked' : '') + '><span>' + esc(g.nom) + (g.grade ? '<small class="aide">' + esc(g.grade) + '</small>' : '') + '</span></label>').join('') + '</div>') +
-      caseC('cv-payee', 'Payée : le montant entre au coffre', x ? x.payee : true) +
-      (x && x.payee ? '<p class="aide">Décocher « Payée » retire le montant du coffre.</p>' : ''),
+      (x && x.saisie_etat === 'confisquee' ? '<p class="aide">🔒 Objets confisqués le ' + esc(fmtJ(String(x.saisie_le).slice(0, 10))) + ' : ' + listeObjets(x) + '. L\'amende est close.</p>' :
+      champ('', 'Règlement', '<div class="cv-regle">' + [['paye', '✓ Payée maintenant (entre au coffre)'], ['plustard', '⏳ Paiera plus tard'], ['saisie', '🔒 Ne peut pas payer : objets saisis']]
+        .map(o => '<label class="case"><input type="radio" name="cv-regle" value="' + o[0] + '"' + (o[0] === regle ? ' checked' : '') + '> ' + o[1] + '</label>').join('') + '</div>') +
+      '<div id="cv-p-saisie"' + (regle === 'saisie' ? '' : ' hidden') + '><p class="aide">Les 2 objets de plus grande valeur que possède la personne. Elle a ' + DELAI_SAISIE + ' jours pour payer l\'amende et les récupérer.</p>' +
+        [0, 1].map(i => { const o = (x && x.saisie[i]) || {}; return '<div class="rang">' + entree('cv-obj' + i, 'Objet ' + (i + 1), o.nom || '', 'maxlength="80" placeholder="' + (i ? 'Ex. : amulette de Mara' : 'Ex. : épée d\'ébonite') + '"') + entree('cv-val' + i, 'Valeur estimée (facultatif)', o.valeur || '', 'type="number" min="0" step="1"') + '</div>'; }).join('') +
+        entree('cv-ech', 'À récupérer au plus tard le', x && x.echeance ? x.echeance : ajout(x ? x.date : S.d.aujourdhui, DELAI_SAISIE), 'type="date"') + '</div>' +
+      (x && x.payee ? '<p class="aide">Repasser en « Paiera plus tard » retire le montant du coffre.</p>' : '')),
       ouvert: () => {
         const majType = () => { const e = document.querySelector('input[name=cv-type]:checked').value === 'etr'; $('cv-p-cit').hidden = e; $('cv-p-etr').hidden = !e; };
         document.querySelectorAll('input[name=cv-type]').forEach(r => r.addEventListener('change', majType));
@@ -629,6 +647,8 @@
         $('cv-gf').addEventListener('input', () => { const q = normal(val('cv-gf')); $('cv-gardes').querySelectorAll('label').forEach(l => { l.hidden = !!q && l.dataset.n.indexOf(q) < 0; }); });
         const desactiver = () => { const a = val('cv-auteur'); $('cv-gardes').querySelectorAll('input').forEach(i => { const lui = i.value === a; i.disabled = lui; if (lui) i.checked = false; }); };
         $('cv-auteur').addEventListener('change', desactiver); desactiver();
+        document.querySelectorAll('input[name=cv-regle]').forEach(r => r.addEventListener('change', () => { $('cv-p-saisie').hidden = document.querySelector('input[name=cv-regle]:checked').value !== 'saisie'; }));
+        if ($('cv-ech')) $('cv-dt').addEventListener('change', () => { if (!x || !x.echeance) $('cv-ech').value = ajout(val('cv-dt') || S.d.aujourdhui, DELAI_SAISIE); });
       },
       boutons: [{ t: 'Annuler' }, { t: x ? 'Enregistrer' : 'Enregistrer la contravention', cls: 'or', f: async () => {
         const etr = document.querySelector('input[name=cv-type]:checked').value === 'etr';
@@ -638,10 +658,13 @@
           const c = cits.find(k => normal(k.nom) === n); if (!c) throw new Error('Aucune carte citoyen à ce nom : choisissez dans la liste.');
           citoyen = c.id;
         }
-        const payee = val('cv-payee');
-        maj(await api('enregistrerContravention', { id: x ? x.id : '', citoyen, nom: etr ? val('cv-nom') : '', motif: val('cv-motif'), montant: val('cv-mt'), date: val('cv-dt'), auteur: val('cv-auteur'),
+        const r = document.querySelector('input[name=cv-regle]:checked'), mode = r ? r.value : (x && x.payee ? 'paye' : 'plustard');
+        const payee = mode === 'paye';
+        const saisie = mode === 'saisie' ? [0, 1].map(i => ({ nom: val('cv-obj' + i).trim(), valeur: val('cv-val' + i) })).filter(o => o.nom) : [];
+        if (mode === 'saisie' && !saisie.length) throw new Error('Indiquez au moins un objet saisi.');
+        maj(await api('enregistrerContravention', { saisie, echeance: mode === 'saisie' ? val('cv-ech') : '', id: x ? x.id : '', citoyen, nom: etr ? val('cv-nom') : '', motif: val('cv-motif'), montant: val('cv-mt'), date: val('cv-dt'), auteur: val('cv-auteur'),
           participants: Array.from($('cv-gardes').querySelectorAll('input:checked')).map(i => i.value), payee, retirerCoffre: true }));
-        toast(x ? 'Contravention modifiée.' : 'Contravention enregistrée' + (payee ? ' : ' + fmtS(Number(val('cv-mt'))) + ' au coffre.' : '.'));
+        toast(x ? 'Contravention modifiée.' : 'Contravention enregistrée' + (payee ? ' : ' + fmtS(Number(val('cv-mt'))) + ' au coffre.' : mode === 'saisie' ? ' : objets en garde jusqu\'au ' + fmtJ(val('cv-ech')) + '.' : '.'));
       } }] });
   }
 
@@ -1592,7 +1615,7 @@
         (() => { const t = travailDe(c); return t ? '<p class="fc-travail">' + t + '</p>' : ''; })() +
         (() => { const l = logementsDe(c); return l.length ? '<p class="fc-logis">' + l.map(h => { const L = infoLieu(h), r = retardLoyer(h);
           return '<span title="Loyer ' + esc(fmtS(L.loyer)) + ' par semaine · ' + (L.doleance ? 'payé aux doléances' : 'prélevé automatiquement') + '">🏠 ' + esc(h.nom) + ' <small>' + esc(fmtS(L.loyer)) + '/sem. · ' + (L.doleance ? '📜 doléances' + (r.length ? ' · <b class="negatif">' + r.length + ' sem. en retard</b>' : ' · à jour') : '🔁 auto') + '</small></span>'; }).join('') + '</p>' : ''; })() +
-        '<p class="fc-etat">' + (c.banni === '1' ? '⛔ <b>Banni</b> le ' + esc(fmtJ(c.ban_le)) + (c.ban_par ? ' par ' + esc(c.ban_par) : '') + ' · ' + esc(c.ban_motif || '') : c.actif !== '1' && c.radie ? '✗ <b>Carte radiée</b> le ' + esc(fmtJ(c.radie)) + ' : 4 semaines sans payer' : ligneEtat + alerteRadiation(c)) + '</p>' + (() => { const k = contrasDe(c.id); return k.length ? '<p class="fc-contra" title="' + esc(k.slice(0, 5).map(v => fmtJ(v.date) + ' : ' + v.motif).join('\n')) + '">📜 ' + k.length + ' contravention(s) · ' + esc(fmtS(k.reduce((t, v) => t + v.montant, 0))) + (k.some(v => !v.payee) ? ' · <b class="negatif">' + k.filter(v => !v.payee).length + ' à encaisser</b>' : '') + '</p>' : ''; })() + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
+        '<p class="fc-etat">' + (c.banni === '1' ? '⛔ <b>Banni</b> le ' + esc(fmtJ(c.ban_le)) + (c.ban_par ? ' par ' + esc(c.ban_par) : '') + ' · ' + esc(c.ban_motif || '') : c.actif !== '1' && c.radie ? '✗ <b>Carte radiée</b> le ' + esc(fmtJ(c.radie)) + ' : 4 semaines sans payer' : ligneEtat + alerteRadiation(c)) + '</p>' + (() => { const k = contrasDe(c.id); return k.length ? '<p class="fc-contra" title="' + esc(k.slice(0, 5).map(v => fmtJ(v.date) + ' : ' + v.motif).join('\n')) + '">📜 ' + k.length + ' contravention(s) · ' + esc(fmtS(k.reduce((t, v) => t + v.montant, 0))) + (k.some(aEncaisser) ? ' · <b class="negatif">' + k.filter(aEncaisser).length + ' à encaisser</b>' : '') + (k.some(enGarde) ? ' · 🔒 objets saisis : ' + k.filter(enGarde).map(listeObjets).join(', ') : '') + '</p>' : ''; })() + (c.note ? '<p class="fc-note">' + esc(c.note) + '</p>' : '') +
         (ed ? '<div class="fc-act">' + (c.actif === '1' && m && !paiement('citoyennete', c.id, sc) ? '<button class="btn petit or" data-act="paieSem" data-id="' + esc(c.id) + '" title="Encaisse ' + esc(fmtS(m)) + ' pour la semaine en cours, sans ouvrir de fenêtre">✓ Payé cette semaine</button>' : '') +
           (c.actif === '1' && m ? '<button class="btn petit" data-act="encCit" data-id="' + esc(c.id) + '">Encaisser…</button>' : '') +
           (c.actif !== '1' && c.radie && c.banni !== '1' ? '<button class="btn petit or" data-act="reinscrire" data-id="' + esc(c.id) + '" title="Lui rend sa carte : le compte des 4 semaines repart de cette semaine">↺ Réinscrire</button>' : '') +
@@ -3697,7 +3720,8 @@
       else if (a === 'fraisNouv') ouvrirFrais();
       else if (a === 'cvNouv') ouvrirContravention(null);
       else if (a === 'cvModif') ouvrirContravention(id);
-      else if (a === 'cvPayer') { const x = contraventions().find(c => c.id === id); if (x && confirm('Encaisser ' + fmtS(x.montant) + ' (' + x.nom + ') ? Le montant entre au coffre.')) { maj(await api('encaisserContravention', { id })); toast('Contravention encaissée : ' + fmtS(x.montant) + ' au coffre.'); } }
+      else if (a === 'cvConfisquer') { const x = contraventions().find(c => c.id === id); if (x && confirm('Confisquer les objets de ' + x.nom + ' : ' + x.saisie.map(o => o.nom).join(', ') + ' ?\nLe délai est passé sans paiement : la Châtellerie garde les objets et l\'amende est close.')) { maj(await api('confisquerContravention', { id })); toast('Objets confisqués.'); } }
+      else if (a === 'cvPayer') { const x = contraventions().find(c => c.id === id); if (x && confirm('Encaisser ' + fmtS(x.montant) + ' (' + x.nom + ') ? Le montant entre au coffre.' + (enGarde(x) ? '\nRendez-lui ses objets : ' + x.saisie.map(o => o.nom).join(', ') + '.' : ''))) { maj(await api('encaisserContravention', { id })); toast('Contravention encaissée : ' + fmtS(x.montant) + ' au coffre.'); } }
       else if (a === 'cvSuppr') { const x = contraventions().find(c => c.id === id); if (x && confirm('Supprimer la contravention de ' + x.nom + ' (' + fmtS(x.montant) + ') ?' + (x.payee ? '\nLe montant sera retiré du coffre.' : ''))) { maj(await api('supprimerContravention', { id })); toast('Contravention supprimée.'); } }
       else if (a === 'fraisOk') traiterFrais(id, true);
       else if (a === 'fraisNon') traiterFrais(id, false);
